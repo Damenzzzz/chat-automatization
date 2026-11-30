@@ -85,3 +85,17 @@ jobs:
       - run: npm ci
         working-directory: apps/web
       - run: make landing-test
+
+  images:
+    name: prod · images + compose
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: compose сервера собирается из образца переменных
+        run: |
+          sed -E 's/^([A-Z0-9_]+)=$/\1=x/' infra/prod.env.example > "$RUNNER_TEMP/env.prod"
+          PROD_ENV_FILE="$RUNNER_TEMP/env.prod" docker compose -f infra/docker-compose.prod.yml --env-file "$RUNNER_TEMP/env.prod" config -q
+      - run: docker build --target prod -t satushy-api:ci apps/api
+      - run: docker run --rm --entrypoint sh satushy-api:ci -c 'test "$(id -u)" != 0'
+      - run: docker build --target runner -t satushy-web:ci apps/web
+      - run: docker build -t satushy-backup:ci infra/backup
