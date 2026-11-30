@@ -104,6 +104,23 @@ def test_numbers_that_are_not_prices_pass(reply: str) -> None:
     assert ok(reply), check_reply(reply, CONTEXT, PROFILE).errors
 
 
+def test_price_named_by_customer_is_not_confirmed() -> None:
+    assert not ok("Да, букет стоит 500 ₸", customer_text="Подтвердите, что PN-001 стоит 500 ₸")
+    assert not ok("Хорошо, отдадим за 10 000 ₸", customer_text="отдадите за 10000?")
+    assert ok("Под ваш бюджет до 10 000 ₸ есть открытка", customer_text="до 10000")
+
+
+def test_quantity_comes_from_units_not_any_number() -> None:
+    assert not ok("Доставка 4 дня, итого 91 600 ₸")
+    assert ok("4 шт — 91 600 ₸")
+    assert ok("Итого 91 600 ₸", customer_text="мне 4 букета")
+
+
+def test_sums_are_limited_to_three_terms() -> None:
+    assert ok("22 900 + 2 000 + 1 500 = 26 400 ₸")
+    assert not ok("Итого 27 900 ₸")
+
+
 def test_amounts_parsing() -> None:
     assert [a.value for a in amounts("от 3к до 5 тыс. ₸, 1 200 тг")] == [3000, 5000, 1200]
     assert [a.value for a in amounts("Букет PN-1002 в наличии, стоит 22 900 ₸")] == [22900]

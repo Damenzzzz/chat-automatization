@@ -28,6 +28,16 @@ WORD_AMOUNT = re.compile(
     r"\b[а-яёәғқңөұүһі]*(?:тысяч\w*|миллион\w*|сот|сти|ста|мың|жүз)\s+(?:₸|тг\b|тенге|теңге)",
     re.IGNORECASE,
 )
+BUDGET_WORDS = re.compile(
+    r"бюджет|предел|не дороже|не более|максимум|дешевле|до\s+\d|ваш\w*\s+сумм"
+    r"|дейін|ішінде|аспайтын|қаражат",
+    re.IGNORECASE,
+)
+QUANTITY = re.compile(
+    r"[x×х]\s*(?P<a>\d+)\b"
+    r"|(?P<b>\d+)\s*(?:шт|штук|букет|дана|пачк|упаков|комплект|коробк|единиц|ед\.|[x×]\s)",
+    re.IGNORECASE,
+)
 NOISE = re.compile(
     r"\+?[78][\s(-]*\d{3}[\s)-]*\d{3}[\s-]*\d{2}[\s-]*\d{2}"
     r"|\d{1,2}:\d{2}"
@@ -76,7 +86,7 @@ KK_CHECK_WORDS = 6
 WELL_KNOWN = frozenset({"kaspi.kz"})
 SENTENCE = re.compile(r"[!?\n]+|\.\s+(?=[A-ZА-ЯЁӘҒҚҢӨҰҮҺІ])")
 SKU_LIKE = re.compile(r"(?<![\w-])[A-Za-zА-ЯЁа-яё]{1,5}-?\d{2,}[A-Za-z0-9-]*(?![\w-])")
-MAX_TERMS = 4
+MAX_TERMS = 3
 MAX_BASE = 40
 MAX_COUNT = 1000
 
@@ -183,6 +193,17 @@ def allowed_amounts(
     return allowed
 
 
+def _is_allowed(amount: Amount, allowed: set[int], budget: set[int]) -> bool:
+    """Число покупателя можно повторить только как бюджет, а не как цену товара."""
+    if amount.value in allowed:
+        return True
+    return amount.value in budget and bool(BUDGET_WORDS.search(amount.sentence))
+
+
+def quantities(text: str) -> set[int]:
+    return {int(m["a"] or m["b"]) for m in QUANTITY.finditer(text)}
+
+
 def phones(text: str) -> set[str]:
     return {re.sub(r"\D", "", m)[-7:] for m in PHONE.findall(text)}
 
@@ -267,15 +288,15 @@ def check_reply(
         result.errors.append("ответ пустой")
         return result
     sources = allowed_amounts(context, profile, customer_text, slots or {})
-    allowed = _sums(sources.base | sources.single | sources.budget)
+    allowed = _sums(sources.base) | sources.single
     prices = {int(i["price"]) for i in context if i.get("type") == "product" and i.get("price")}
-    counts = {n for n in numbers(reply) | numbers(customer_text) if 1 < n < MAX_COUNT}
+    counts = {n for n in quantities(reply) | numbers(customer_text) if 1 < n < MAX_COUNT}
     allowed |= {price * count for price in prices for count in counts}
     for amount in amounts(reply):
         result.amounts.append(amount.value)
         if amount.foreign:
             result.errors.append(f"сумма «{amount.text}» не в тенге: цены магазина только в ₸")
-        elif amount.value not in allowed:
+        elif not _is_allowed(amount, allowed, sources.budget):
             result.errors.append(
                 f"сумма «{amount.text}» ({money(amount.value)}) не совпадает с ценами товаров"
                 " и правилами магазина"
