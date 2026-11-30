@@ -89,7 +89,7 @@ def test_good_lead_is_saved_and_mailed(aws: tuple[FakeS3, FakeSNS]) -> None:
     assert put["ServerSideEncryption"] == "AES256"
     stored = json.loads(put["Body"])
     assert stored["name"] == "Айгерим" and stored["contact"] == "+7 700 000 00 00"
-    assert stored["ip"] == "203.0.113.7"
+    assert "ip" not in stored and "203.0.113.7" not in put["Body"].decode()
 
     mail = sns.sent[0]
     assert mail["Subject"].isascii() and len(mail["Subject"]) < 100

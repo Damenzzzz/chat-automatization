@@ -125,7 +125,6 @@ def handler(event: dict[str, Any], _context: Any = None) -> dict[str, Any]:
     lead["id"] = f"{now:%Y%m%d-%H%M%S}-{secrets.token_hex(3)}"
     lead["received_at"] = now.isoformat(timespec="seconds")
     lead["page"] = _clean(data.get("page"), 200)
-    lead["ip"] = headers.get("x-forwarded-for", "").split(",")[0].strip()[:64]
 
     saved = sent = False
     bucket = os.environ.get("LEADS_BUCKET", "")
