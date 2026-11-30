@@ -70,8 +70,43 @@ def test_customer_budget_can_be_repeated() -> None:
     assert ok("В пределах 15 000 ₸ есть варианты", slots={"budget_max": 15000})
 
 
+@pytest.mark.parametrize(
+    ("reply", "error"),
+    [
+        ("Букет стоит 12500.", "12500"),
+        ("Цена букета 12 500", "12 500"),
+        ("Да, PN-001 обойдётся в 19900", "19900"),
+        ("Цена 22900 руб", "не в тенге"),
+        ("Букет 22 900 $", "не в тенге"),
+        ("Отдадим за двенадцать тысяч тенге", "прописью"),
+        ("Букет за пятьсот тенге", "прописью"),
+    ],
+)
+def test_prices_without_tenge_marker_are_checked(reply: str, error: str) -> None:
+    result = check_reply(reply, CONTEXT, PROFILE)
+    assert not result.ok
+    assert error in " ".join(result.errors)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Букет стоит 22900.",
+        "Открытка GF-601 стоит 1500.",
+        "Заказ №12345 принят, ждём оплату",
+        "Доставим по индексу 050000",
+        "Работаем с 2015 года",
+        "Высота букета 1200 мм, цена 22 900 ₸",
+        "Цены указаны в тенге",
+    ],
+)
+def test_numbers_that_are_not_prices_pass(reply: str) -> None:
+    assert ok(reply), check_reply(reply, CONTEXT, PROFILE).errors
+
+
 def test_amounts_parsing() -> None:
     assert [a.value for a in amounts("от 3к до 5 тыс. ₸, 1 200 тг")] == [3000, 5000, 1200]
+    assert [a.value for a in amounts("Букет PN-1002 в наличии, стоит 22 900 ₸")] == [22900]
 
 
 async def _mode(engine: AsyncEngine, conversation_id: uuid.UUID) -> str:

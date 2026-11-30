@@ -11,7 +11,21 @@ NUMBER = r"\d{1,3}(?:[   ]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?"
 AMOUNT = re.compile(
     rf"(?<![\w.,])(?P<num>{NUMBER})"
     r"(?:\s*(?P<thousand>тыс\.?|тысяч\w*|мың)|(?P<k>[кkК])(?![а-яёa-z]))?"
-    r"(?:\s*(?P<cur>₸|тг\.?|тенге|теңге|kzt))?",
+    r"(?:\s*(?P<cur>₸|тг\.?|тенге|теңге|kzt)"
+    r"|\s*(?P<foreign>руб\w*|₽|\$|usd|долл\w*|€|eur\w*|сом\w*))?",
+    re.IGNORECASE,
+)
+PRICE_WORDS = re.compile(
+    r"стои|стоим|цен[аеуыо]|прайс|итого|всего|сумм|оплат|предоплат|доплат|скидк"
+    r"|баға|тұрады|барлығы|төле",
+    re.IGNORECASE,
+)
+UNIT_AFTER = re.compile(
+    r"\s*-?(?!(?:за|и|или|а|но|с|со|плюс|минус|без|итого|вместо)\b)[a-zа-яёәғқңөұүһі]",
+    re.IGNORECASE,
+)
+WORD_AMOUNT = re.compile(
+    r"\b[а-яёәғқңөұүһі]*(?:тысяч\w*|миллион\w*|сот|сти|ста|мың|жүз)\s+(?:₸|тг\b|тенге|теңге)",
     re.IGNORECASE,
 )
 NOISE = re.compile(
@@ -71,6 +85,8 @@ MAX_COUNT = 1000
 class Amount:
     value: int
     text: str
+    foreign: bool = False
+    sentence: str = ""
 
 
 @dataclass
@@ -96,17 +112,31 @@ def numbers(text: str) -> set[int]:
     return {_value(m) for m in AMOUNT.finditer(NOISE.sub(" ", text))}
 
 
+def _counts_as_amount(sentence: str, m: re.Match[str], value: int, priced: bool) -> bool:
+    """Число без валюты: деньги, если стоит в предложении о цене или похоже на цену."""
+    if m["num"].startswith("0") or UNIT_AFTER.match(sentence, m.end()):
+        return False
+    if sentence[: m.start()].rstrip().endswith(("№", "#")):
+        return False
+    if priced and value >= 100:
+        return True
+    return value >= 1000 and not 1900 <= value <= 2100
+
+
 def amounts(text: str) -> list[Amount]:
     found: list[Amount] = []
-    for sentence in SENTENCE.split(NOISE.sub(" ", text)):
+    for sentence in SENTENCE.split(SKU_LIKE.sub(" ", NOISE.sub(" ", text))):
         matches = list(AMOUNT.finditer(sentence))
-        marked = [m for m in matches if m["cur"] or m["thousand"] or m["k"]]
-        if not marked:
-            continue
+        marked = [m for m in matches if m["cur"] or m["foreign"] or m["thousand"] or m["k"]]
+        priced = bool(PRICE_WORDS.search(sentence))
         for m in matches:
             value = _value(m)
-            if m in marked or value >= 1000:
-                found.append(Amount(value, m.group(0).strip()))
+            if marked:
+                take = m in marked or (value >= 1000 and not UNIT_AFTER.match(sentence, m.end()))
+            else:
+                take = _counts_as_amount(sentence, m, value, priced)
+            if take:
+                found.append(Amount(value, m.group(0).strip(), bool(m["foreign"]), sentence))
     return found
 
 
@@ -120,28 +150,37 @@ def _sums(base: Iterable[int]) -> set[int]:
     return allowed
 
 
-def allowed_base(
+@dataclass
+class Allowed:
+    """Откуда суммы: цены и правила складываются, числа из описания и бюджет — нет."""
+
+    base: set[int] = field(default_factory=set)
+    single: set[int] = field(default_factory=set)
+    budget: set[int] = field(default_factory=set)
+
+
+def allowed_amounts(
     context: list[dict[str, Any]], profile: ShopProfile, customer_text: str, slots: dict[str, Any]
-) -> set[int]:
-    base: set[int] = set()
+) -> Allowed:
+    allowed = Allowed()
     for item in context:
         if item.get("type") == "product":
             if item.get("price") is not None:
-                base.add(int(item["price"]))
+                allowed.base.add(int(item["price"]))
             details = f"{item.get('attributes') or ''} {item.get('description') or ''}"
-            base |= numbers(details)
+            allowed.single |= numbers(details)
         elif item.get("type") == "lead" and item.get("total_kzt") is not None:
-            base.add(int(item["total_kzt"]))
+            allowed.base.add(int(item["total_kzt"]))
         elif item.get("type") == "kb":
-            base |= numbers(str(item.get("text", "")))
+            allowed.base |= numbers(str(item.get("text", "")))
     profile_text = " ".join(
         [profile.tone or "", profile.greeting or "", *map(str, profile.rules.values())]
     )
-    base |= numbers(profile_text)
-    base |= numbers(customer_text)
+    allowed.base |= numbers(profile_text)
+    allowed.budget |= numbers(customer_text)
     if slots.get("budget_max"):
-        base.add(int(slots["budget_max"]))
-    return base
+        allowed.budget.add(int(slots["budget_max"]))
+    return allowed
 
 
 def phones(text: str) -> set[str]:
@@ -227,17 +266,22 @@ def check_reply(
     if not reply.strip():
         result.errors.append("ответ пустой")
         return result
-    allowed = _sums(allowed_base(context, profile, customer_text, slots or {}))
+    sources = allowed_amounts(context, profile, customer_text, slots or {})
+    allowed = _sums(sources.base | sources.single | sources.budget)
     prices = {int(i["price"]) for i in context if i.get("type") == "product" and i.get("price")}
     counts = {n for n in numbers(reply) | numbers(customer_text) if 1 < n < MAX_COUNT}
     allowed |= {price * count for price in prices for count in counts}
     for amount in amounts(reply):
         result.amounts.append(amount.value)
-        if amount.value not in allowed:
+        if amount.foreign:
+            result.errors.append(f"сумма «{amount.text}» не в тенге: цены магазина только в ₸")
+        elif amount.value not in allowed:
             result.errors.append(
                 f"сумма «{amount.text}» ({money(amount.value)}) не совпадает с ценами товаров"
                 " и правилами магазина"
             )
+    for match in WORD_AMOUNT.finditer(reply):
+        result.errors.append(f"сумма прописью «{match.group(0)}»: пиши цену цифрами из каталога")
     known = {item.get("sku_norm") for item in context if item.get("type") == "product"}
     for token in SKU_LIKE.findall(reply):
         code = sku_norm(token)
