@@ -12,6 +12,12 @@ Parameters:
     NoEcho: true
     MinLength: 16
     Description: Header value CloudFront adds to form requests; the function rejects requests without it.
+  LeadsRetentionDays:
+    Type: Number
+    Default: 30
+    MinValue: 1
+    MaxValue: 90
+    Description: Days a contact form request is kept in S3 before deletion.
   DomainName:
     Type: String
     Default: ""
@@ -62,7 +68,8 @@ Resources:
               StringEquals:
                 AWS:SourceArn: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${Distribution}"
 
-  # Заявки хранятся отдельно и переживают удаление стека.
+  # Заявки хранятся отдельно и переживают удаление стека. Это персональные данные
+  # граждан РК за пределами РК: держим их только до ответа и удаляем (ADR 0015).
   LeadsBucket:
     Type: AWS::S3::Bucket
     DeletionPolicy: Retain
@@ -77,6 +84,14 @@ Resources:
         ServerSideEncryptionConfiguration:
           - ServerSideEncryptionByDefault:
               SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireLeads
+            Status: Enabled
+            Prefix: leads/
+            ExpirationInDays: !Ref LeadsRetentionDays
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 1
 
   LeadsTopic:
     Type: AWS::SNS::Topic
