@@ -3,13 +3,14 @@ SHELL := /bin/bash
 
 ENV_FILES := --env-file .env.example $(if $(wildcard .env),--env-file .env)
 COMPOSE := docker compose -f infra/docker-compose.yml $(ENV_FILES)
+PROD := docker compose -f infra/docker-compose.prod.yml --env-file .env.prod
 
 API := cd apps/api &&
 ML := cd apps/ml &&
 WEB := cd apps/web &&
 LANDING_PY := uv run --no-project --python 3.13 --with pytest --with ruff
 
-.PHONY: help up down logs ps migrate seed admin eval test lint fmt install api-types backup landing-test landing-build landing-deploy
+.PHONY: help up down logs ps migrate seed admin eval test lint fmt install api-types backup landing-test landing-build landing-deploy prod-config prod-up prod-logs
 
 help: ## Список команд
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -71,6 +72,15 @@ backup: ## Дамп базы в backups/ (нужен make up); восстано�
 	@mkdir -p backups
 	$(COMPOSE) exec -T postgres sh -c 'pg_dump -Fc -U "$$POSTGRES_USER" "$$POSTGRES_DB"' > backups/satushy-$$(date +%Y%m%d-%H%M%S).dump
 	@ls -lh backups | tail -1
+
+prod-config: ## Проверить compose сервера с .env.prod (образец — infra/prod.env.example)
+	$(PROD) config -q
+
+prod-up: prod-config ## Сервер: собрать образы, миграции, поднять и дождаться healthcheck
+	$(PROD) up -d --build --wait
+
+prod-logs: ## Логи сервера
+	$(PROD) logs -f --tail=200
 
 landing-test: landing-build ## Тесты лендинга (собранный сайт и функция заявок), сервисы не нужны
 	node --test apps/landing/tests/site.test.mjs

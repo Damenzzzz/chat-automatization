@@ -1,0 +1,31 @@
+{
+	email {$ACME_EMAIL}
+}
+
+(headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}
+
+# Кабинет: Next сам проксирует /api и /auth в api.
+{$APP_DOMAIN} {
+	import headers
+	encode zstd gzip
+	reverse_proxy web:3000
+}
+
+# Наружу из api только то, что зовут платформы и виджет на сайтах магазинов.
+{$API_DOMAIN} {
+	import headers
+	@public path /webhooks/* /widget/* /health
+	handle @public {
+		reverse_proxy api:8000
+	}
+	handle {
+		respond 404
+	}
+}
