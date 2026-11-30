@@ -51,3 +51,9 @@ def test_example_lists_every_required_variable() -> None:
     example = (INFRA / "prod.env.example").read_text()
     missing = {name for name in required if f"\n{name}=" not in example}
     assert missing == set()
+
+
+def test_database_is_backed_up_off_the_server() -> None:
+    backup = _services()["backup"]
+    assert backup["build"] == "./backup"
+    assert backup["environment"]["BACKUP_S3_ENDPOINT_URL"].startswith("${BACKUP_S3_ENDPOINT_URL:?")
