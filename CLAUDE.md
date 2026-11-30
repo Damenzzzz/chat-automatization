@@ -38,7 +38,10 @@ make api-types          # типы клиента из OpenAPI работающ�
 make fmt                # автоформат
 make backup             # дамп базы в backups/ (нужен make up)
 make down
+make prod-up            # сервер: infra/docker-compose.prod.yml, переменные .env.prod (образец infra/prod.env.example)
 ```
+
+Сервер ([ADR 0016](docs/adr/0016-production-and-data.md)): образы api и ml с целями `dev` (dev-compose) и `prod` (без dev-пакетов, не root); наружу только Caddy с TLS, из api открыты `/webhooks`, `/widget`, `/health`; бэкап базы — служба `backup` (`infra/backup`) в S3 вне сервера; ошибки — Sentry при `SENTRY_DSN` (`app/core/monitoring.py`, данные покупателей вырезаются). Открытые порты сервера проверяет `test_prod_compose.py`.
 
 Порты на хосте: api **8100**, ml 8001, web 3000, postgres **5433**, redis 6379, minio 9000/9001. Переопределяются через `*_PORT` в `.env`. Все привязаны к `127.0.0.1`: сервис не публикуется, наружу выложен только лендинг. Привязку не снимать (тест `test_local_only.py`).
 
@@ -49,6 +52,7 @@ make down
 - **ledger** (и `audit_log`) — только вставка: роли приложения выданы лишь SELECT и INSERT, у ledger UPDATE и DELETE запрещены триггером.
 - **Цена и остаток** берутся только из БД (колонки `products.price`, `products.stock`) — никогда из эмбеддингов, контекста или «из головы» модели. Ответ с ценой, которой нет в каталоге, не отправляется.
 - **LLM** вызывается только через модуль `apps/api/app/llm`. Прямые импорты SDK Gemini в другом месте запрещены.
+- **Логи и ошибки:** движок SQLAlchemy — с `hide_parameters=True` (`make_engine`), новый движок создавать только через него. В Sentry не включать тела запросов, локальные переменные и данные SQL.
 - **Секреты** только из переменных окружения (`app/core/config.py`). Никаких ключей в коде, тестах и коммитах.
 - **Деньги:** суммы в тенге — целые числа (`int`, `BIGINT`); себестоимость в USD — `Decimal` (`NUMERIC`). Float для денег не использовать.
 
@@ -113,6 +117,7 @@ Upsert по `(tenant_id, sku_norm)`, без артикула — по `name_hash
 - Черновик ответа менеджеру — `app/agent/draft.py` (`POST /conversations/{id}/draft`): тот же профиль и поиск, ничего не сохраняет и не списывает, `verified` — результат `check_reply`.
 - Точность ([ADR 0014](docs/adr/0014-bot-accuracy.md)): `recent_products` — товары из ответов бота, каждый ход перечитываются из базы (`recent` в context); роутер ставит `follow_up` и `kb_query` (второй вопрос об условиях → после `retrieve`/`order` идёт `kb`); в данных есть описание и характеристики товара (до 300 символов).
 - Аргументы инструментов — pydantic-модели `app/agent/args.py`; ошибка инструмента возвращается модели текстом (`TOOL_FAILED`), ход не падает. Повторный `create_lead` (тот же диалог, телефон и товары, 30 минут) возвращает открытую заявку и дописывает в неё детали.
+- Суммы в `guard_out` ([ADR 0015](docs/adr/0015-guard-unmarked-prices.md)): число без ₸ — тоже цена, если стоит в предложении о цене (≥ 100) или ≥ 1000 (кроме единиц, годов, индексов, «№»); другая валюта и сумма прописью — ошибка; число покупателя — только как бюджет (слово «бюджет», «в пределах», «до N»); суммы до 3 слагаемых; количество — из числа с единицей («3 шт»).
 - `guard_out` кроме сумм и артикулов проверяет телефоны, ссылки (`kaspi.kz` разрешён), «в наличии N шт.», казахский ответ казахскому покупателю и условия магазина (возврат, скидки, гарантия, рассрочка — только из профиля и базы знаний). Ответ с обещанием менеджера («уточню у менеджера») сам передаёт диалог менеджеру (`promises_manager`). Без модели намерение и бюджет — по словам (`guess_intent`, `guess_budget`).
 - Замер ответов: `python -m scripts.eval_agent` в контейнере api (нужны ключ модели и ML) → `eval/results/<дата>-agent.md`; сценарии — `eval/agent_scenarios.jsonl`.
 - В тестах — `FakeLLM` (сценарий по порядку вызовов) и `tests/agent_helpers.py` (`make_conversation`, `make_agent`).
@@ -195,7 +200,7 @@ Upsert по `(tenant_id, sku_norm)`, без артикула — по `name_hash
 
 - Один компонент `apps/web/src/components/landing/landing-page.tsx` на два случая: страница сервиса (`app/page.tsx`) и отдельный сайт команды (`app/page.landing.tsx`, проп `standalone`). Наружу сейчас развёрнут только второй (ADR 0012).
 - Сборка отдельного сайта: `LANDING_ONLY=1` → `output: "export"` в `apps/web/out`; маршруты — только файлы `*.landing.tsx`, кабинет и `proxy.ts` в неё не попадают. Код, которому нужен API (демо-вход), в `landing-page.tsx` не импортировать — передавать с `app/page.tsx` пропом.
-- В `standalone` чат отвечает записанными репликами (`LiveChat offline`), вместо входа — форма `contact-form.tsx`: `POST /api/lead` → CloudFront → API Gateway → `apps/landing/lambda/handler.py` → файл в S3 и письмо через SNS. Текст заявки и контакты в логи не писать.
+- В `standalone` чат отвечает записанными репликами (`LiveChat offline`), вместо входа — форма `contact-form.tsx`: `POST /api/lead` → CloudFront → API Gateway → `apps/landing/lambda/handler.py` → файл в S3 и письмо через SNS. Текст заявки и контакты в логи не писать. IP не сохраняется, заявки в S3 удаляются через 30 дней (`LeadsRetentionDays`).
 - Проверка: `make landing-test` (собирает сайт, проверяет его и функцию заявок). Выкладка: `make landing-deploy`. Адрес для заявок — только через `LEADS_EMAIL`, в репозиторий не класть.
 - Домен `satushy.app`: DNS в Route 53 (серверы имён прописаны в name.com), сертификат ACM в `us-east-1`, `www` → основной домен. Параметры домена стек помнит, повторно передавать не нужно; задаются один раз: `make landing-deploy DOMAIN=… CERT_ARN=… ZONE_ID=…`.
 
