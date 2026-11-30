@@ -80,7 +80,9 @@ services:
     restart: "no"
 
   api:
-    build: ../apps/api
+    build:
+      context: ../apps/api
+      target: dev
     <<: *app-env
     environment: *python-env
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--timeout-graceful-shutdown", "5"]
@@ -103,7 +105,9 @@ services:
       retries: 20
 
   worker:
-    build: ../apps/api
+    build:
+      context: ../apps/api
+      target: dev
     <<: *app-env
     environment: *python-env
     command: ["arq", "app.worker.WorkerSettings", "--watch", "app"]
@@ -116,7 +120,9 @@ services:
         condition: service_healthy
 
   ml:
-    build: ../apps/ml
+    build:
+      context: ../apps/ml
+      target: dev
     <<: *app-env
     environment:
       ML_EMBEDDER: ${ML_EMBEDDER:-bge-m3}
