@@ -24,6 +24,7 @@ dependencies = [
     "pyjwt>=2.15.1",
     "python-multipart>=0.0.33",
     "redis>=5.3.1",
+    "sentry-sdk>=2",
     "sqlalchemy[asyncio]>=2.1.6",
     "structlog>=26.1.0",
     "uvicorn[standard]>=0.54.0",

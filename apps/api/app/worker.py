@@ -26,6 +26,7 @@ from app.channels.staff import notify_staff
 from app.channels.store import load_channel
 from app.core.config import get_settings
 from app.core.logging import configure_logging
+from app.core.monitoring import init_monitoring
 from app.core.queue import get_queue
 from app.core.redis import get_redis
 from app.core.storage import get_storage
@@ -34,6 +35,7 @@ from app.mlclient import get_ml_client
 
 _settings = get_settings()
 configure_logging(_settings.log_level, json=_settings.env == "prod")
+init_monitoring(_settings, "worker")
 log = structlog.get_logger()
 
 REINDEX = "reindex_embeddings"

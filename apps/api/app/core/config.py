@@ -13,6 +13,8 @@ class Settings(BaseSettings):
 
     env: Literal["dev", "test", "prod"]
     log_level: str = "INFO"
+    sentry_dsn: SecretStr = SecretStr("")
+    sentry_release: str = ""
 
     database_url: str
     database_owner_url: str

@@ -6,6 +6,7 @@ from sqlalchemy import text
 from app.core.config import get_settings
 from app.core.crypto import CryptoError
 from app.core.logging import configure_logging
+from app.core.monitoring import init_monitoring
 from app.core.redis import get_redis
 from app.db.session import get_engine
 from app.routers import (
@@ -39,6 +40,7 @@ log = structlog.get_logger()
 def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging(settings.log_level, json=settings.env == "prod")
+    init_monitoring(settings, "api")
 
     docs = settings.env != "prod"
     app = FastAPI(
