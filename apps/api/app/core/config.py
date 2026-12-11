@@ -54,6 +54,7 @@ class Settings(BaseSettings):
     ml_url: str = "http://localhost:8001"
     ml_timeout: float = 120.0
     ml_max_retries: int = 3
+    voice_hotwords_max_chars: int = 300
 
     search_candidates: int = 50
     search_rrf_k: int = 60

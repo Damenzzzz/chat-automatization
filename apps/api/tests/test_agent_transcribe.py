@@ -12,6 +12,7 @@ from app.channels.outbound import Outbound
 from app.channels.processor import Processor
 from app.channels.store import load_channel
 from app.channels.types import Media
+from app.core.config import get_settings
 from app.llm.fake import FakeLLM
 from app.mlclient import MLClient, MLError
 from tests.agent_helpers import make_agent, make_conversation, nodes
@@ -63,6 +64,8 @@ async def test_voice_is_downloaded_transcribed_stored_and_answered(
 
     assert adapter.downloaded == ["voice-1"]
     assert ml.transcribed == [(b"OGG", "audio/ogg")]
+    assert ml.hints == [None]
+    assert turn.trace[1]["hinted"] is False
     assert nodes(turn.trace)[:3] == ["ingest", "transcribe", "guard_in"]
     assert turn.trace[1]["recognized"] == 1
     assert turn.trace[1]["languages"] == ["kk"]
@@ -75,6 +78,57 @@ async def test_voice_is_downloaded_transcribed_stored_and_answered(
     assert stored["transcript"] == "ақ пион бар ма"
     assert stored["language"] == "kk"
     assert stored["file_id"] == "voice-1"
+
+
+async def _add_products(engine: AsyncEngine, tenant_id: uuid.UUID) -> None:
+    async with engine.begin() as conn:
+        for name in ("Пионы розовые", "Пионы белые"):
+            await conn.execute(
+                text("INSERT INTO products (tenant_id, name, category) VALUES (:t, :n, 'Пионы')"),
+                {"t": tenant_id, "n": name},
+            )
+
+
+async def _voice_turn(conversation: tuple[uuid.UUID, uuid.UUID, uuid.UUID], ml: FakeML) -> Any:
+    tenant_id, conversation_id, channel_id = conversation
+    agent, _ = await make_agent(
+        llm=FakeLLM([UNDERSTOOD, "Иә."]), ml=ml, channels=Outbound({"telegram": RecordingAdapter()})
+    )
+    return await agent.run(
+        tenant_id=tenant_id,
+        conversation_id=conversation_id,
+        text="",
+        channel_id=channel_id,
+        customer_external_id="c1",
+        media=[VOICE],
+    )
+
+
+async def test_catalog_words_are_passed_to_recognition_as_hints(
+    conversation: tuple[uuid.UUID, uuid.UUID, uuid.UUID], owner_engine: AsyncEngine
+) -> None:
+    await _add_products(owner_engine, conversation[0])
+    ml = FakeML()
+
+    turn = await _voice_turn(conversation, ml)
+
+    assert ml.hints == ["пионы, белые, розовые"]
+    assert turn.trace[1]["hinted"] is True
+
+
+async def test_hints_are_off_when_limit_is_zero(
+    conversation: tuple[uuid.UUID, uuid.UUID, uuid.UUID],
+    owner_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _add_products(owner_engine, conversation[0])
+    monkeypatch.setattr(get_settings(), "voice_hotwords_max_chars", 0)
+    ml = FakeML()
+
+    turn = await _voice_turn(conversation, ml)
+
+    assert ml.hints == [None]
+    assert turn.trace[1]["hinted"] is False
 
 
 async def test_voice_with_caption_keeps_both(
