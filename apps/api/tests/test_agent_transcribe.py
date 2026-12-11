@@ -232,6 +232,23 @@ async def test_ml_client_sends_multipart_and_strips_codec() -> None:
     assert b"Content-Type: audio/ogg\r\n" in seen["body"]
 
 
+async def test_ml_client_sends_hotwords_as_form_field() -> None:
+    bodies: list[bytes] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(request.content)
+        return httpx.Response(200, json={"text": "ок"})
+
+    client = _client(handler)
+    await client.transcribe(b"OGGDATA", "audio/ogg", "пион, роза")
+    await client.transcribe(b"OGGDATA", "audio/ogg")
+
+    assert b'name="hotwords"' in bodies[0]
+    assert "пион, роза".encode() in bodies[0]
+    assert b"OGGDATA" in bodies[0]
+    assert b'name="hotwords"' not in bodies[1]
+
+
 async def test_ml_client_retries_while_models_load() -> None:
     attempts = []
 
