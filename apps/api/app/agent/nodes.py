@@ -28,6 +28,7 @@ from app.agent.understand import (
 )
 from app.billing.alerts import NOTIFY_OWNER, balance_alert
 from app.billing.ledger import charge_reply, estimated_reply_price, get_balance, reply_cost
+from app.catalog.hotwords import catalog_hotwords
 from app.channels.outgoing import mentioned_products, product_card
 from app.channels.types import ChannelError, Media, OutgoingMessage, ProductCard
 from app.core.config import get_settings
@@ -57,7 +58,9 @@ PAUSE_REASONS = {
 
 
 class AgentML(SearchML, Protocol):
-    async def transcribe(self, audio: bytes, mime_type: str | None = None) -> Transcript: ...
+    async def transcribe(
+        self, audio: bytes, mime_type: str | None = None, hotwords: str | None = None
+    ) -> Transcript: ...
 
 
 class ChannelPort(Protocol):
@@ -207,13 +210,22 @@ class AgentNodes:
                 .values(trace={"answered": True})
             )
 
-    async def recognize(self, state: ChatState, item: dict[str, Any]) -> dict[str, Any]:
+    async def voice_hints(self, state: ChatState) -> str | None:
+        limit = get_settings().voice_hotwords_max_chars
+        if limit <= 0:
+            return None
+        async with tenant_session(self.tenant(state)) as session:
+            return await catalog_hotwords(session, limit) or None
+
+    async def recognize(
+        self, state: ChatState, item: dict[str, Any], hints: str | None = None
+    ) -> dict[str, Any]:
         channels, channel_id = self.deps.channels, state.get("channel_id")
         if channels is None or not channel_id:
             return {**item, "error": "канал недоступен"}
         try:
             audio = await channels.download(uuid.UUID(channel_id), Media.model_validate(item))
-            result = await self.deps.ml.transcribe(audio, item.get("mime_type"))
+            result = await self.deps.ml.transcribe(audio, item.get("mime_type"), hints)
         except (ChannelError, MLError) as exc:
             log.warning("agent.transcribe_failed", channel_id=channel_id, error=str(exc))
             return {**item, "error": str(exc)}
@@ -227,7 +239,8 @@ class AgentNodes:
         }
 
     async def transcribe(self, state: ChatState) -> dict[str, Any]:
-        items = [await self.recognize(state, item) for item in state.get("media", [])]
+        hints = await self.voice_hints(state)
+        items = [await self.recognize(state, item, hints) for item in state.get("media", [])]
         spoken = [i["transcript"] for i in items if i.get("transcript")]
         last = next(m for m in reversed(state["messages"]) if isinstance(m, HumanMessage))
         typed = str(last.content)
@@ -254,6 +267,7 @@ class AgentNodes:
                 recognized=len(spoken),
                 total=len(items),
                 languages=[i.get("language") for i in items],
+                hinted=hints is not None,
                 failed=failed,
             ),
         }

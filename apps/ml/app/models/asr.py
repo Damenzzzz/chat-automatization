@@ -36,7 +36,7 @@ class Transcript:
 class Transcriber(Protocol):
     name: str
 
-    def transcribe(self, audio: bytes) -> Transcript: ...
+    def transcribe(self, audio: bytes, hotwords: str | None = None) -> Transcript: ...
 
 
 def ensure_ct2(model_id: str, root: Path, quantization: str) -> str:
@@ -115,7 +115,7 @@ class WhisperTranscriber:
                 self._kk = self._factory(self._kk_path)
         return self._kk, self.kk_name
 
-    def transcribe(self, audio: bytes) -> Transcript:
+    def transcribe(self, audio: bytes, hotwords: str | None = None) -> Transcript:
         waveform = decode(audio)
         duration = len(waveform) / SAMPLE_RATE
         if duration > self.max_seconds:
@@ -128,6 +128,7 @@ class WhisperTranscriber:
             vad_filter=True,
             beam_size=5,
             condition_on_previous_text=False,
+            hotwords=hotwords or None,
         )
         text = " ".join(part for part in (s.text.strip() for s in segments) if part)
         return Transcript(

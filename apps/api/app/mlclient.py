@@ -76,6 +76,7 @@ class MLClient:
         payload: dict[str, Any] | None = None,
         files: dict[str, tuple[str, bytes, str]] | None = None,
         *,
+        data: dict[str, str] | None = None,
         fast: bool = False,
     ) -> dict[str, Any]:
         http = self._client()
@@ -83,7 +84,9 @@ class MLClient:
         timeout = min(self.timeout, SEARCH_TIMEOUT) if fast else self.timeout
         for attempt in range(retries + 1):
             try:
-                response = await http.post(path, json=payload, files=files, timeout=timeout)
+                response = await http.post(
+                    path, json=payload, files=files, data=data, timeout=timeout
+                )
                 response.raise_for_status()
                 body: dict[str, Any] = response.json()
                 return body
@@ -133,9 +136,15 @@ class MLClient:
             raise MLError("/rerank: число оценок не совпадает с числом документов")
         return scores
 
-    async def transcribe(self, audio: bytes, mime_type: str | None = None) -> Transcript:
+    async def transcribe(
+        self, audio: bytes, mime_type: str | None = None, hotwords: str | None = None
+    ) -> Transcript:
         content_type = (mime_type or "application/octet-stream").split(";")[0].strip()
-        body = await self._post("/transcribe", files={"file": ("audio", audio, content_type)})
+        body = await self._post(
+            "/transcribe",
+            files={"file": ("audio", audio, content_type)},
+            data={"hotwords": hotwords} if hotwords else None,
+        )
         return Transcript(
             text=str(body.get("text", "")),
             language=body.get("language"),

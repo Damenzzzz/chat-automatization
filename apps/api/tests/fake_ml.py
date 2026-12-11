@@ -34,13 +34,17 @@ class FakeML:
         self.reranked: list[list[str]] = []
         self.transcript = transcript
         self.transcribed: list[tuple[bytes, str | None]] = []
+        self.hints: list[str | None] = []
 
-    async def transcribe(self, audio: bytes, mime_type: str | None = None) -> Any:
+    async def transcribe(
+        self, audio: bytes, mime_type: str | None = None, hotwords: str | None = None
+    ) -> Any:
         from app.mlclient import MLError, Transcript
 
         if self.fail:
             raise MLError("down")
         self.transcribed.append((audio, mime_type))
+        self.hints.append(hotwords)
         return Transcript(self.transcript, "kk", 0.9, 2.5, "fake-asr")
 
     async def embed(self, texts: list[str], kind: Any) -> list[list[float]]:

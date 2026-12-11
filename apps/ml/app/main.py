@@ -2,10 +2,10 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Annotated, Any
 
 import structlog
-from fastapi import FastAPI, HTTPException, Request, UploadFile, status
+from fastapi import FastAPI, Form, HTTPException, Request, UploadFile, status
 from pydantic import BaseModel, Field
 
 from app.config import Settings, get_settings
@@ -116,7 +116,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return RerankOut(model=hub.reranker.name, scores=scores)
 
     @app.post("/transcribe")
-    async def transcribe(file: UploadFile, request: Request) -> TranscribeOut:
+    async def transcribe(
+        file: UploadFile, request: Request, hotwords: Annotated[str, Form()] = ""
+    ) -> TranscribeOut:
+        hotwords = hotwords.strip()
+        if len(hotwords) > settings.ml_max_hotwords_chars:
+            raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "hotwords_too_long")
         audio = await file.read(settings.ml_max_audio_bytes + 1)
         if len(audio) > settings.ml_max_audio_bytes:
             raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "audio_too_large")
@@ -124,7 +129,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "audio_empty")
         hub = _hub(request)
         try:
-            result = await hub.transcribe(audio)
+            result = await hub.transcribe(audio, hotwords or None)
         except NotReadyError as exc:
             detail = "asr_failed" if hub.asr_error else "asr_loading"
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail) from exc

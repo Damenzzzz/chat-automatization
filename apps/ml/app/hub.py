@@ -144,11 +144,11 @@ class ModelHub:
         async with self._rerank_lock:
             return await asyncio.to_thread(self.reranker.score, query, documents)
 
-    async def transcribe(self, audio: bytes) -> Transcript:
+    async def transcribe(self, audio: bytes, hotwords: str | None = None) -> Transcript:
         if self.asr is None:
             raise NotReadyError
         async with self._asr_lock:
-            return await asyncio.to_thread(self.asr.transcribe, audio)
+            return await asyncio.to_thread(self.asr.transcribe, audio, hotwords)
 
     def health(self) -> dict[str, Any]:
         def info(model: Embedder | Reranker | None, backend: str) -> dict[str, Any]:

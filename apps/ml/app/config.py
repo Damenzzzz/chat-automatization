@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     ml_asr_dir: str = "/models/ct2"
     ml_max_audio_bytes: int = 25 * 1024 * 1024
     ml_max_audio_seconds: float = 600.0
+    ml_max_hotwords_chars: int = 500
 
 
 @lru_cache

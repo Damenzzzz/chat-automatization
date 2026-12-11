@@ -38,12 +38,14 @@ class FakeWhisper:
         self.path = path
         self.language = language
         self.calls: list[str] = []
+        self.hotwords: list[str | None] = []
 
     def detect_language(self, audio: Any) -> tuple[str, float, list[tuple[str, float]]]:
         return self.language, 0.91234567, []
 
     def transcribe(self, audio: Any, language: str, **kwargs: Any) -> tuple[list[Segment], Any]:
         self.calls.append(language)
+        self.hotwords.append(kwargs["hotwords"])
         assert kwargs["vad_filter"] is True
         return [Segment(f" текст {self.path} "), Segment(" "), Segment("конец")], None
 
@@ -104,6 +106,20 @@ def test_kazakh_falls_back_to_base_when_tuned_model_is_unavailable() -> None:
     result = model.transcribe(wav())
     assert result.model == "base"
     assert built["base"].calls == ["kk"]
+
+
+def test_hotwords_reach_the_model() -> None:
+    model, built = transcriber("ru")
+    model.transcribe(wav(), "пион, гортензия")
+    model.transcribe(wav())
+    model.transcribe(wav(), "")
+    assert built["base"].hotwords == ["пион, гортензия", None, None]
+
+
+def test_hotwords_reach_the_tuned_kazakh_model() -> None:
+    model, built = transcriber("kk")
+    model.transcribe(wav(), "қызғалдақ")
+    assert built["/ct2/kk"].hotwords == ["қызғалдақ"]
 
 
 def test_invalid_audio_is_rejected() -> None:
@@ -192,6 +208,40 @@ def test_transcribe_rejects(client: TestClient, content: bytes, status: int, det
     response = client.post("/transcribe", files={"file": ("v.ogg", content)})
     assert response.status_code == status
     assert response.json()["detail"] == detail
+
+
+class RecordingTranscriber:
+    name = "recording"
+
+    def __init__(self) -> None:
+        self.hotwords: list[str | None] = []
+
+    def transcribe(self, audio: bytes, hotwords: str | None = None) -> asr.Transcript:
+        self.hotwords.append(hotwords)
+        return asr.Transcript("ок", "ru", 1.0, 1.0, self.name)
+
+
+def test_transcribe_endpoint_passes_hotwords(client: TestClient) -> None:
+    recorder = RecordingTranscriber()
+    client.app.state.hub.asr = recorder  # type: ignore[attr-defined]
+    file = {"file": ("v.ogg", b"audio", "audio/ogg")}
+
+    assert (
+        client.post("/transcribe", files=file, data={"hotwords": " пион, роза "}).json()["text"]
+        == "ок"
+    )
+    assert client.post("/transcribe", files=file).status_code == 200
+    assert client.post("/transcribe", files=file, data={"hotwords": "  "}).status_code == 200
+
+    assert recorder.hotwords == ["пион, роза", None, None]
+
+
+def test_transcribe_rejects_too_long_hotwords(client: TestClient) -> None:
+    response = client.post(
+        "/transcribe", files={"file": ("v.ogg", b"audio")}, data={"hotwords": "п" * 501}
+    )
+    assert response.status_code == 413
+    assert response.json()["detail"] == "hotwords_too_long"
 
 
 def test_transcribe_requires_file(client: TestClient) -> None:

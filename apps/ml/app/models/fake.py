@@ -32,7 +32,7 @@ class FakeReranker:
 class FakeTranscriber:
     name = "fake-asr"
 
-    def transcribe(self, audio: bytes) -> Transcript:
+    def transcribe(self, audio: bytes, hotwords: str | None = None) -> Transcript:
         if audio.startswith(b"bad"):
             raise AudioError("не удалось прочитать аудио")
         language = "kk" if audio.startswith(b"kk") else "ru"
