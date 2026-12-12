@@ -1,14 +1,15 @@
 import math
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, select, text
+from sqlalchemy import Select, func, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.billing.pricing import MIN_REPLY_PRICE_KZT, load_pricing, reply_price_kzt, turn_cost
-from app.models import LedgerEntry
+from app.models import LedgerEntry, Payment
 
 ESTIMATE_WINDOW = 20
 
@@ -29,6 +30,33 @@ class Charge:
 async def get_balance(session: AsyncSession) -> int:
     value = await session.scalar(select(func.coalesce(func.sum(LedgerEntry.amount_kzt), 0)))
     return int(value or 0)
+
+
+def ledger_page_query(
+    tenant_id: uuid.UUID, limit: int, before: uuid.UUID | None
+) -> Select[uuid.UUID, datetime, str, int, str | None]:
+    query = (
+        select(
+            LedgerEntry.id,
+            LedgerEntry.created_at,
+            LedgerEntry.type,
+            LedgerEntry.amount_kzt,
+            Payment.invoice_no,
+        )
+        .select_from(LedgerEntry)
+        .outerjoin(Payment, Payment.id == LedgerEntry.payment_id)
+        .where(LedgerEntry.tenant_id == tenant_id)
+        .order_by(LedgerEntry.created_at.desc(), LedgerEntry.id.desc())
+        .limit(limit + 1)
+    )
+    if before is not None:
+        anchor = (
+            select(LedgerEntry.created_at)
+            .where(LedgerEntry.id == before, LedgerEntry.tenant_id == tenant_id)
+            .scalar_subquery()
+        )
+        query = query.where(tuple_(LedgerEntry.created_at, LedgerEntry.id) < tuple_(anchor, before))
+    return query
 
 
 async def lock_ledger(session: AsyncSession, tenant_id: uuid.UUID) -> None:
