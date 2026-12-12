@@ -1,0 +1,19 @@
+# Каналы
+
+- `app/channels`: `IncomingMessage` / `OutgoingMessage` (текст, карточки, кнопки), адаптеры с интерфейсом `ChannelAdapter` (`parse`, `send`, `download`, `acknowledge`, `check`), реестр — `registry.py`. Решения — [ADR 0005](../../../../docs/adr/0005-channel-gateway.md).
+- Путь сообщения: вебхук проверяет подпись → `Gateway.accept` (SETNX `dedup:*` на 24 часа, буфер, задача ARQ `flush_customer` через 1,5 с) → `Processor.flush` (последний `seq`, блокировка диалога, склейка) → граф. В режиме human сообщение сохраняется и уходит `notify_manager`.
+- `notify_manager` → `app/channels/staff.py`: Telegram всем активным сотрудникам с привязанным чатом (заявка, передача диалога, сбой хода, ожидающий покупатель — не чаще раза в 10 минут на диалог). После трёх неудач `Processor.give_up` отвечает покупателю шаблоном и переводит диалог менеджеру.
+- Cron `release_idle` (раз в 10 минут): диалог у менеджера без сообщений `HUMAN_IDLE_RELEASE_HOURS` часов возвращается боту, пауза `rate_limit` снимается через час (SQL-функция `release_idle_conversations`).
+- Cron воркера: `sweep_inbox` (буферы без обработки 90 с), `run_automations` (раз в 10 минут, см. «Автоматизации»), `housekeeping` (закрытие диалогов через 30 дней тишины, удаление старой песочницы и их чекпоинтов, чистка `search_log`). Межарендные выборки — только SQL-функции SECURITY DEFINER из миграций 0017 и 0019.
+- Блокировка диалога 120 с, её продлевает `keep_locked`; не полагаться на то, что ход короче TTL.
+- Любое изменение диалога или заявки вне этих мест должно вызвать `poke(tenant_id)` (`app/core/poke.py`), иначе кабинет увидит его только через 5 секунд.
+- Узел `gate` показывает покупателю «печатает» (`Outbound.typing`: Telegram и WhatsApp). HTTP-клиенты каналов и ML общие на процесс.
+- Текст покупателя не класть в аргументы ARQ и логи. Токены не писать в ошибки: `ChannelHttp` убирает URL, логи httpx выключены (в URL Telegram лежит токен).
+- Карточки: только товары, упомянутые в ответе (до 3); цена и фото читаются из БД в узле `send`. Ошибка отправки не роняет ход: `delivered = false` и `error` в trace.
+- Подключение (только owner): `POST /channels/telegram {token}` (getMe + setWebhook с `secret_token`), `POST /channels/whatsapp`, `POST /channels/web {domain}` (выдаёт `snippet`), `POST /channels/{id}/check`, `GET /channels`.
+- Вебхуки: `/webhooks/telegram/{id}` (заголовок `X-Telegram-Bot-Api-Secret-Token`), `/webhooks/whatsapp/{id}` (GET — `hub.verify_token`, POST — `X-Hub-Signature-256` по `app_secret`).
+- Виджет: `POST /widget/{key}/messages`, `GET /widget/{key}/stream` (SSE на Redis Streams), заголовок `X-Widget-Session` с токеном из `POST /widget/{key}/session` (подписан сервером, самодельные отклоняются); CORS только для `channels.domain` и его `www`. Лимиты: 20 в минуту на сессию, 60 на IP, `WIDGET_CHANNEL_MESSAGES_PER_HOUR` на канал. Скрипт — `apps/web/public/widget.js`.
+- Голос: узел `transcribe` скачивает аудио через адаптер, шлёт в ML, кладёт расшифровку в `messages.content` и `messages.media.items[]`. Не распознали → `voice_failed`, бот просит написать текстом. Вместе с аудио уходят слова каталога магазина (`app/catalog/hotwords.py`, лимит `VOICE_HOTWORDS_MAX_CHARS`, `0` — выключить; [ADR 0017](../../../../docs/adr/0017-voice-hotwords.md)). В `apps/ml` базовая модель определяет язык, `kk` уходит в `KK_ASR_MODEL`; модель в формате Transformers при старте конвертируется в CTranslate2 (`/models/ct2`). `av<18`: faster-whisper 1.2 несовместим с новее. `ML_ASR=fake` — без моделей.
+- Env: `FERNET_KEY` обязателен для ключей каналов (иначе 503 `encryption_not_configured`), `PUBLIC_API_URL` должен быть HTTPS для Telegram (локально — адрес туннеля), `WHATSAPP_GRAPH_VERSION`.
+- Instagram — только заглушка адаптера, подключим после App Review.
+- В тестах: `tests/channel_helpers.py`, адаптеры через `httpx.MockTransport`, фикстуры вебхуков — `tests/fixtures/channels` (написаны по документации, не сняты с живого трафика).
