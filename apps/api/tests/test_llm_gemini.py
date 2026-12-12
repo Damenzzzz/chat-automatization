@@ -6,6 +6,7 @@ import pytest
 from google.genai import errors
 from google.genai import types as gt
 from pydantic import BaseModel
+from structlog.testing import capture_logs
 
 from app.core.config import get_settings
 from app.llm import GeminiLLM, LLMError, Message, Tool, Usage
@@ -122,6 +123,46 @@ async def test_client_error_is_not_retried() -> None:
     with pytest.raises(LLMError):
         await llm.generate("gemini-3.5-flash-lite", USER)
     assert len(models.calls) == 1 and sleeps == []
+
+
+async def test_thinking_400_retries_without_config_and_remembers_model() -> None:
+    model = "test-no-thinking"
+    ok = _response(gt.Part(text="ok"))
+    models = FakeModels(errors.ClientError(400, {"error": {"message": "bad thinking"}}), ok)
+    llm, sleeps = _llm(models, llm_max_retries=0)
+    other_models = FakeModels(ok, ok)
+    other_llm, _ = _llm(other_models)
+
+    with capture_logs() as logs:
+        assert (await llm.generate(model, USER, thinking="low")).text == "ok"
+        await other_llm.generate(model, USER, thinking="minimal")
+        await other_llm.generate("gemini-3.6-flash", USER, thinking="medium")
+
+    first, retry = models.calls
+    assert first["config"].thinking_config.thinking_level == gt.ThinkingLevel.LOW
+    assert retry["config"].thinking_config is None
+    assert first["contents"] == retry["contents"]
+    assert first["config"].model_dump(exclude={"thinking_config"}) == retry["config"].model_dump(
+        exclude={"thinking_config"}
+    )
+    assert other_models.calls[0]["config"].thinking_config is None
+    assert other_models.calls[1]["config"].thinking_config.thinking_level == gt.ThinkingLevel.MEDIUM
+    assert sleeps == []
+    assert [event["model"] for event in logs if event["event"] == "llm.thinking_unsupported"] == [
+        model
+    ]
+
+
+async def test_second_thinking_400_fails_without_another_retry() -> None:
+    error = errors.ClientError(400, {"error": {"message": "bad request"}})
+    models = FakeModels(error, error)
+    llm, sleeps = _llm(models)
+
+    with pytest.raises(LLMError):
+        await llm.generate("test-invalid-thinking-request", USER, thinking="low")
+
+    assert len(models.calls) == 2 and sleeps == []
+    assert models.calls[1]["config"].thinking_config is None
 
 
 async def test_gives_up_after_max_retries() -> None:

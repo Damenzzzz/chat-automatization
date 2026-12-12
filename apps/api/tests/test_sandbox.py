@@ -29,6 +29,7 @@ class ShopLLM:
         messages: Sequence[Message],
         tools: Sequence[Tool] | None = None,
         response_schema: type[BaseModel] | None = None,
+        thinking: str | None = None,
     ) -> LLMResponse:
         self.calls.append((model, response_schema))
         parsed: BaseModel | None = None

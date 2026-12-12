@@ -14,7 +14,13 @@ from app.agent.graph import MAX_RETRIES, MAX_TOOL_HOPS
 from app.agent.guard import NO_TERMS, check_reply, promises_manager
 from app.agent.llmcall import call_llm
 from app.agent.prompt import load_profile
-from app.agent.respond import FALLBACK, ai_message, build_messages, pick_model, tool_message
+from app.agent.respond import (
+    FALLBACK,
+    ai_message,
+    build_messages,
+    pick_model_and_thinking,
+    tool_message,
+)
 from app.agent.session import new_session
 from app.agent.state import ChatState, step
 from app.agent.tools import TOOLS, ToolBox, merge_context, product_item
@@ -349,13 +355,15 @@ class AgentNodes:
         elif self.deps.llm is None:
             result, source = heuristic(text), "heuristic"
         else:
+            settings = get_settings()
             try:
                 response, entry = await call_llm(
                     self.deps.llm,
                     "understand",
-                    get_settings().llm_model_router,
+                    settings.llm_model_router,
                     router_messages(state.get("messages", []), text),
                     schema=Understanding,
+                    thinking=settings.llm_thinking_router or None,
                 )
                 usage.append(entry)
                 if not isinstance(response.parsed, Understanding):
@@ -507,7 +515,7 @@ class AgentNodes:
         async with tenant_session(self.tenant(state)) as session:
             profile = await load_profile(session, self.tenant(state))
         history = state.get("messages", [])
-        model = pick_model(get_settings(), state.get("complexity"), history)
+        model, thinking = pick_model_and_thinking(get_settings(), state.get("complexity"), history)
         hops = state.get("tool_hops", 0)
         prompt = build_messages(
             profile,
@@ -526,6 +534,7 @@ class AgentNodes:
                 model,
                 prompt,
                 tools=TOOLS if hops < MAX_TOOL_HOPS else None,
+                thinking=thinking,
             )
         except LLMError as exc:
             log.warning("agent.respond_failed", error=str(exc))

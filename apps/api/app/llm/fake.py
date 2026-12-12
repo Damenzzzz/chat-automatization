@@ -15,6 +15,7 @@ class FakeCall:
     messages: list[Message]
     tools: list[Tool]
     response_schema: type[BaseModel] | None
+    thinking: str | None = None
 
 
 @dataclass
@@ -31,8 +32,9 @@ class FakeLLM:
         messages: Sequence[Message],
         tools: Sequence[Tool] | None = None,
         response_schema: type[BaseModel] | None = None,
+        thinking: str | None = None,
     ) -> LLMResponse:
-        call = FakeCall(model, list(messages), list(tools or []), response_schema)
+        call = FakeCall(model, list(messages), list(tools or []), response_schema, thinking)
         self.calls.append(call)
         if not self.script:
             raise LLMError("FakeLLM: сценарий закончился")

@@ -32,7 +32,10 @@ async def call_llm(
     *,
     tools: Sequence[Tool] | None = None,
     schema: type[BaseModel] | None = None,
+    thinking: str | None = None,
 ) -> tuple[LLMResponse, dict[str, Any]]:
     started = time.perf_counter()
-    response = await llm.generate(model, messages, tools=tools, response_schema=schema)
+    response = await llm.generate(
+        model, messages, tools=tools, response_schema=schema, thinking=thinking
+    )
     return response, usage_entry(node, response, round((time.perf_counter() - started) * 1000))

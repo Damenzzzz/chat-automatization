@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     llm_model_router: str = "gemini-3.1-flash-lite"
     llm_model_reply: str = "gemini-3.5-flash-lite"
     llm_model_complex: str = "gemini-3.6-flash"
+    llm_thinking_router: str = "low"
+    llm_thinking_reply: str = "low"
+    llm_thinking_complex: str = ""
     llm_timeout: float = 30.0
     llm_max_retries: int = 3
 

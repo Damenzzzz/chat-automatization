@@ -57,4 +57,5 @@ class LLM(Protocol):
         messages: Sequence[Message],
         tools: Sequence[Tool] | None = None,
         response_schema: type[BaseModel] | None = None,
+        thinking: str | None = None,
     ) -> LLMResponse: ...
