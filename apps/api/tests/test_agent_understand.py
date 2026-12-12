@@ -1,7 +1,9 @@
+import json
+
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.agent.understand import Slots, Understanding
+from app.agent.understand import ROUTER_PROMPT, Slots, Understanding
 from app.llm import LLMError
 from app.llm.fake import FakeLLM
 from tests.agent_helpers import make_agent, make_conversation, nodes
@@ -9,6 +11,13 @@ from tests.agent_helpers import make_agent, make_conversation, nodes
 
 def understood(intent: str, **kw: object) -> Understanding:
     return Understanding(lang="ru", intent=intent, complexity="low", **kw)
+
+
+def test_router_prompt_and_schema_stay_within_character_budget() -> None:
+    schema = json.dumps(
+        Understanding.model_json_schema(), ensure_ascii=False, separators=(",", ":")
+    )
+    assert len(ROUTER_PROMPT) + len(schema) <= 3300
 
 
 @pytest.mark.parametrize(
