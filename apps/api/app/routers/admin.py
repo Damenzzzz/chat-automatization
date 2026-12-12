@@ -3,9 +3,9 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal, cast
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import CursorResult, select, update
+from sqlalchemy import CursorResult, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,6 +23,48 @@ from app.models import AuditLog, Conversation, LedgerEntry, Payment, PricingSett
 router = APIRouter(prefix="/admin", tags=["admin"])
 
 Admin = Annotated[Principal, Depends(require_role("admin"))]
+
+
+class AdminTenantOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    status: Literal["onboarding", "active", "suspended"]
+    created_at: datetime
+    balance_kzt: int
+    last_topup_at: datetime | None
+    spent_30d_kzt: int
+
+
+class AdminTenantsOut(BaseModel):
+    items: list[AdminTenantOut]
+    next_offset: int | None
+
+
+@router.get("/tenants")
+async def list_tenants(
+    admin: Admin,
+    q: Annotated[str, Query(max_length=200)] = "",
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+) -> AdminTenantsOut:
+    async with tenant_session(admin.tenant_id) as session:
+        rows = (
+            (
+                await session.execute(
+                    text(
+                        "SELECT * FROM admin_list_tenants(:q, :limit, :offset) "
+                        "ORDER BY created_at DESC, id DESC"
+                    ),
+                    {"q": q.strip(), "limit": limit + 1, "offset": offset},
+                )
+            )
+            .mappings()
+            .all()
+        )
+    return AdminTenantsOut(
+        items=[AdminTenantOut.model_validate(row) for row in rows[:limit]],
+        next_offset=offset + limit if len(rows) > limit else None,
+    )
 
 
 class ModelPriceIn(BaseModel):
