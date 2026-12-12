@@ -174,6 +174,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/tenants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Tenants */
+        get: operations["list_tenants_admin_tenants_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/tenants/{tenant_id}/ledger": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tenant Ledger */
+        get: operations["tenant_ledger_admin_tenants__tenant_id__ledger_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/pricing": {
         parameters: {
             query?: never;
@@ -595,6 +629,23 @@ export interface paths {
         put?: never;
         /** Dismiss Question */
         post: operations["dismiss_question_unanswered__unanswered_id__dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/billing/ledger": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Billing Ledger */
+        get: operations["billing_ledger_billing_ledger_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1358,6 +1409,72 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AdminLedgerItemOut */
+        AdminLedgerItemOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "topup" | "charge" | "refund";
+            /** Amount Kzt */
+            amount_kzt: number;
+            /** Invoice No */
+            invoice_no: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Provider */
+            provider: string | null;
+            /** Comment */
+            comment: string | null;
+        };
+        /** AdminLedgerPageOut */
+        AdminLedgerPageOut: {
+            /** Items */
+            items: components["schemas"]["AdminLedgerItemOut"][];
+            /** Next Before */
+            next_before: string | null;
+        };
+        /** AdminTenantOut */
+        AdminTenantOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "onboarding" | "active" | "suspended";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Balance Kzt */
+            balance_kzt: number;
+            /** Last Topup At */
+            last_topup_at: string | null;
+            /** Spent 30D Kzt */
+            spent_30d_kzt: number;
+        };
+        /** AdminTenantsOut */
+        AdminTenantsOut: {
+            /** Items */
+            items: components["schemas"]["AdminTenantOut"][];
+            /** Next Offset */
+            next_offset: number | null;
+        };
         /** AnswerIn */
         AnswerIn: {
             /** Answer */
@@ -2243,6 +2360,30 @@ export interface components {
             channel: string | null;
             /** Tags */
             tags: string[];
+        };
+        /** LedgerItemOut */
+        LedgerItemOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "topup" | "charge" | "refund";
+            /** Amount Kzt */
+            amount_kzt: number;
+            /** Invoice No */
+            invoice_no: string | null;
+        };
+        /** LedgerPageOut */
+        LedgerPageOut: {
+            /** Items */
+            items: components["schemas"]["LedgerItemOut"][];
+            /** Next Before */
+            next_before: string | null;
         };
         /** MappingProposal */
         MappingProposal: {
@@ -3197,6 +3338,78 @@ export interface operations {
             };
         };
     };
+    list_tenants_admin_tenants_get: {
+        parameters: {
+            query?: {
+                q?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminTenantsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tenant_ledger_admin_tenants__tenant_id__ledger_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Курсор next_before */
+                before?: string | null;
+            };
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminLedgerPageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_pricing_admin_pricing_get: {
         parameters: {
             query?: never;
@@ -4108,6 +4321,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DismissOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    billing_ledger_billing_ledger_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Курсор next_before */
+                before?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerPageOut"];
                 };
             };
             /** @description Validation Error */
