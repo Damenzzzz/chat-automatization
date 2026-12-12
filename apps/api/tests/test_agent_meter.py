@@ -42,7 +42,7 @@ async def test_turn_writes_usage_cost_and_trace(owner_engine: AsyncEngine) -> No
     )
     _, conversation_id = await make_conversation(owner_engine, tenant_id)
     reply = LLMResponse(
-        model="gemini-3.5-flash-lite", text="Пионы — 32 000 ₸.", usage=Usage(4000, 200, 3000)
+        model="gemini-3.5-flash-lite", text="Пионы — 32 000 ₸.", usage=Usage(4000, 200, 3000, 50)
     )
     agent, _ = await make_agent(FakeLLM([understood("product"), reply]))
     await agent.run(tenant_id=tenant_id, conversation_id=conversation_id, text="пионы есть?")
@@ -60,6 +60,8 @@ async def test_turn_writes_usage_cost_and_trace(owner_engine: AsyncEngine) -> No
     assert trace["intent"] == "product"
     assert [c["node"] for c in trace["llm_calls"]] == ["understand", "respond"]
     assert trace["llm_calls"][0]["model"] == "gemini-3.1-flash-lite"
+    assert [c["thought_tokens"] for c in trace["llm_calls"]] == [0, 50]
+    assert trace["llm_calls"][1]["cost_usd"] == "0.000890"
     steps = {s["node"]: s for s in trace["steps"]}
     assert "PN-001" in steps["retrieve"]["found"]
     assert steps["guard_out"]["amounts"] == [32000]

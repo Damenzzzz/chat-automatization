@@ -19,6 +19,7 @@ def usage_entry(node: str, response: LLMResponse, latency_ms: int) -> dict[str, 
         "tokens_in": response.usage.input_tokens,
         "tokens_out": response.usage.output_tokens,
         "cached_tokens": response.usage.cached_tokens,
+        "thought_tokens": response.usage.thought_tokens,
         "latency_ms": latency_ms,
         "cost_usd": cost,
     }

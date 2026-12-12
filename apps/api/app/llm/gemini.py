@@ -74,10 +74,12 @@ def _contents(messages: Sequence[Message]) -> tuple[str | None, list[gt.Content]
 def _usage(meta: gt.GenerateContentResponseUsageMetadata | None) -> Usage:
     if meta is None:
         return Usage()
+    thought_tokens = meta.thoughts_token_count or 0
     return Usage(
         input_tokens=meta.prompt_token_count or 0,
-        output_tokens=(meta.candidates_token_count or 0) + (meta.thoughts_token_count or 0),
+        output_tokens=(meta.candidates_token_count or 0) + thought_tokens,
         cached_tokens=meta.cached_content_token_count or 0,
+        thought_tokens=thought_tokens,
     )
 
 
@@ -221,6 +223,7 @@ class GeminiLLM:
                 input_tokens=result.usage.input_tokens,
                 output_tokens=result.usage.output_tokens,
                 cached_tokens=result.usage.cached_tokens,
+                thought_tokens=result.usage.thought_tokens,
                 tool_calls=len(result.tool_calls),
                 cost_usd=str(_cost(model, result.usage)),
             )

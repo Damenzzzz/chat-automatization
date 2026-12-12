@@ -57,10 +57,16 @@ async def test_text_and_usage() -> None:
     models = FakeModels(_response(gt.Part(text="Да, "), gt.Part(text="есть.")))
     llm, _ = _llm(models)
 
-    result = await llm.generate("gemini-3.5-flash-lite", USER)
+    with capture_logs() as logs:
+        result = await llm.generate("gemini-3.5-flash-lite", USER)
 
     assert result.text == "Да, есть."
-    assert result.usage == Usage(input_tokens=100, output_tokens=25, cached_tokens=40)
+    assert result.usage == Usage(
+        input_tokens=100, output_tokens=25, cached_tokens=40, thought_tokens=5
+    )
+    [call] = [event for event in logs if event["event"] == "llm.call"]
+    assert (call["output_tokens"], call["thought_tokens"]) == (25, 5)
+    assert call["cost_usd"] == "0.000082"
     config = models.calls[0]["config"]
     assert config.system_instruction == "Ты консультант."
     assert [c.role for c in models.calls[0]["contents"]] == ["user"]

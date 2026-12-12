@@ -152,7 +152,7 @@ async def test_detail_shows_trace_cards_and_hides_costs(
                 {"node": "retrieve", "query": "пионы", "found": ["P-1"]},
                 {"node": "send", "delivered": True, "products": [str(product_id)]},
             ],
-            "llm_calls": [{"model": "m", "cost_usd": "0.1"}],
+            "llm_calls": [{"model": "m", "cost_usd": "0.1", "thought_tokens": 50}],
         },
     )
 
@@ -175,6 +175,7 @@ async def test_detail_shows_trace_cards_and_hides_costs(
     ]
     assert "llm_calls" not in bot
     assert "cost_usd" not in bot
+    assert "thought_tokens" not in bot
 
 
 async def test_takeover_and_release_switch_mode(
