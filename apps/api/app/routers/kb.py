@@ -4,9 +4,10 @@ from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import ColumnElement, func, or_, select
+from sqlalchemy import ColumnElement, delete, func, or_, select, update
 
 from app.auth.deps import Principal, TenantDb, require_role
+from app.catalog.embedding_text import kb_text
 from app.core.queue import Queue, get_queue
 from app.models import KbChunk
 
@@ -38,6 +39,13 @@ class KbCreate(BaseModel):
 
     title: str | None = Field(default=None, max_length=TITLE_LIMIT)
     text: str = Field(min_length=1, max_length=TEXT_LIMIT)
+
+
+class KbPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = Field(default=None, max_length=TITLE_LIMIT)
+    text: str | None = Field(default=None, max_length=TEXT_LIMIT)
 
 
 COLUMNS = (
@@ -124,3 +132,51 @@ async def create_kb(
     _enqueue_reindex(background, queue, principal.tenant_id)
     row = (await db.execute(select(*COLUMNS).where(KbChunk.id == chunk.id))).one()
     return KbItem.model_validate(row, from_attributes=True)
+
+
+@router.patch("/{chunk_id}")
+async def update_kb(
+    chunk_id: uuid.UUID,
+    body: KbPatch,
+    principal: Member,
+    db: TenantDb,
+    queue: Annotated[Queue, Depends(get_queue)],
+    background: BackgroundTasks,
+) -> KbItem:
+    if not body.model_fields_set:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "nothing_to_update")
+    cleaned_text: str | None = None
+    if "text" in body.model_fields_set:
+        cleaned_text = body.text.strip() if body.text is not None else ""
+        if not cleaned_text:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "kb_text_empty")
+
+    chunk = await db.get(KbChunk, chunk_id, with_for_update=True)
+    if chunk is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "kb_not_found")
+
+    new_title = _clean_title(body.title) if "title" in body.model_fields_set else chunk.title
+    new_text = cleaned_text if cleaned_text is not None else chunk.text
+
+    if kb_text(new_title, new_text) != kb_text(chunk.title, chunk.text):
+        await db.execute(
+            update(KbChunk)
+            .where(KbChunk.id == chunk_id)
+            .values(
+                title=new_title,
+                text=new_text,
+                embedding_stale=True,
+                updated_at=func.now(),
+            )
+        )
+        _enqueue_reindex(background, queue, principal.tenant_id)
+
+    row = (await db.execute(select(*COLUMNS).where(KbChunk.id == chunk_id))).one()
+    return KbItem.model_validate(row, from_attributes=True)
+
+
+@router.delete("/{chunk_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_kb(chunk_id: uuid.UUID, principal: Member, db: TenantDb) -> None:
+    deleted = await db.scalar(delete(KbChunk).where(KbChunk.id == chunk_id).returning(KbChunk.id))
+    if deleted is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "kb_not_found")
