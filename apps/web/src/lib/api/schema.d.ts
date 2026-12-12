@@ -1163,6 +1163,42 @@ export interface paths {
         patch: operations["update_product_products__product_id__patch"];
         trace?: never;
     };
+    "/kb": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Kb */
+        get: operations["list_kb_kb_get"];
+        put?: never;
+        /** Create Kb */
+        post: operations["create_kb_kb_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/kb/{chunk_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Kb */
+        delete: operations["delete_kb_kb__chunk_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Kb */
+        patch: operations["update_kb_kb__chunk_id__patch"];
+        trace?: never;
+    };
     "/shop": {
         parameters: {
             query?: never;
@@ -1966,6 +2002,46 @@ export interface components {
             /** Finished At */
             finished_at: string | null;
         };
+        /** KbCreate */
+        KbCreate: {
+            /** Title */
+            title?: string | null;
+            /** Text */
+            text: string;
+        };
+        /** KbItem */
+        KbItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string | null;
+            /** Text */
+            text: string;
+            /** Source */
+            source: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Indexing */
+            indexing: boolean;
+        };
+        /** KbList */
+        KbList: {
+            /** Total */
+            total: number;
+            /** Items */
+            items: components["schemas"]["KbItem"][];
+        };
         /** KbOut */
         KbOut: {
             /**
@@ -1989,6 +2065,13 @@ export interface components {
             rrf: number;
             /** Score */
             score: number | null;
+        };
+        /** KbPatch */
+        KbPatch: {
+            /** Title */
+            title?: string | null;
+            /** Text */
+            text?: string | null;
         };
         /** LeadBrief */
         LeadBrief: {
@@ -5191,6 +5274,145 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CatalogProduct"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_kb_kb_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                source?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KbList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_kb_kb_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KbCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KbItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_kb_kb__chunk_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                chunk_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_kb_kb__chunk_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                chunk_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KbPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KbItem"];
                 };
             };
             /** @description Validation Error */
