@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.cookies import ACCESS_COOKIE, set_access_cookie
 from app.auth.deps import CurrentUser, Principal, require_role
 from app.auth.tokens import AccessClaims, create_access_token, revoke_access_token
-from app.billing.ledger import get_balance, lock_ledger
+from app.billing.ledger import LedgerItemOut, get_balance, ledger_page_query, lock_ledger
 from app.billing.pricing import load_pricing
 from app.cli import SATUSHY_TENANT_ID
 from app.core.config import get_settings
@@ -40,6 +40,17 @@ class AdminTenantsOut(BaseModel):
     next_offset: int | None
 
 
+class AdminLedgerItemOut(LedgerItemOut):
+    id: uuid.UUID
+    provider: str | None
+    comment: str | None
+
+
+class AdminLedgerPageOut(BaseModel):
+    items: list[AdminLedgerItemOut]
+    next_before: uuid.UUID | None
+
+
 @router.get("/tenants")
 async def list_tenants(
     admin: Admin,
@@ -64,6 +75,26 @@ async def list_tenants(
     return AdminTenantsOut(
         items=[AdminTenantOut.model_validate(row) for row in rows[:limit]],
         next_offset=offset + limit if len(rows) > limit else None,
+    )
+
+
+@router.get("/tenants/{tenant_id}/ledger")
+async def tenant_ledger(
+    tenant_id: uuid.UUID,
+    admin: Admin,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    before: Annotated[uuid.UUID | None, Query(description="Курсор next_before")] = None,
+) -> AdminLedgerPageOut:
+    async with tenant_session(tenant_id) as session:
+        if await session.get(Tenant, tenant_id) is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "tenant_not_found")
+        query = ledger_page_query(tenant_id, limit, before).add_columns(
+            Payment.provider, LedgerEntry.comment
+        )
+        rows = (await session.execute(query)).mappings().all()
+    return AdminLedgerPageOut(
+        items=[AdminLedgerItemOut.model_validate(row) for row in rows[:limit]],
+        next_before=rows[limit - 1]["id"] if len(rows) > limit else None,
     )
 
 

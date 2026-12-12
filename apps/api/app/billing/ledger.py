@@ -3,8 +3,9 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
+from pydantic import BaseModel
 from sqlalchemy import Select, func, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,6 +13,13 @@ from app.billing.pricing import MIN_REPLY_PRICE_KZT, load_pricing, reply_price_k
 from app.models import LedgerEntry, Payment
 
 ESTIMATE_WINDOW = 20
+
+
+class LedgerItemOut(BaseModel):
+    created_at: datetime
+    type: Literal["topup", "charge", "refund"]
+    amount_kzt: int
+    invoice_no: str | None
 
 
 @dataclass(frozen=True)

@@ -1,7 +1,7 @@
 import math
 import uuid
 from datetime import UTC, date, datetime, timedelta
-from typing import Annotated, Literal
+from typing import Annotated
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -10,7 +10,7 @@ from sqlalchemy import func, select, text
 
 from app.auth.deps import Principal, TenantDb, require_role
 from app.billing.invoice import RequisitesNotConfiguredError, render_invoice, seller_from
-from app.billing.ledger import get_balance, ledger_page_query
+from app.billing.ledger import LedgerItemOut, get_balance, ledger_page_query
 from app.core.config import get_settings
 from app.models import LedgerEntry, Payment, Tenant
 
@@ -31,13 +31,6 @@ class BalanceOut(BaseModel):
     replies_7d: int
     days_left: int | None
     last_topup_kzt: int | None
-
-
-class LedgerItemOut(BaseModel):
-    created_at: datetime
-    type: Literal["topup", "charge", "refund"]
-    amount_kzt: int
-    invoice_no: str | None
 
 
 class LedgerPageOut(BaseModel):
