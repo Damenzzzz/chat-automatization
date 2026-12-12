@@ -99,14 +99,17 @@ async def test_long_dialog_switches_to_complex_model(shop: tuple[uuid.UUID, uuid
     assert history.count("model") == 6
 
 
-@pytest.mark.parametrize(("lang", "phrase"), [("kk", "казахском"), ("ru", "русском")])
+@pytest.mark.parametrize(
+    ("lang", "phrase", "text", "reply"),
+    [("kk", "казахском", "салем", "Сәлеметсіз бе!"), ("ru", "русском", "привет", "Здравствуйте!")],
+)
 async def test_customer_language_is_in_prompt(
-    shop: tuple[uuid.UUID, uuid.UUID], lang: str, phrase: str
+    shop: tuple[uuid.UUID, uuid.UUID], lang: str, phrase: str, text: str, reply: str
 ) -> None:
-    llm = FakeLLM([understood("smalltalk", lang=lang), "Сәлеметсіз бе!"])
+    llm = FakeLLM([reply])
     agent, _ = await make_agent(llm)
-    await agent.run(tenant_id=shop[0], conversation_id=shop[1], text="сәлем")
-    messages = llm.calls[1].messages
+    await agent.run(tenant_id=shop[0], conversation_id=shop[1], text=text)
+    messages = llm.calls[0].messages
     assert messages[0].role == "system"
     assert f"Отвечай на {phrase} языке ({lang})." in messages[-1].text
 

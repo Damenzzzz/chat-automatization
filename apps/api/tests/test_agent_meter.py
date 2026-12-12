@@ -79,7 +79,7 @@ async def test_nothing_found_goes_to_unanswered(owner_engine: AsyncEngine) -> No
 
 async def test_smalltalk_is_not_unanswered(owner_engine: AsyncEngine) -> None:
     tenant_id, conversation_id = await make_conversation(owner_engine)
-    agent, _ = await make_agent(FakeLLM([understood("smalltalk"), "Здравствуйте!"]))
+    agent, _ = await make_agent(FakeLLM(["Здравствуйте!"]))
     await agent.run(tenant_id=tenant_id, conversation_id=conversation_id, text="привет")
     assert await _unanswered(owner_engine, tenant_id) == []
 

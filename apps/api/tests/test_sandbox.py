@@ -82,7 +82,6 @@ async def test_sandbox_chat_keeps_session(
         [
             Understanding(lang="ru", intent="product", complexity="low"),
             "Розовые пионы — 32 000 ₸.",
-            Understanding(lang="ru", intent="smalltalk", complexity="low"),
             "Пожалуйста!",
         ],
         usage=Usage(100, 10, thought_tokens=5),
@@ -101,7 +100,7 @@ async def test_sandbox_chat_keeps_session(
     assert [s["node"] for s in body["trace"]][-1] == "meter"
     assert second.json()["conversation_id"] == body["conversation_id"]
     assert other.json()["conversation_id"] != body["conversation_id"]
-    assert len(llm.calls[3].messages) == 4
+    assert len(llm.calls[2].messages) == 4
 
     async with owner_engine.connect() as conn:
         sandbox = await conn.scalar(

@@ -26,6 +26,7 @@ from app.agent.state import ChatState, step
 from app.agent.tools import TOOLS, ToolBox, merge_context, product_item
 from app.agent.understand import (
     MAX_INPUT_CHARS,
+    SMALLTALK_SHORTCUT,
     Understanding,
     heuristic,
     is_injection,
@@ -171,6 +172,7 @@ class AgentNodes:
             **fresh,
             "recent_products": [c["id"] for c in recalled],
             "follow_up": False,
+            "smalltalk_shortcut": False,
             "kb_query": None,
             "search_notes": [],
             "duplicate": None,
@@ -352,6 +354,8 @@ class AgentNodes:
         if state.get("flagged"):
             result = heuristic(text).model_copy(update={"intent": "offtopic"})
             source = "guard"
+        elif not state.get("media") and SMALLTALK_SHORTCUT.fullmatch(text.strip()):
+            result, source = heuristic(text), "shortcut"
         elif self.deps.llm is None:
             result, source = heuristic(text), "heuristic"
         else:
@@ -381,6 +385,7 @@ class AgentNodes:
             "search_query": result.search_query or text,
             "kb_query": result.kb_query if result.intent in ("product", "order") else None,
             "follow_up": result.follow_up,
+            "smalltalk_shortcut": source == "shortcut",
             "usage": usage,
             "trace": step(
                 state,
@@ -533,7 +538,9 @@ class AgentNodes:
                 "respond",
                 model,
                 prompt,
-                tools=TOOLS if hops < MAX_TOOL_HOPS else None,
+                tools=TOOLS
+                if hops < MAX_TOOL_HOPS and not state.get("smalltalk_shortcut")
+                else None,
                 thinking=thinking,
             )
         except LLMError as exc:

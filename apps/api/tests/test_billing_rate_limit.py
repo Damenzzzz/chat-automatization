@@ -109,7 +109,7 @@ async def test_limit_is_per_customer_not_per_shop(owner_engine: AsyncEngine) -> 
     tenant_id, busy = await make_conversation(owner_engine)
     _, calm = await make_conversation(owner_engine, tenant_id)
     await _bot_replies(owner_engine, tenant_id, busy, 30)
-    agent, _ = await make_agent(llm=FakeLLM([SMALLTALK, "Здравствуйте"]))
+    agent, _ = await make_agent(llm=FakeLLM(["Здравствуйте"]))
 
     turn = await agent.run(tenant_id=tenant_id, conversation_id=calm, text="привет")
 
