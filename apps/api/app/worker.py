@@ -20,7 +20,7 @@ from app.channels.idle import (
     retire_idle_conversations,
 )
 from app.channels.outbound import Outbound
-from app.channels.processor import Processor
+from app.channels.processor import METER_DELIVERED, Processor
 from app.channels.registry import get_adapters
 from app.channels.staff import notify_staff
 from app.channels.store import load_channel
@@ -106,6 +106,24 @@ async def flush_customer(
         return "failed"
 
 
+async def meter_delivered_turn(
+    ctx: dict[str, Any], tenant_id: str, conversation_id: str, message_id: str, checkpoint_id: str
+) -> None:
+    processor: Processor = ctx["processor"]
+    conversation = uuid.UUID(conversation_id)
+    delay = 5 * ctx.get("job_try", 1)
+    async with processor.conversation_lock(conversation) as acquired:
+        if not acquired:
+            raise Retry(defer=delay)
+        try:
+            await processor.agent.meter_delivered(
+                uuid.UUID(tenant_id), conversation, uuid.UUID(message_id), checkpoint_id
+            )
+        except Exception as exc:
+            log.exception("channel.meter_delivered_failed", conversation_id=conversation_id)
+            raise Retry(defer=delay) from exc
+
+
 async def startup(ctx: dict[str, Any]) -> None:
     queue = get_queue()
     outbound = Outbound(get_adapters())
@@ -165,6 +183,7 @@ class WorkerSettings:
         notify_manager,
         func(notify_owner, name=NOTIFY_OWNER),
         func(flush_customer, name=FLUSH, keep_result=0, max_tries=FLUSH_MAX_TRIES),
+        func(meter_delivered_turn, name=METER_DELIVERED, keep_result=0),
         func(reindex_embeddings, name=REINDEX, keep_result=0),
     ]
     cron_jobs: ClassVar[list[Any]] = [
