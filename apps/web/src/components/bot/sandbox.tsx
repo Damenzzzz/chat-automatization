@@ -25,6 +25,7 @@ export function SandboxChat() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const log = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     log.current?.scrollTo({ top: log.current.scrollHeight });
@@ -60,6 +61,7 @@ export function SandboxChat() {
   function submit(event: FormEvent) {
     event.preventDefault();
     void send(text);
+    inputRef.current?.focus();
   }
 
   return (
@@ -68,11 +70,12 @@ export function SandboxChat() {
         <p className="text-sm text-steel">Покупатели этого не видят, деньги не списываются.</p>
         <button
           type="button"
-          className="min-h-9 shrink-0 text-sm font-medium underline underline-offset-2"
+          className="min-h-11 shrink-0 text-sm font-medium underline underline-offset-2 sm:min-h-9"
           onClick={() => {
             setSession(crypto.randomUUID().replaceAll("-", ""));
             setLines([]);
             setError(null);
+            inputRef.current?.focus();
           }}
         >
           Новый диалог
@@ -92,7 +95,7 @@ export function SandboxChat() {
                 key={suggestion}
                 type="button"
                 onClick={() => void send(suggestion)}
-                className="min-h-10 rounded-lg border border-control px-3 py-1.5 text-left text-sm hover:bg-mist"
+                className="min-h-11 rounded-lg border border-control px-3 py-1.5 text-left text-sm hover:bg-mist sm:min-h-10"
               >
                 {suggestion}
               </button>
@@ -103,7 +106,7 @@ export function SandboxChat() {
           <p
             key={index}
             className={cn(
-              "max-w-[85%] rounded-lg px-3 py-2 text-sm whitespace-pre-wrap",
+              "max-w-[85%] rounded-lg px-3 py-2 text-sm break-words whitespace-pre-wrap",
               line.from === "me" && "self-start border border-line",
               line.from === "bot" && "self-end bg-sky-soft",
               line.from === "note" && "max-w-full self-center text-center text-steel",
@@ -128,12 +131,13 @@ export function SandboxChat() {
           Сообщение боту
         </label>
         <input
+          ref={inputRef}
           id="sandbox-message"
           value={text}
           maxLength={2000}
           onChange={(event) => setText(event.target.value)}
           placeholder="Сообщение"
-          className="min-h-11 min-w-0 flex-1 rounded-md border border-control px-3 hover:border-ink sm:min-h-10"
+          className="min-h-11 min-w-0 flex-1 rounded-md border border-control bg-paper px-3 text-base text-ink hover:border-ink focus-visible:border-sky-deep sm:min-h-10"
         />
         <Button
           type="submit"
@@ -213,16 +217,14 @@ export function Autotest({ count = 20 }: { count?: number }) {
                 <details>
                   <summary className="flex min-h-11 cursor-pointer items-start gap-2 py-2.5 text-sm">
                     {item.correct ? (
-                      <CircleCheck
-                        className="mt-0.5 size-4 shrink-0 text-steel"
-                        aria-label="Верно"
-                      />
+                      <CircleCheck className="mt-0.5 size-4 shrink-0 text-steel" aria-hidden />
                     ) : (
-                      <CircleX className="mt-0.5 size-4 shrink-0 text-alert" aria-label="Неверно" />
+                      <CircleX className="mt-0.5 size-4 shrink-0 text-alert" aria-hidden />
                     )}
-                    <span>{item.question}</span>
+                    <span className="sr-only">{item.correct ? "Верно: " : "Неверно: "}</span>
+                    <span className="min-w-0 break-words">{item.question}</span>
                   </summary>
-                  <div className="pb-3 pl-6 text-sm">
+                  <div className="pb-3 pl-6 text-sm break-words">
                     <p className="whitespace-pre-wrap">{item.answer || "Бот не ответил."}</p>
                     <p className="mt-1 text-steel">{item.reason}</p>
                   </div>
