@@ -10,10 +10,11 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.agent.runtime import Agent
 from app.agent.tools import NOTIFY
-from app.channels.gateway import FLUSH, buffer_key, seq_key
+from app.channels.gateway import DEDUP_TTL, FLUSH, buffer_key, seq_key
 from app.channels.outbound import Outbound
 from app.channels.store import load_channel
 from app.channels.types import ChannelConfig, ChannelError, IncomingMessage, OutgoingMessage
+from app.core.config import get_settings
 from app.core.queue import Queue
 from app.db.session import tenant_session
 from app.models import Conversation, Customer, Message, Tenant
@@ -126,12 +127,13 @@ class Processor:
         if int(await self.redis.get(seq_key(channel_id, key)) or 0) != seq:
             return "superseded"
         buffer = buffer_key(channel_id, key)
+        batch_key = f"batch:{buffer}"
         head = await self.redis.lindex(buffer, 0)
         if head is None:
             return "empty"
         channel = await load_channel(uuid.UUID(channel_id))
         if channel is None or channel.status == "disabled" or await suspended(channel.tenant_id):
-            await self.redis.delete(buffer)
+            await self.redis.delete(buffer, batch_key)
             return "skipped"
         conversation_id = await open_conversation(
             channel, IncomingMessage.model_validate_json(head)
@@ -144,7 +146,7 @@ class Processor:
             return "busy"
         watchdog = asyncio.ensure_future(keep_locked(lock))
         try:
-            raw = await self.redis.lrange(buffer, 0, -1)
+            raw = await self.read_batch(buffer, batch_key)
             if not raw:
                 return "empty"
             batch = [IncomingMessage.model_validate_json(item) for item in raw]
@@ -161,7 +163,7 @@ class Processor:
                 external_id=merged.external_id,
                 media=merged.media,
             )
-            await self.redis.ltrim(buffer, len(raw), -1)
+            await self.finish_batch(channel, key, len(raw))
             if turn.human_mode and turn.reply is None:
                 await self.notify(channel, conversation_id, "customer_message")
             log.info(
@@ -179,6 +181,31 @@ class Processor:
             except LockError:
                 log.warning("channel.lock_lost", conversation_id=str(conversation_id))
 
+    async def read_batch(self, buffer: str, batch_key: str) -> list[str]:
+        size = int(await self.redis.get(batch_key) or 0)
+        raw: list[str] = await self.redis.lrange(buffer, 0, size - 1)
+        if not size and raw:
+            await self.redis.set(batch_key, len(raw), ex=DEDUP_TTL)
+        return raw
+
+    async def finish_batch(self, channel: ChannelConfig, key: str, size: int) -> None:
+        buffer = buffer_key(channel.id, key)
+        pipe = self.redis.pipeline(transaction=True)
+        pipe.ltrim(buffer, size, -1)
+        pipe.delete(f"batch:{buffer}")
+        pipe.llen(buffer)
+        pipe.get(seq_key(channel.id, key))
+        _, _, remaining, seq = await pipe.execute()
+        if remaining and seq:
+            await self.queue.enqueue(
+                FLUSH,
+                str(channel.tenant_id),
+                str(channel.id),
+                key,
+                int(seq),
+                defer_by=get_settings().channel_debounce_seconds,
+            )
+
     async def notify(self, channel: ChannelConfig, conversation_id: uuid.UUID, event: str) -> None:
         await self.queue.enqueue(
             NOTIFY,
@@ -189,13 +216,23 @@ class Processor:
 
     async def give_up(self, channel_id: str, key: str) -> None:
         buffer = buffer_key(channel_id, key)
-        head = await self.redis.lindex(buffer, 0)
-        await self.redis.delete(buffer)
+        raw = await self.read_batch(buffer, f"batch:{buffer}")
         channel = await load_channel(uuid.UUID(channel_id))
-        if head is None or channel is None:
+        if not raw or channel is None:
             return
-        message = IncomingMessage.model_validate_json(head)
+        message = IncomingMessage.model_validate_json(raw[-1])
         conversation_id = await open_conversation(channel, message)
+        async with tenant_session(channel.tenant_id) as session:
+            trace = await session.scalar(
+                select(Message.trace).where(
+                    Message.conversation_id == conversation_id,
+                    Message.role == "customer",
+                    Message.external_id == message.external_id,
+                )
+            )
+        if trace and (trace.get("delivery") or trace.get("answered")):
+            return
+        await self.finish_batch(channel, key, len(raw))
         delivered = True
         try:
             await self.outbound.send(

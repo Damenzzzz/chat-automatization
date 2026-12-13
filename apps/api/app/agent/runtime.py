@@ -63,7 +63,9 @@ class Agent:
             ],
         }
         state = await self.graph.ainvoke(
-            incoming, config={"configurable": {"thread_id": str(conversation_id)}}
+            incoming,
+            config={"configurable": {"thread_id": str(conversation_id)}},
+            durability="sync" if channel_id and not sandbox else "async",
         )
         return TurnResult(
             reply=state.get("reply"),

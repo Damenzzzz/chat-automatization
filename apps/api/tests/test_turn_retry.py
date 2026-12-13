@@ -16,10 +16,11 @@ from app.channels.gateway import FLUSH, Gateway
 from app.channels.outbound import Outbound
 from app.channels.processor import Processor
 from app.channels.store import load_channel
-from app.channels.types import ProductCard
+from app.channels.types import ChannelConfig, ProductCard
+from app.core.config import get_settings
 from app.db.session import tenant_session
 from app.llm.fake import FakeLLM
-from app.models import LedgerEntry, Message
+from app.models import Conversation, LedgerEntry, Message
 from tests.agent_helpers import make_agent
 from tests.channel_helpers import RecordingAdapter, incoming, make_channel
 from tests.conftest import RecordingQueue
@@ -96,18 +97,18 @@ async def test_flush_retry_before_send(
 
 
 async def test_sweep_retries_a_turn_already_answered_and_charged(
-    buffered_turn: BufferedTurn, redis: Redis, monkeypatch: pytest.MonkeyPatch
+    buffered_turn: BufferedTurn, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    trim = redis.ltrim
+    trim = buffered_turn.processor.finish_batch
 
-    def fail_trim(name: str, start: int, end: int) -> Any:
+    async def fail_trim(channel: ChannelConfig, key: str, size: int) -> None:
         raise RuntimeError("воркер упал до очистки буфера")
 
-    monkeypatch.setattr(redis, "ltrim", fail_trim)
+    monkeypatch.setattr(buffered_turn.processor, "finish_batch", fail_trim)
     with pytest.raises(Retry):
         await buffered_turn.flush()
     assert len(buffered_turn.adapter.sent) == 1
-    monkeypatch.setattr(redis, "ltrim", trim)
+    monkeypatch.setattr(buffered_turn.processor, "finish_batch", trim)
     monkeypatch.setattr(worker, "get_queue", lambda: buffered_turn.queue)
 
     assert await worker.sweep_inbox({}, stale_seconds=0) == 1
@@ -120,3 +121,119 @@ async def test_sweep_retries_a_turn_already_answered_and_charged(
     assert [message.text for _, message in buffered_turn.adapter.sent] == [REPLY]
     assert len(charges) == 1
     assert len(buffered_turn.llm.calls) == 2
+
+
+@pytest.mark.parametrize(
+    "confirmed", [False, True], ids=["before-confirmation", "after-confirmation"]
+)
+async def test_flush_retry_after_delivery(
+    buffered_turn: BufferedTurn, monkeypatch: pytest.MonkeyPatch, confirmed: bool
+) -> None:
+    mark = AgentNodes.mark_answered
+
+    async def crash(self: AgentNodes, state: ChatState) -> None:
+        if len(buffered_turn.adapter.sent) == 1:
+            if confirmed:
+                await mark(self, state)
+            raise RuntimeError("воркер упал после отправки")
+        await mark(self, state)
+
+    monkeypatch.setattr(AgentNodes, "mark_answered", crash)
+    with pytest.raises(Retry):
+        await buffered_turn.flush()
+    assert [message.text for _, message in buffered_turn.adapter.sent] == [REPLY]
+    assert await buffered_turn.flush(attempt=2) == "done"
+
+    messages, charges = await buffered_turn.records()
+    assert [message.text for _, message in buffered_turn.adapter.sent] == [REPLY]
+    assert len(buffered_turn.llm.calls) == 2
+    if confirmed:
+        assert [message.role for message in messages] == ["customer", "bot"]
+        assert messages[1].content == REPLY
+        assert messages[1].tokens_in == 200
+        assert len(charges) == 1
+        assert charges[0].message_id == messages[1].id
+        assert any(step.get("delivered") for step in (messages[1].trace or {})["steps"])
+    else:
+        assert [message.role for message in messages] == ["customer"]
+        assert not charges
+        async with tenant_session(UUID(buffered_turn.args[0])) as session:
+            conversation = await session.get(Conversation, messages[0].conversation_id)
+            assert conversation is not None and conversation.mode == "human"
+        assert any(
+            job
+            == (
+                "notify_manager",
+                (
+                    buffered_turn.args[0],
+                    "customer_message",
+                    {"conversation_id": str(messages[0].conversation_id), "channel": "telegram"},
+                ),
+            )
+            for job in buffered_turn.queue.jobs
+        )
+
+
+async def test_last_retry_does_not_send_fallback_for_delivered_reply(
+    buffered_turn: BufferedTurn, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mark = AgentNodes.mark_answered
+
+    async def crash(self: AgentNodes, state: ChatState) -> None:
+        await mark(self, state)
+        raise RuntimeError("воркер упал после отметки о доставке")
+
+    monkeypatch.setattr(AgentNodes, "mark_answered", crash)
+    with pytest.raises(Retry):
+        await buffered_turn.flush()
+    confirmed_reply = buffered_turn.processor.agent
+
+    async def unavailable(**kwargs: Any) -> Any:
+        raise RuntimeError("учёт недоступен")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(confirmed_reply, "run", unavailable)
+        assert await buffered_turn.flush(attempt=worker.FLUSH_MAX_TRIES) == "failed"
+    assert [message.text for _, message in buffered_turn.adapter.sent] == [REPLY]
+    assert await buffered_turn.flush() == "done"
+    messages, charges = await buffered_turn.records()
+    assert [message.role for message in messages] == ["customer", "bot"]
+    assert len(charges) == 1
+
+
+async def test_recovery_keeps_new_arrivals_out_of_the_delivered_batch(
+    buffered_turn: BufferedTurn, redis: Redis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mark = AgentNodes.mark_answered
+
+    async def crash(self: AgentNodes, state: ChatState) -> None:
+        await mark(self, state)
+        raise RuntimeError("воркер упал после отметки о доставке")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(AgentNodes, "mark_answered", crash)
+        with pytest.raises(Retry):
+            await buffered_turn.flush()
+
+    tenant, channel_id, key, seq = buffered_turn.args
+    channel = await load_channel(UUID(channel_id))
+    assert channel is not None
+    assert await Gateway(redis, buffered_turn.queue).accept(
+        channel, incoming(channel.id, "message-2", "добрый день")
+    )
+    next_turn = (tenant, channel_id, key, seq + 1)
+    assert await worker.flush_customer({"processor": buffered_turn.processor}, *next_turn) == "done"
+    messages, charges = await buffered_turn.records()
+    assert [(message.role, message.content) for message in messages] == [
+        ("customer", "привет"),
+        ("bot", REPLY),
+    ]
+    assert len(charges) == 1
+    assert buffered_turn.queue.jobs[-1] == (FLUSH, next_turn)
+    debounce = get_settings().channel_debounce_seconds
+    assert buffered_turn.queue.delays[-1] == debounce
+
+    assert await worker.flush_customer({"processor": buffered_turn.processor}, *next_turn) == "done"
+    messages, charges = await buffered_turn.records()
+    assert [message.content for message in messages] == ["привет", REPLY, "добрый день", REPLY]
+    assert len(charges) == 2

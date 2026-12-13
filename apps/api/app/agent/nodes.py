@@ -140,6 +140,13 @@ class AgentNodes:
                 )
             if message is not None:
                 duplicate = await self.repeated(session, message)
+                if duplicate == "uncertain":
+                    await session.execute(
+                        update(Conversation)
+                        .where(Conversation.id == conversation_id, Conversation.mode == "bot")
+                        .values(mode="human")
+                    )
+                    message.trace = {"delivery": "uncertain"}
             else:
                 message = Message(
                     tenant_id=self.tenant(state),
@@ -162,9 +169,21 @@ class AgentNodes:
             await poke(state["tenant_id"])
         if duplicate:
             log.warning("agent.turn_repeated", conversation_id=str(conversation_id), was=duplicate)
+            stored = message.trace or {}
+            if duplicate == "sent" and stored.get("delivery") == "sent":
+                return {
+                    "duplicate": "sent",
+                    "human_mode": mode == "human",
+                    "customer_message_id": str(message.id),
+                    "reply": stored["reply"],
+                    "send_failed": False,
+                    "trace": [t for t in state.get("trace", []) if t["node"] != "send"]
+                    + [stored["send"]],
+                }
             return {
-                "duplicate": duplicate,
-                "human_mode": mode == "human",
+                "duplicate": "done" if duplicate == "uncertain" else duplicate,
+                "human_mode": mode == "human" or duplicate == "uncertain",
+                "reply": state.get("reply") if duplicate == "sent" else None,
                 "customer_message_id": str(message.id),
             }
         fresh: dict[str, Any] = {"slots": {}} if fresh_session else {}
@@ -194,6 +213,14 @@ class AgentNodes:
         }
 
     async def repeated(self, session: AsyncSession, message: Message) -> str | None:
+        stored = message.trace or {}
+        delivery = stored.get("delivery")
+        if delivery == "sending":
+            return "uncertain"
+        if delivery == "sent":
+            return "sent"
+        if delivery in ("done", "uncertain"):
+            return "done"
         recorded = await session.scalar(
             select(Message.id)
             .where(
@@ -205,7 +232,18 @@ class AgentNodes:
         )
         if recorded:
             return "done"
-        return "sent" if (message.trace or {}).get("answered") else None
+        return "sent" if stored.get("answered") else None
+
+    async def reserve_delivery(self, state: ChatState) -> None:
+        async with tenant_session(self.tenant(state)) as session:
+            message = await session.scalar(
+                select(Message)
+                .where(Message.id == uuid.UUID(state["customer_message_id"]))
+                .with_for_update()
+            )
+            if message is None or (message.trace or {}).get("delivery"):
+                raise RuntimeError("не удалось зарезервировать отправку ответа")
+            message.trace = {**(message.trace or {}), "delivery": "sending"}
 
     async def mark_answered(self, state: ChatState) -> None:
         message_id = state.get("customer_message_id")
@@ -215,7 +253,14 @@ class AgentNodes:
             await session.execute(
                 update(Message)
                 .where(Message.id == uuid.UUID(message_id))
-                .values(trace={"answered": True})
+                .values(
+                    trace={
+                        "answered": True,
+                        "delivery": "sent",
+                        "reply": state["reply"],
+                        "send": state["trace"][-1],
+                    }
+                )
             )
 
     async def voice_hints(self, state: ChatState) -> str | None:
@@ -659,13 +704,13 @@ class AgentNodes:
         if state.get("sandbox") or channels is None or not channel_id or not customer:
             return {"reply": reply, "trace": step(state, "send", delivered=False)}
         message = OutgoingMessage(text=reply, cards=await self.cards(state, reply))
+        await self.reserve_delivery(state)
         try:
             await channels.send(uuid.UUID(channel_id), customer, message)
         except ChannelError as exc:
             log.warning("agent.send_failed", channel_id=channel_id, error=str(exc))
             trace = step(state, "send", delivered=False, error=str(exc))
             return {"reply": reply, "send_failed": True, "trace": trace}
-        await self.mark_answered(state)
         trace = step(
             state,
             "send",
@@ -673,6 +718,7 @@ class AgentNodes:
             cards=len(message.cards),
             products=mentioned_products(reply, state.get("context", [])),
         )
+        await self.mark_answered({**state, "reply": reply, "trace": trace})
         return {"reply": reply, "trace": trace}
 
     def found_new(self, state: ChatState) -> bool:
@@ -763,6 +809,14 @@ class AgentNodes:
                 trace = [*trace[:-1], {**trace[-1], "charge": charged}]
                 message.trace = {**(message.trace or {}), "steps": trace}
                 alert = await balance_alert(session, self.tenant(state), charge)
+            if customer_id := state.get("customer_message_id"):
+                await session.execute(
+                    update(Message)
+                    .where(
+                        Message.id == uuid.UUID(customer_id), Message.trace["delivery"].is_not(None)
+                    )
+                    .values(trace={"delivery": "done", "answered": not state.get("send_failed")})
+                )
             await session.execute(
                 update(Conversation)
                 .where(Conversation.id == conversation_id)
