@@ -4,7 +4,8 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import Boolean, Float, and_, case, exists, func, literal, or_, select
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.analytics.grouping import Question, group_questions
 from app.analytics.overview import Metrics, collect_metrics, compare, dialogs_by_day
@@ -98,6 +99,29 @@ class TopQueryOut(BaseModel):
     found: bool
 
 
+def _row_has_confident_result(weak_score: float) -> ColumnElement[bool]:
+    elem = func.jsonb_array_elements(SearchLog.results).table_valued("value").alias("elem")
+    item = elem.c.value
+    confident = case(
+        (
+            func.jsonb_typeof(item.op("->")("weak")) == "boolean",
+            ~item.op("->>")("weak").cast(Boolean),
+        ),
+        (
+            func.jsonb_typeof(item.op("->")("score")) == "number",
+            item.op("->>")("score").cast(Float) >= literal(weak_score),
+        ),
+        else_=True,
+    )
+    return and_(
+        SearchLog.result_count > 0,
+        or_(
+            func.jsonb_array_length(SearchLog.results) == 0,
+            exists(select(literal(1)).select_from(elem).where(confident)),
+        ),
+    )
+
+
 @router.get("/top_queries")
 async def top_queries(
     principal: Member,
@@ -106,12 +130,13 @@ async def top_queries(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> list[TopQueryOut]:
     normalized = func.lower(func.trim(SearchLog.query))
+    found_expr = func.bool_or(_row_has_confident_result(get_settings().search_weak_score))
     rows = await db.execute(
         select(
             normalized.label("query"),
             func.count(SearchLog.id).label("count"),
             func.bool_or(SearchLog.has_in_stock).label("in_stock"),
-            func.max(SearchLog.result_count).label("max_results"),
+            found_expr.label("found"),
         )
         .where(
             SearchLog.kind == "product",
@@ -123,9 +148,7 @@ async def top_queries(
         .limit(limit)
     )
     return [
-        TopQueryOut(
-            query=row.query, count=row.count, in_stock=row.in_stock, found=row.max_results > 0
-        )
+        TopQueryOut(query=row.query, count=row.count, in_stock=row.in_stock, found=bool(row.found))
         for row in rows
     ]
 

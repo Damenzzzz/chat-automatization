@@ -82,6 +82,7 @@ async def test_searches_are_logged(owner_engine: AsyncEngine) -> None:
     assert first["lang"] == "ru"
     assert first["filters"] == {"price_max": 35000}
     assert first["result_count"] == len(first["results"]) > 0  # type: ignore[arg-type]
+    assert first["results"][0]["weak"] is False  # type: ignore[index]
     assert mixed["lang"] == "mixed"
     assert empty["result_count"] == 0
     assert empty["has_in_stock"] is False
