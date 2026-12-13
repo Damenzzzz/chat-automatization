@@ -187,10 +187,6 @@ async def test_retry_after_handoff_loses_reply_and_llm_usage(
     assert await turn.flush(attempt=3) == "empty"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="fail_batch выходит при delivery=sending, оставляя mode=bot, sending и непустой буфер",
-)
 async def test_give_up_with_sending_leaves_bot_mode_and_unnotified(
     owner_engine: AsyncEngine, redis: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -202,7 +198,9 @@ async def test_give_up_with_sending_leaves_bot_mode_and_unnotified(
     monkeypatch.setattr(AgentNodes, "mark_answered", crash_mark)
     assert await turn.flush(attempt=worker.FLUSH_MAX_TRIES) == "failed"
 
-    messages, _ = await turn.records()
+    messages, charges = await turn.records()
+    assert [message.role for message in messages] == ["customer"]
+    assert charges == []
     async with tenant_session(UUID(turn.args[0])) as session:
         conversation = await session.get(Conversation, messages[0].conversation_id)
         assert conversation is not None and conversation.mode == "human"
@@ -210,6 +208,18 @@ async def test_give_up_with_sending_leaves_bot_mode_and_unnotified(
     buffer = buffer_key(turn.channel.id, turn.args[2])
     assert await redis.llen(buffer) == 0
     assert await redis.get(f"batch:{buffer}") is None
+    assert await turn.flush() == "empty"
+    assert [message.text for _, message in turn.adapter.sent] == [REPLY]
+    assert turn.queue.jobs == [
+        (
+            "notify_manager",
+            (
+                turn.args[0],
+                "turn_failed",
+                {"conversation_id": str(messages[0].conversation_id), "channel": "telegram"},
+            ),
+        ),
+    ]
 
 
 async def test_give_up_strands_second_message_without_flush_job(

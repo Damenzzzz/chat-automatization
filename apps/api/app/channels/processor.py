@@ -20,6 +20,7 @@ from app.channels.outbound import Outbound
 from app.channels.store import load_channel
 from app.channels.types import ChannelConfig, ChannelError, IncomingMessage, OutgoingMessage
 from app.core.config import get_settings
+from app.core.poke import poke
 from app.core.queue import Queue
 from app.db.session import make_engine, tenant_session
 from app.models import Conversation, Customer, Message, Tenant
@@ -298,11 +299,15 @@ class Processor:
             pending = not (delivery or stored.get("answered") or stored.get("manager_takeover"))
             emergency = pending and conversation.mode == "bot"
             waiting_for_manager = pending and conversation.mode == "human"
-            if emergency:
+            if delivery == "sending":
+                incoming.trace = {**stored, "delivery": "uncertain"}
+                conversation.mode = "human"
+            elif emergency:
                 incoming.trace = {**stored, "delivery": "sending"}
         if delivery == "sending":
-            return
-        if delivery == "sent":
+            await self.notify(channel, conversation_id, "turn_failed")
+            await poke(channel.tenant_id)
+        elif delivery == "sent":
             if await self.redis.llen(buffer) <= merged.size:
                 return
             checkpoint_id = await self.agent.meter_checkpoint(conversation_id, incoming.id)
