@@ -10,6 +10,7 @@
 - Выход отзывает access-токен (`jti` в `auth:revoked:*`), `tenants.status = suspended` → 403 `shop_suspended` и молчащий бот (`PUT /admin/tenants/{id}/status`). Кука `satushy_session` — только признак сессии для `apps/web/src/proxy.ts`. Решения — [ADR 0011](../../docs/adr/0011-sessions-and-housekeeping.md).
 - IP клиента для лимитов — только `client_ip` из `app/core/net.py`, лимиты — `limit` из `app/core/ratelimit.py`. `X-Forwarded-For` напрямую не читать.
 - Админ Satushy живёт во внутреннем магазине `SATUSHY_TENANT_ID` (`app/cli.py`). `POST /admin/impersonate/{tenant_id}` → права владельца клиента; старт, стоп и каждый не-GET запрос пишутся в `audit_log` с `actor_id`.
+- Список магазинов для админа — `GET /admin/tenants?q=&limit=&offset=` через SQL-функцию `admin_list_tenants` (SECURITY DEFINER; отдаёт строки только в сессии внутреннего магазина Satushy). Другого обхода RLS для админки не добавлять ([ADR 0019](../../docs/adr/0019-admin-console.md)).
 
 ## LLM
 

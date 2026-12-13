@@ -4,6 +4,7 @@ import { Download } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import useSWR from "swr";
 
+import { LedgerHistory } from "@/components/billing/ledger-history";
 import { useSession } from "@/components/shell/session";
 import { Button } from "@/components/ui/button";
 import { TextField } from "@/components/ui/field";
@@ -174,7 +175,7 @@ function Notifications() {
 }
 
 export function BalanceView() {
-  const { isOwner } = useSession();
+  const { isOwner, me } = useSession();
   const { data, error, isLoading, mutate } = useSWR("/balance", () => unwrap(api.GET("/balance")));
   return (
     <Page>
@@ -191,6 +192,11 @@ export function BalanceView() {
           className="mt-8"
         >
           <InvoiceForm />
+        </Section>
+      )}
+      {me?.role === "owner" && (
+        <Section title="История операций">
+          <LedgerHistory tenantId={me.tenant_id} />
         </Section>
       )}
       <Section title="Уведомления">
