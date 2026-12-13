@@ -1,4 +1,6 @@
 import io
+import time
+import tracemalloc
 import uuid
 from typing import Any
 
@@ -424,3 +426,82 @@ async def test_trap_second_table_and_header_only_ingest(
     hdr_body = (await client.get(f"/ingest-jobs/{hdr_job_id}")).json()
     assert hdr_body["status"] == "failed"
     assert "нет строк с товарами" in hdr_body["errors"][0]["reason"]
+
+
+async def test_trap_long_description_and_10k_rows(
+    client: AsyncClient,
+    owner: uuid.UUID,
+    queue: RecordingQueue,
+    storage: MemoryStorage,
+    owner_engine: AsyncEngine,
+) -> None:
+    # Очень длинное описание (в xlsx максимум 32 767 символов на ячейку, в csv — >128 КБ):
+    long_desc = "Красивый букет с доставкой по Алматы. " * 1300
+    long_rows: list[list[Any]] = [
+        ["Артикул", "Наименование", "Цена", "Остаток", "Описание"],
+        ["LONG-1", "Букет премиум", "45 000 ₸", "5 шт", long_desc],
+    ]
+    _, long_stats = await _ingest_file(
+        client,
+        queue,
+        storage,
+        "long.xlsx",
+        xlsx_bytes(long_rows),
+        XLSX,
+        {k: v for k, v in STANDARD_MAPPING.items() if k in long_rows[0]},
+    )
+    assert long_stats["created"] == 1
+    products = await _products_by_key(owner_engine, owner)
+    assert len(products["LONG1"].description) == 32_767
+
+    csv_long = (
+        "Артикул,Наименование,Цена,Описание\nLONG-2,Букет CSV,50000," + ("а" * 150_000) + "\n"
+    )
+    _, csv_stats = await _ingest_file(
+        client,
+        queue,
+        storage,
+        "long.csv",
+        csv_long.encode("utf-8"),
+        "text/csv",
+        {"Артикул": "sku", "Наименование": "name", "Цена": "price", "Описание": "description"},
+    )
+    assert csv_stats["created"] == 1
+    products = await _products_by_key(owner_engine, owner)
+    assert len(products["LONG2"].description) == 150_000
+
+    # 10 000 строк: время и пиковая память:
+    wb = Workbook(write_only=True)
+    ws = wb.create_sheet()
+    ws.append(["Артикул", "Наименование", "Цена", "Остаток", "Категория"])
+    for i in range(10_000):
+        ws.append([f"BULK-{i:05d}", f"Тауар өнім {i}", "12 990 ₸", "5 шт", "Санат"])
+    buf = io.BytesIO()
+    wb.save(buf)
+    bulk_data = buf.getvalue()
+
+    upload = await client.post(
+        "/catalog/uploads", files={"file": ("bulk_10k.xlsx", bulk_data, XLSX)}
+    )
+    assert upload.status_code == 201
+    job_id = upload.json()["id"]
+    mapping = {
+        "Артикул": "sku",
+        "Наименование": "name",
+        "Цена": "price",
+        "Остаток": "stock",
+        "Категория": "category",
+    }
+    confirm = await client.post(f"/catalog/uploads/{job_id}/confirm", json={"mapping": mapping})
+    assert confirm.status_code == 202
+
+    tracemalloc.start()
+    started = time.perf_counter()
+    stats = await run_ingest(owner, uuid.UUID(job_id), storage)
+    elapsed = time.perf_counter() - started
+    _, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+
+    assert stats.created == 10_000 and stats.errors == 0
+    assert elapsed < 30.0, f"10k ingest too slow: {elapsed:.2f}s"
+    assert peak < 150 * 1024 * 1024, f"10k ingest peak memory too high: {peak / 1024 / 1024:.1f} MB"
