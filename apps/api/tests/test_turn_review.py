@@ -324,10 +324,6 @@ async def test_give_up_persists_input_before_advancing_human_dialogue(
     assert turn.adapter.sent == [] and charges == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="fail_batch при bot_paused=true отвечает покупателю GIVE_UP_REPLY и ставит mode=human",
-)
 async def test_give_up_while_bot_paused_replies_and_switches_to_human(
     owner_engine: AsyncEngine, redis: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -339,11 +335,79 @@ async def test_give_up_while_bot_paused_replies_and_switches_to_human(
     monkeypatch.setattr(agent_nodes, "poke", broken_poke)
     assert await turn.flush(attempt=worker.FLUSH_MAX_TRIES) == "failed"
 
-    messages, _ = await turn.records()
+    messages, charges = await turn.records()
+    assert [(message.role, message.content) for message in messages] == [
+        ("customer", "подскажите по букетам"),
+    ]
     async with tenant_session(UUID(turn.args[0])) as session:
         conversation = await session.get(Conversation, messages[0].conversation_id)
         assert conversation is not None and conversation.mode == "bot"
-    assert turn.adapter.sent == []
+    assert turn.adapter.sent == [] and charges == [] and turn.queue.jobs == []
+    assert await turn.flush() == "empty"
+
+
+@pytest.mark.parametrize("stop", ["disabled", "suspended"])
+async def test_give_up_respects_channel_and_shop_status(
+    owner_engine: AsyncEngine, redis: Any, monkeypatch: pytest.MonkeyPatch, stop: str
+) -> None:
+    turn = await build_turn(owner_engine, redis, script=[])
+
+    async def deactivate(**kwargs: Any) -> Any:
+        async with owner_engine.begin() as conn:
+            if stop == "disabled":
+                await conn.execute(
+                    text("UPDATE channels SET status = 'disabled' WHERE id = :id"),
+                    {"id": turn.channel.id},
+                )
+            else:
+                await conn.execute(
+                    text("UPDATE tenants SET status = 'suspended' WHERE id = :id"),
+                    {"id": turn.channel.tenant_id},
+                )
+        raise RuntimeError("сбой до сохранения входящего сообщения")
+
+    monkeypatch.setattr(turn.processor.agent, "run", deactivate)
+
+    assert await turn.flush(attempt=worker.FLUSH_MAX_TRIES) == "failed"
+    messages, charges = await turn.records()
+    assert [(message.role, message.content) for message in messages] == [
+        ("customer", "подскажите по букетам"),
+    ]
+    async with tenant_session(turn.channel.tenant_id) as session:
+        conversation = await session.get(Conversation, messages[0].conversation_id)
+        assert conversation is not None and conversation.mode == "bot"
+    assert turn.adapter.sent == [] and charges == [] and turn.queue.jobs == []
+    assert await turn.flush() == "empty"
+
+
+async def test_give_up_rechecks_pause_after_reserving_delivery(
+    owner_engine: AsyncEngine, redis: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    turn = await build_turn(owner_engine, redis, script=[])
+    send_give_up = turn.processor.send_give_up
+
+    async def broken_poke(tenant_id: Any) -> None:
+        raise RuntimeError("сбой pubsub")
+
+    async def pause_before_send(*args: Any) -> bool:
+        async with owner_engine.begin() as conn:
+            await conn.execute(
+                text("UPDATE tenants SET bot_paused = true WHERE id = :id"),
+                {"id": turn.channel.tenant_id},
+            )
+        return await send_give_up(*args)
+
+    monkeypatch.setattr(agent_nodes, "poke", broken_poke)
+    monkeypatch.setattr(turn.processor, "send_give_up", pause_before_send)
+
+    assert await turn.flush(attempt=worker.FLUSH_MAX_TRIES) == "failed"
+    messages, charges = await turn.records()
+    assert [message.role for message in messages] == ["customer"]
+    async with tenant_session(turn.channel.tenant_id) as session:
+        conversation = await session.get(Conversation, messages[0].conversation_id)
+        assert conversation is not None and conversation.mode == "bot"
+    assert turn.adapter.sent == [] and charges == [] and turn.queue.jobs == []
+    assert await turn.flush() == "empty"
 
 
 async def test_cancel_mid_turn_releases_lock_and_does_not_leak_pg_connections(

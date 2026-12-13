@@ -10,7 +10,7 @@ import structlog
 from redis.exceptions import RedisError
 from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlalchemy.pool import NullPool
 
 from app.agent.runtime import Agent
@@ -23,7 +23,7 @@ from app.core.config import get_settings
 from app.core.poke import poke
 from app.core.queue import Queue
 from app.db.session import make_engine, tenant_session
-from app.models import Conversation, Customer, Message, Tenant
+from app.models import Channel, Conversation, Customer, Message, Tenant
 
 log = structlog.get_logger()
 
@@ -127,6 +127,20 @@ async def suspended(tenant_id: uuid.UUID) -> bool:
     async with tenant_session(tenant_id) as session:
         status = await session.scalar(select(Tenant.status).where(Tenant.id == tenant_id))
     return status == "suspended"
+
+
+async def emergency_reply_allowed(session: AsyncSession, channel_id: uuid.UUID) -> bool:
+    allowed = await session.scalar(
+        select(Channel.id)
+        .join(Tenant, Tenant.id == Channel.tenant_id)
+        .where(
+            Channel.id == channel_id,
+            Channel.status != "disabled",
+            Tenant.status != "suspended",
+            Tenant.bot_paused.is_(False),
+        )
+    )
+    return allowed is not None
 
 
 class Processor:
@@ -297,6 +311,7 @@ class Processor:
             stored = incoming.trace or {}
             delivery = stored.get("delivery")
             pending = not (delivery or stored.get("answered") or stored.get("manager_takeover"))
+            pending = pending and await emergency_reply_allowed(session, channel.id)
             emergency = pending and conversation.mode == "bot"
             waiting_for_manager = pending and conversation.mode == "human"
             if delivery == "sending":
@@ -342,7 +357,11 @@ class Processor:
             if incoming is None or conversation is None:
                 return False
             stored = incoming.trace or {}
-            if conversation.mode != "bot" or stored.get("manager_takeover"):
+            if (
+                conversation.mode != "bot"
+                or stored.get("manager_takeover")
+                or not await emergency_reply_allowed(session, channel.id)
+            ):
                 incoming.trace = {**stored, "delivery": "done"}
                 return False
             delivered = True
