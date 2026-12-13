@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     ml_rerank_max_docs: int = 100
     ml_rerank_batch_size: int = 8
     ml_rerank_max_tokens: int = 1024
+    ml_batch_window_ms: float = 5.0
+    ml_batch_max_texts: int = 32
+    ml_batch_max_pairs: int = 8
 
     ml_asr: Literal["faster-whisper", "fake"] = "faster-whisper"
     asr_model: str = "large-v3-turbo"

@@ -16,6 +16,8 @@ class Reranker(Protocol):
 
     def score(self, query: str, documents: list[str]) -> list[float]: ...
 
+    def score_pairs(self, pairs: list[tuple[str, str]]) -> list[float]: ...
+
 
 def resolve_device(requested: str) -> str:
     if requested != "auto":
