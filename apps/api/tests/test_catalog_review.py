@@ -348,27 +348,22 @@ def test_xfail_archive_sheet_extra_col_overrides_primary() -> None:
     assert rows[0][2] == 5000
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "mapping._guess + enforce_unique: 'Цена оптовая' равна 'Цена розничная' (0.7) и побеждает"
-    ),
-)
-def test_xfail_mapping_wholesale_beats_retail() -> None:
+def test_mapping_retail_beats_wholesale() -> None:
     proposal = heuristic_mapping(["Наименование", "Цена оптовая", "Цена розничная"], [])
     fields = {c.column: c.field for c in proposal.columns}
     assert fields["Цена розничная"] == "price"
+    assert fields["Цена оптовая"] == "attributes.цена оптовая"
+
+    purchase = heuristic_mapping(["Наименование", "Цена закупа", "Цена"], [])
+    p_fields = {c.column: c.field for c in purchase.columns}
+    assert p_fields["Цена"] == "price"
+    assert p_fields["Цена закупа"] == "attributes.цена закупа"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "mapping._guess: префикс 'тауар' перехватывает 'Тауар бағасы/қалдығы/сипаттамасы' в name"
-    ),
-)
-def test_xfail_mapping_kazakh_tauar_prefix_loses_price_and_stock() -> None:
+def test_mapping_kazakh_tauar_prefix_maps_attributes() -> None:
     headers = ["Атауы", "Тауар бағасы", "Тауар қалдығы", "Тауар сипаттамасы"]
     fields = {c.column: c.field for c in heuristic_mapping(headers, []).columns}
+    assert fields["Атауы"] == "name"
     assert fields["Тауар бағасы"] == "price"
     assert fields["Тауар қалдығы"] == "stock"
     assert fields["Тауар сипаттамасы"] == "description"

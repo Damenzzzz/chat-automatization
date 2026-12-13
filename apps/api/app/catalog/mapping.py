@@ -48,13 +48,19 @@ SYNONYMS: dict[str | None, tuple[str, ...]] = {
         "стоимость",
         "розничная цена",
         "цена розница",
+        "цена розничная",
+        "цена со скидкой",
         "розница",
+        "розничная",
         "price",
+        "retail price",
         "баға",
         "бағасы",
         "бағасы тг",
         "бағасы ₸",
         "бағасы теңге",
+        "бөлшек баға",
+        "бөлшек бағасы",
         "құны",
     ),
     "stock": (
@@ -140,6 +146,41 @@ class MappingProposal(BaseModel):
 
 
 BLANK_HEADER = re.compile(r"^колонка \d+(?: \d+)?$")
+ITEM_PREFIXES = frozenset(
+    {"тауар", "тауардың", "өнім", "өнімнің", "товар", "товара", "product", "item"}
+)
+SECONDARY_PRICE_WORDS = frozenset(
+    {
+        "опт",
+        "оптом",
+        "оптовая",
+        "оптовые",
+        "закуп",
+        "закупка",
+        "закупочная",
+        "закупа",
+        "себестоимость",
+        "себест",
+        "көтерме",
+        "wholesale",
+        "cost",
+        "старая",
+    }
+)
+
+
+def _match_synonym(norm: str) -> tuple[str | None, float] | None:
+    if norm in _LOOKUP:
+        return _LOOKUP[norm], 0.95
+    tokens = norm.split()
+    for synonym, field in _LOOKUP.items():
+        if field and len(synonym) > 2 and (tokens[0] == synonym or norm.startswith(synonym + " ")):
+            return field, 0.7
+    return None
+
+
+def _is_secondary_price(norm: str) -> bool:
+    return bool(SECONDARY_PRICE_WORDS.intersection(norm.split())) or "без скидки" in norm
 
 
 def _guess(header: str, has_samples: bool = True) -> tuple[str | None, float]:
@@ -149,12 +190,22 @@ def _guess(header: str, has_samples: bool = True) -> tuple[str | None, float]:
     if not has_samples and BLANK_HEADER.fullmatch(norm):
         return None, 0.0
     if norm in _LOOKUP:
-        return _LOOKUP[norm], 0.95
-    tokens = norm.split()
-    for synonym, field in _LOOKUP.items():
-        if field and len(synonym) > 2 and (tokens[0] == synonym or norm.startswith(synonym + " ")):
-            return field, 0.7
-    return ATTRIBUTE_PREFIX + norm, 0.4
+        field, confidence = _LOOKUP[norm], 0.95
+    else:
+        tokens = norm.split()
+        matched: tuple[str | None, float] | None = None
+        if len(tokens) >= 2 and tokens[0] in ITEM_PREFIXES:
+            sub = _match_synonym(" ".join(tokens[1:]))
+            if sub is not None and sub[0] is not None:
+                matched = (sub[0], min(sub[1], 0.85))
+        if matched is None:
+            matched = _match_synonym(norm)
+        if matched is None:
+            return ATTRIBUTE_PREFIX + norm, 0.4
+        field, confidence = matched
+    if field == "price" and _is_secondary_price(norm):
+        confidence = min(confidence, 0.5)
+    return field, confidence
 
 
 def known_field_matches(row: list[Any]) -> int:
