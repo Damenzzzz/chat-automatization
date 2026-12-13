@@ -131,34 +131,41 @@ def test_trap_prices_baseline() -> None:
     assert parse_price("12.990") == 12990
     assert parse_price("12,990.50") == 12991
     assert parse_price("5000 тг") == 5000
+    assert parse_price("5000 теңге") == 5000
+    assert parse_price("12.990 тг.") == 12990
     assert parse_price("0") == 0
     assert parse_price("") is None
     assert parse_price("12\u00a0990\u202f₸") == 12990
+    assert parse_price("12\u200b990") == 12990
 
-    for bad in ("от 5000", "договорная", "-500", "-12 990 ₸"):
+    for bad in (
+        "от 5000",
+        "договорная",
+        "-500",
+        "-12 990 ₸",
+        float("nan"),
+        float("inf"),
+        "NaN",
+        True,
+        "999999999999999999999",
+    ):
         with pytest.raises(NormalizeError):
             parse_price(bad)
-
-    # Сейчас ломаются или падают не NormalizeError:
-    with pytest.raises(NormalizeError):
-        parse_price("5000 теңге")
-    with pytest.raises(NormalizeError):
-        parse_price("12.990 тг.")
 
 
 def test_trap_stocks_baseline() -> None:
     assert parse_stock("в наличии") is None
     assert parse_stock("нет") == 0
+    assert parse_stock(">10") is None
+    assert parse_stock("10+") is None
     assert parse_stock("5 шт") == 5
+    assert parse_stock("5 дана") == 5
     assert parse_stock("0") == 0
     assert parse_stock("") is None
 
-    # Сейчас >10 падает, а дробный float тихо усекается до int:
-    with pytest.raises(NormalizeError):
-        parse_stock(">10")
-    assert parse_stock(5.5) == 5
-    with pytest.raises(NormalizeError):
-        parse_stock("5.5")
+    for bad in (5.5, 0.5, "5.5", "5,5 шт", "<5", float("nan"), True, "999999999999"):
+        with pytest.raises(NormalizeError):
+            parse_stock(bad)
 
 
 def test_trap_kazakh_letters_and_headers_baseline() -> None:
@@ -181,8 +188,8 @@ def test_trap_skus_and_long_csv_baseline() -> None:
     assert clean_sku(12345) == "12345"
     assert clean_sku(12345.0) == "12345"
     assert sku_norm("00123") == "00123"
-    # Сейчас строка "1.23E+5" проходит как буквальный артикул:
-    assert clean_sku("1.23E+5") == "1.23E+5"
+    with pytest.raises(NormalizeError, match="научной записи"):
+        clean_sku("1.23E+5")
 
     # Очень длинное описание в CSV (> 128 КБ) сейчас падает csv.Error:
     long_desc = "а" * 150_000
