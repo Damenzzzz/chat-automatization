@@ -17,8 +17,11 @@ from app.catalog.mapping import header_match_score, known_field_matches, normali
 Row = list[Any]
 
 CSV_MAX_FIELD_BYTES = 10 * 1024 * 1024
-XLSX_MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
+XLSX_MAX_UNCOMPRESSED_BYTES = 400 * 1024 * 1024
+XLSX_RATIO_FLOOR_BYTES = 20 * 1024 * 1024
+XLSX_MAX_RATIO = 100
 HEADER_LOOKAHEAD = 30
+HEADER_SCAN_MAX = 200
 MAX_VERTICAL_MERGE = 500
 ZERO_PAD_FMT = re.compile(r"0{2,}")
 ARCHIVE_SHEET = re.compile(
@@ -142,6 +145,13 @@ def _find_header_index(buffered: list[Row]) -> int | None:
     return best[0]
 
 
+def _first_table_row(buffered: list[Row]) -> int | None:
+    for idx, row in enumerate(buffered):
+        if sum(1 for v in row if v is not None and (not isinstance(v, str) or v.strip())) >= 2:
+            return idx
+    return None
+
+
 def _cell_text(val: Any) -> str | None:
     if not isinstance(val, str):
         return None
@@ -208,6 +218,19 @@ def _buffer_header(
             if non_empty_seen >= HEADER_LOOKAHEAD:
                 break
     header_idx = _find_header_index(buffered)
+    if header_idx is None and non_empty_seen >= HEADER_LOOKAHEAD:
+        for row in source:
+            buffered.append(row)
+            if is_empty(row):
+                continue
+            non_empty_seen += 1
+            if header_match_score(row)[1] >= 2:
+                header_idx = len(buffered) - 1
+                break
+            if non_empty_seen >= HEADER_SCAN_MAX:
+                break
+    if header_idx is None:
+        header_idx = _first_table_row(buffered)
     if header_idx is None:
         return None
     header_raw = buffered[header_idx]
@@ -240,12 +263,18 @@ def _is_archive_sheet(title: str) -> bool:
     return bool(ARCHIVE_SHEET.search(normalized))
 
 
+def is_zip_bomb(unpacked: int, packed: int) -> bool:
+    if unpacked > XLSX_MAX_UNCOMPRESSED_BYTES:
+        return True
+    return unpacked > XLSX_RATIO_FLOOR_BYTES and unpacked > XLSX_MAX_RATIO * packed
+
+
 def _inspect_xlsx_xml(data: bytes) -> tuple[bool, bool]:
     has_formulas = False
     has_merges = False
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
-            if sum(info.file_size for info in zf.infolist()) > XLSX_MAX_UNCOMPRESSED_BYTES:
+            if is_zip_bomb(sum(info.file_size for info in zf.infolist()), len(data)):
                 raise FileFormatError("bad_xlsx")
             for name in zf.namelist():
                 if name.startswith("xl/worksheets/sheet") and name.endswith(".xml"):
@@ -359,11 +388,9 @@ def _open_xlsx_table(data: bytes) -> Table:
             f_wb = None
 
     try:
-        sheets = [
-            ws
-            for ws in wb.worksheets
-            if ws.sheet_state == "visible" and not _is_archive_sheet(ws.title)
-        ]
+        visible = [ws for ws in wb.worksheets if ws.sheet_state == "visible"]
+        current = [ws for ws in visible if not _is_archive_sheet(ws.title)]
+        sheets = current or visible or list(wb.worksheets)
         candidates: list[_SheetCandidate] = []
         for idx, ws in enumerate(sheets):
             f_ws = f_wb.worksheets[wb.worksheets.index(ws)] if f_wb is not None else None

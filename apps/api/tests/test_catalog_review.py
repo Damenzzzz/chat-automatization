@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.catalog.ingest import run_ingest
 from app.catalog.mapping import heuristic_mapping
 from app.catalog.normalize import NormalizeError, parse_price, parse_stock, sku_norm
-from app.catalog.reader import FileFormatError, open_table, preview
+from app.catalog.reader import FileFormatError, is_zip_bomb, open_table, preview
 from app.core.storage import MemoryStorage
 from tests.conftest import RecordingQueue
 from tests.files import XLSX, xlsx_bytes
@@ -299,7 +299,7 @@ def test_data_row_does_not_hijack_header() -> None:
     assert len(rows) == 2
 
 
-def test_banner_over_30_rows_raises_no_header() -> None:
+def test_header_found_below_banner_over_30_rows() -> None:
     banner = [[f"Реквизиты {i}", f"Инфо {i}"] for i in range(1, 32)]
     data = xlsx_bytes(
         [
@@ -308,8 +308,38 @@ def test_banner_over_30_rows_raises_no_header() -> None:
             ["A-1", "Пион", 5000, 3],
         ]
     )
+    headers, rows = preview(data, "xlsx")
+    assert headers == ["Артикул", "Наименование", "Цена", "Остаток"]
+    assert rows == [["A-1", "Пион", 5000, 3]]
+
+
+def test_unknown_headers_stay_for_manual_mapping() -> None:
+    body = [[f"X-{i}", f"Позиция {i}", 100 + i] for i in range(40)]
+    data = xlsx_bytes([["Код 1С", "Что продаём", "Почём"], *body])
+    headers, rows = preview(data, "xlsx")
+    assert headers == ["Код 1С", "Что продаём", "Почём"]
+    assert rows[0] == ["X-0", "Позиция 0", 100]
+
+
+def test_single_column_without_known_header_raises_no_header() -> None:
+    data = xlsx_bytes([["Реквизиты"], ["Пион"], ["Роза"]])
     with pytest.raises(FileFormatError, match="no_header"):
         preview(data, "xlsx")
+
+
+def test_only_archive_named_sheet_is_read() -> None:
+    data = _multisheet([("Копия", [["Наименование", "Цена"], ["Пион", 5000]])])
+    rows = [r for _, r in open_table(data, "xlsx").rows]
+    assert rows == [["Пион", 5000]]
+
+
+@pytest.mark.parametrize(
+    ("unpacked_mb", "packed_mb", "bomb"),
+    [(19, 0.01, False), (150, 15, False), (50, 0.06, True), (401, 20, True)],
+)
+def test_zip_bomb_rule(unpacked_mb: float, packed_mb: float, bomb: bool) -> None:
+    mb = 1024 * 1024
+    assert is_zip_bomb(int(unpacked_mb * mb), int(packed_mb * mb)) is bomb
 
 
 def test_archive_sheet_same_headers_not_merged() -> None:
