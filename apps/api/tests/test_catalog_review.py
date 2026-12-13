@@ -226,41 +226,29 @@ async def test_ingest_safe_summary_skus_and_smaller_reupload(
     assert products["А1"].is_active is True
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="normalize._to_decimal: '0,500'/'0.500' трактуются как тысячные -> 500 вместо <=1",
-)
 @pytest.mark.parametrize("raw", ["0,500", "0.500"])
-def test_xfail_price_leading_zero_three_digits(raw: str) -> None:
+def test_price_leading_zero_three_digits(raw: str) -> None:
     price = parse_price(raw)
     assert price is not None and price <= 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="normalize._to_decimal: после пробела тысяч '.000' трактуется как тысячи -> 1500000",
-)
-def test_xfail_price_space_thousands_with_three_decimals() -> None:
+def test_price_space_thousands_with_three_decimals() -> None:
     assert parse_price("1 500.000") == 1500
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="normalize._to_decimal: склеивает две цены через пробел/перенос в 50006000",
-)
-@pytest.mark.parametrize("raw", ["5000 6000", "5000\n6000"])
-def test_xfail_price_multiple_numbers_concatenated(raw: str) -> None:
+@pytest.mark.parametrize("raw", ["5000 6000", "5000\n6000", "500\n600"])
+def test_price_multiple_numbers_rejected(raw: str) -> None:
     with pytest.raises(NormalizeError):
         parse_price(raw)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="normalize.CURRENCY: вырезает 'т.' и превращает '15 т.' в 15 (риск путаницы с тыс.)",
-)
-def test_xfail_price_t_dot_abbreviation_ambiguous() -> None:
-    with pytest.raises(NormalizeError):
-        parse_price("15 т.")
+def test_price_t_dot_abbreviation_ambiguous() -> None:
+    for bad in ("15 т.", "15 т", "999 т."):
+        with pytest.raises(NormalizeError):
+            parse_price(bad)
+    assert parse_price("1500 т.") == 1500
+    assert parse_price("1500 т") == 1500
+    assert parse_price("1 000 т.") == 1000
 
 
 @pytest.mark.xfail(

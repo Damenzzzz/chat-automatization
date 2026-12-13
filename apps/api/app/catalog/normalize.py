@@ -9,7 +9,10 @@ from typing import Any
 INVISIBLE = re.compile(r"[\u200b\u200c\u200d\ufeff\u00ad]+")
 SPACES = re.compile(r"[\s\xa0\u2007\u202f]+")
 TAGS = re.compile(r"<[^>]+>")
-CURRENCY = re.compile(r"(теңге|тенге|kzt|тг\.?|т\.|₸)", re.IGNORECASE)
+CURRENCY = re.compile(r"(?:теңге|тенге|kzt|тг\.?|₸)", re.IGNORECASE)
+SHORT_T_SUFFIX = re.compile(r"(?<=[\d \xa0\u2007\u202f])т\.?$", re.IGNORECASE)
+SPACE_THOUSANDS = re.compile(r"^([+-]?[1-9]\d{0,2}(?:[ \xa0\u2007\u202f]\d{3})+)([.,]\d*)?$")
+APOS_THOUSANDS = re.compile(r"^([+-]?[1-9]\d{0,2}(?:'\d{3})+)([.,]\d*)?$")
 URL = re.compile(r"https?://[^\s,;]+")
 NO_STOCK = {"нет", "нет в наличии", "отсутствует", "-", "—", "жоқ", "жок"}
 UNKNOWN_STOCK = {"есть", "да", "в наличии", "+", "бар", "под заказ"}
@@ -63,21 +66,47 @@ def name_hash(name: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 
-def _to_decimal(raw: str) -> Decimal:
-    cleaned = INVISIBLE.sub("", raw)
-    text = SPACES.sub("", CURRENCY.sub("", cleaned)).replace("'", "")
+def _strip_currency(raw: str) -> tuple[str, bool]:
+    text = INVISIBLE.sub("", raw).strip()
+    without_t = SHORT_T_SUFFIX.sub("", text).strip()
+    if without_t != text:
+        return without_t, True
+    stripped = re.sub(
+        rf"^(?:{CURRENCY.pattern})\s*|\s*(?:{CURRENCY.pattern})$",
+        "",
+        text,
+        count=1,
+        flags=re.IGNORECASE,
+    ).strip()
+    return stripped, False
+
+
+def _to_decimal(raw: str) -> tuple[Decimal, bool]:
+    text, short_t = _strip_currency(raw)
+    had_thousands = False
+    if match := SPACE_THOUSANDS.fullmatch(text):
+        text = SPACES.sub("", match.group(1)) + (match.group(2) or "")
+        had_thousands = True
+    elif match := APOS_THOUSANDS.fullmatch(text):
+        text = match.group(1).replace("'", "") + (match.group(2) or "")
+        had_thousands = True
+
     if "," in text and "." in text:
         decimal_sep = "," if text.rfind(",") > text.rfind(".") else "."
         thousands = "." if decimal_sep == "," else ","
-        text = text.replace(thousands, "").replace(decimal_sep, ".")
+        int_part, _, frac_part = text.partition(decimal_sep)
+        if not re.fullmatch(rf"[+-]?[1-9]\d{{0,2}}(?:{re.escape(thousands)}\d{{3}})+", int_part):
+            raise InvalidOperation(raw)
+        text = int_part.replace(thousands, "") + "." + frac_part
     elif "," in text or "." in text:
         sep = "," if "," in text else "."
-        head, _, tail = text.rpartition(sep)
-        if len(tail) == 3 and text.count(sep) >= 1 and head.replace(sep, "").isdigit():
+        if not had_thousands and re.fullmatch(
+            rf"[+-]?[1-9]\d{{0,2}}(?:{re.escape(sep)}\d{{3}})+", text
+        ):
             text = text.replace(sep, "")
         else:
             text = text.replace(",", ".")
-    return Decimal(text)
+    return Decimal(text), short_t
 
 
 def parse_price(value: Any) -> int | None:
@@ -88,11 +117,16 @@ def parse_price(value: Any) -> int | None:
     if isinstance(value, str) and value.lstrip().startswith("="):
         raise NormalizeError(f"формула в цене не вычислена: «{value.strip()}»")
     try:
-        amount = Decimal(str(value)) if isinstance(value, int | float) else _to_decimal(str(value))
+        if isinstance(value, int | float):
+            amount, short_t = Decimal(str(value)), False
+        else:
+            amount, short_t = _to_decimal(str(value))
         if not amount.is_finite():
             raise NormalizeError(f"цена не распознана: «{value}»")
         if amount < 0:
             raise NormalizeError(f"отрицательная цена: «{value}»")
+        if short_t and amount < 1000:
+            raise NormalizeError(f"неоднозначная цена: «{value}»")
         rounded = int(amount.quantize(Decimal(1), rounding=ROUND_HALF_UP))
     except InvalidOperation as exc:
         raise NormalizeError(f"цена не распознана: «{value}»") from exc
