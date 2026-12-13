@@ -17,6 +17,7 @@
 - Оболочка (`components/shell`): пауза бота, счётчики ожидающих и новых заявок, нижняя панель на телефоне, счётчик в заголовке вкладки, палитра ⌘K (`command-palette.tsx`, открыть из кода — `openPalette()`).
 - Типы без запущенного api: `app.openapi()` в JSON → `npx openapi-typescript файл.json -o src/lib/api/schema.d.ts`.
 - Ответ менеджера кладётся и в чекпоинт бота (`Agent.remember_manager_reply`), иначе после «Вернуть боту» бот его не знает.
+- Доступность и телефон: поля — только через `components/ui/field.tsx` (подпись, `aria-describedby` и `aria-invalid` ставятся сами, свой `id` передавать можно); запрос SWR обязан показать `Loading`, `LoadError` с `retry` и пустое состояние с подсказкой; цели нажатия — `min-h-11 sm:min-h-10`, текст в полях на телефоне — `text-base`; после закрытия редактора фокус возвращается на кнопку, которая его открыла.
 - Тесты кабинета: `npm test` (Vitest, Testing Library, jsdom; `vitest.config.mts`, файлы `*.test.ts(x)` рядом с кодом, время в UTC). Сеть не дёргать — `vi.mock("@/lib/api/client")`; проверять поведение и доступность, без снимков. Гоняются в CI и в `make test`.
 - Окно подтверждения — `components/ui/modal.tsx` (нативный `dialog`).
 - Примитивы — `components/ui`, свои, на нативных `button`, `label`, `select`, `dialog`. Новый шрифт проверять по таблице символов: `ә ғ қ ң ө ұ ү һ і` и ₸.
