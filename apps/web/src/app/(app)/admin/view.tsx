@@ -17,12 +17,13 @@ import { unwrap } from "@/lib/api/errors";
 import { money } from "@/lib/format";
 
 import { TenantAction, type TenantActionKind } from "./tenant-action";
+import { TenantUsage } from "./tenant-usage";
 
 const PAGE_SIZE = 25;
 const date = new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium" });
 
 type Tenant = Schemas["AdminTenantOut"];
-type Action = TenantActionKind | "journal";
+type Action = TenantActionKind | "journal" | "usage";
 
 const statusLabels: Record<Tenant["status"], string> = {
   active: "Активен",
@@ -108,6 +109,9 @@ function TenantTable({
                 </Button>
                 <Button variant="secondary" onClick={() => onAction(tenant, "journal")}>
                   Журнал
+                </Button>
+                <Button variant="secondary" onClick={() => onAction(tenant, "usage")}>
+                  Расход и маржа
                 </Button>
                 <Button variant="ghost" onClick={() => onAction(tenant, "status")}>
                   {tenant.status === "suspended" ? "Разблокировать" : "Заблокировать"}
@@ -197,7 +201,13 @@ function Tenants() {
           </div>
         )}
       </Section>
+      {selected?.action === "usage" && (
+        <Modal title={`Расход и маржа · ${selected.tenant.name}`} onClose={() => setSelected(null)}>
+          <TenantUsage tenantId={selected.tenant.id} />
+        </Modal>
+      )}
       {selected &&
+        selected.action !== "usage" &&
         (selected.action === "journal" ? (
           <Modal title={`Журнал «${selected.tenant.name}»`} onClose={() => setSelected(null)}>
             <LedgerHistory tenantId={selected.tenant.id} admin />

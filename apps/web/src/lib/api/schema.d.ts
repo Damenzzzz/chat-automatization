@@ -208,6 +208,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/tenants/{tenant_id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tenant Usage */
+        get: operations["tenant_usage_admin_tenants__tenant_id__usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/pricing": {
         parameters: {
             query?: never;
@@ -1467,6 +1484,24 @@ export interface components {
             last_topup_at: string | null;
             /** Spent 30D Kzt */
             spent_30d_kzt: number;
+        };
+        /** AdminTenantUsageOut */
+        AdminTenantUsageOut: {
+            /**
+             * Date From
+             * Format: date
+             */
+            date_from: string;
+            /**
+             * Date To
+             * Format: date
+             */
+            date_to: string;
+            /** Timezone */
+            timezone: string;
+            /** Items */
+            items: components["schemas"]["UsageDay"][];
+            total: components["schemas"]["UsageTotal"];
         };
         /** AdminTenantsOut */
         AdminTenantsOut: {
@@ -2995,6 +3030,63 @@ export interface components {
             /** File Name */
             file_name: string | null;
         };
+        /** UsageDay */
+        UsageDay: {
+            /** Paid Replies */
+            paid_replies: number;
+            /** Charged Kzt */
+            charged_kzt: number;
+            /** Bot Replies */
+            bot_replies: number;
+            /** Uncharged Replies */
+            uncharged_replies: number;
+            /** Cost Usd */
+            cost_usd: string;
+            /** Tokens In */
+            tokens_in: number;
+            /** Tokens Out */
+            tokens_out: number;
+            /** Cached Tokens */
+            cached_tokens: number;
+            /** Model Calls */
+            model_calls: number;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+        };
+        /** UsageTotal */
+        UsageTotal: {
+            /** Paid Replies */
+            paid_replies: number;
+            /** Charged Kzt */
+            charged_kzt: number;
+            /** Bot Replies */
+            bot_replies: number;
+            /** Uncharged Replies */
+            uncharged_replies: number;
+            /** Cost Usd */
+            cost_usd: string;
+            /** Tokens In */
+            tokens_in: number;
+            /** Tokens Out */
+            tokens_out: number;
+            /** Cached Tokens */
+            cached_tokens: number;
+            /** Model Calls */
+            model_calls: number;
+            /** Cost Kzt */
+            cost_kzt: number;
+            /** Margin Kzt */
+            margin_kzt: number;
+            /** Margin Pct */
+            margin_pct: string | null;
+            /** Average Reply Kzt */
+            average_reply_kzt: number | null;
+            /** Uncharged Pct */
+            uncharged_pct: string | null;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -3405,6 +3497,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminLedgerPageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tenant_usage_admin_tenants__tenant_id__usage_get: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminTenantUsageOut"];
                 };
             };
             /** @description Validation Error */
