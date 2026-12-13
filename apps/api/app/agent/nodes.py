@@ -2,7 +2,7 @@ import asyncio
 import time
 import uuid
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 import structlog
@@ -94,6 +94,14 @@ def last_human(state: ChatState) -> str:
     return ""
 
 
+def confirmed_delivery(state: ChatState, stored: dict[str, Any]) -> ChatState:
+    return {
+        "reply": stored["reply"],
+        "send_failed": False,
+        "trace": [t for t in state.get("trace", []) if t["node"] != "send"] + [stored["send"]],
+    }
+
+
 class AgentNodes:
     def __init__(self, deps: AgentDeps) -> None:
         self.deps = deps
@@ -177,10 +185,7 @@ class AgentNodes:
                     "duplicate": "sent",
                     "human_mode": mode == "human",
                     "customer_message_id": str(message.id),
-                    "reply": stored["reply"],
-                    "send_failed": False,
-                    "trace": [t for t in state.get("trace", []) if t["node"] != "send"]
-                    + [stored["send"]],
+                    **confirmed_delivery(state, stored),
                 }
             return {
                 "duplicate": "done" if duplicate == "uncertain" else duplicate,
@@ -259,6 +264,7 @@ class AgentNodes:
                     trace={
                         "answered": True,
                         "delivery": "sent",
+                        "sent_at": datetime.now(UTC).isoformat(),
                         "reply": state["reply"],
                         "send": state["trace"][-1],
                     }
@@ -789,12 +795,15 @@ class AgentNodes:
         skip = state.get("sandbox") or state.get("send_failed")
         return bool(state.get("usage")) and not skip
 
-    async def meter(self, state: ChatState) -> dict[str, Any]:
+    async def meter(
+        self, state: ChatState, *, delivered_at: datetime | None = None
+    ) -> dict[str, Any]:
         usage = state.get("usage", [])
         unanswered = self.unanswered(state)
         trace = step(state, "meter", unanswered=unanswered, sandbox=bool(state.get("sandbox")))
         replies = [u for u in usage if u["node"] == "respond"]
-        latency = round((time.time() - state.get("started_at", time.time())) * 1000)
+        ended_at = delivered_at.timestamp() if delivered_at else time.time()
+        latency = round((ended_at - state.get("started_at", ended_at)) * 1000)
         conversation_id = uuid.UUID(state["conversation_id"])
         reply = state.get("reply")
         model = replies[-1]["model"] if replies else None
@@ -819,6 +828,8 @@ class AgentNodes:
                     "llm_calls": usage,
                 },
             )
+            if delivered_at is not None:
+                message.created_at = delivered_at
             session.add(message)
             await session.flush()
             if self.billable(state):
@@ -836,7 +847,11 @@ class AgentNodes:
             await session.execute(
                 update(Conversation)
                 .where(Conversation.id == conversation_id)
-                .values(last_message_at=func.now())
+                .values(
+                    last_message_at=func.greatest(Conversation.last_message_at, delivered_at)
+                    if delivered_at is not None
+                    else func.now()
+                )
             )
             if customer_id := state.get("customer_message_id"):
                 await session.execute(

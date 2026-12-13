@@ -28,6 +28,7 @@ log = structlog.get_logger()
 
 LOCK_TTL = 120
 BUSY_DELAY = 1.0
+METER_DELIVERED = "meter_delivered_turn"
 GIVE_UP_REPLY = (
     "Не получилось ответить сразу, передали ваш вопрос менеджеру."
     " Жауап бере алмадық, сұрағыңызды менеджерге жібердік."
@@ -264,31 +265,85 @@ class Processor:
         raw = await self.read_batch(buffer, f"batch:{buffer}")
         if not raw:
             return
-        message = IncomingMessage.model_validate_json(raw[-1])
+        merged = merge_messages([IncomingMessage.model_validate_json(item) for item in raw])
         async with tenant_session(channel.tenant_id) as session:
-            mode = await session.scalar(
-                select(Conversation.mode)
+            conversation = await session.scalar(
+                select(Conversation)
                 .where(Conversation.id == conversation_id)
                 .with_for_update(key_share=True)
             )
-            if mode != "bot":
+            if conversation is None:
                 return
-            trace = await session.scalar(
-                select(Message.trace).where(
+            incoming = await session.scalar(
+                select(Message).where(
                     Message.conversation_id == conversation_id,
                     Message.role == "customer",
-                    Message.external_id == message.external_id,
+                    Message.external_id == merged.external_id,
                 )
             )
-            if trace and (
-                trace.get("delivery") or trace.get("answered") or trace.get("manager_takeover")
-            ):
+            if incoming is None:
+                incoming = Message(
+                    tenant_id=channel.tenant_id,
+                    conversation_id=conversation_id,
+                    role="customer",
+                    external_id=merged.external_id,
+                    content=merged.text or None,
+                    media={"items": merged.media} if merged.media else None,
+                )
+                session.add(incoming)
+                conversation.last_message_at = func.now()
+                await session.flush()
+            stored = incoming.trace or {}
+            delivery = stored.get("delivery")
+            pending = not (delivery or stored.get("answered") or stored.get("manager_takeover"))
+            emergency = pending and conversation.mode == "bot"
+            waiting_for_manager = pending and conversation.mode == "human"
+            if emergency:
+                incoming.trace = {**stored, "delivery": "sending"}
+        if delivery == "sending":
+            return
+        if delivery == "sent":
+            if await self.redis.llen(buffer) <= merged.size:
                 return
-            await self.finish_batch(channel, key, len(raw))
+            checkpoint_id = await self.agent.meter_checkpoint(conversation_id, incoming.id)
+            await self.queue.enqueue(
+                METER_DELIVERED,
+                str(channel.tenant_id),
+                str(conversation_id),
+                str(incoming.id),
+                checkpoint_id,
+                job_id=f"meter-delivered:{incoming.id}",
+            )
+        if emergency and await self.send_give_up(channel, conversation_id, incoming.id, merged):
+            await self.notify(channel, conversation_id, "turn_failed")
+        elif waiting_for_manager:
+            await self.notify(channel, conversation_id, "customer_message")
+        await self.finish_batch(channel, key, merged.size)
+
+    async def send_give_up(
+        self,
+        channel: ChannelConfig,
+        conversation_id: uuid.UUID,
+        message_id: uuid.UUID,
+        merged: MergedMessage,
+    ) -> bool:
+        async with tenant_session(channel.tenant_id) as session:
+            conversation = await session.scalar(
+                select(Conversation)
+                .where(Conversation.id == conversation_id)
+                .with_for_update(key_share=True)
+            )
+            incoming = await session.get(Message, message_id)
+            if incoming is None or conversation is None:
+                return False
+            stored = incoming.trace or {}
+            if conversation.mode != "bot" or stored.get("manager_takeover"):
+                incoming.trace = {**stored, "delivery": "done"}
+                return False
             delivered = True
             try:
                 await self.outbound.send(
-                    channel.id, message.customer_external_id, OutgoingMessage(text=GIVE_UP_REPLY)
+                    channel.id, merged.customer_external_id, OutgoingMessage(text=GIVE_UP_REPLY)
                 )
             except ChannelError as exc:
                 delivered = False
@@ -306,9 +361,7 @@ class Processor:
                     },
                 )
             )
-            await session.execute(
-                update(Conversation)
-                .where(Conversation.id == conversation_id)
-                .values(mode="human", last_message_at=func.now())
-            )
-        await self.notify(channel, conversation_id, "turn_failed")
+            conversation.mode = "human"
+            conversation.last_message_at = func.now()
+            incoming.trace = {"delivery": "done", "answered": delivered}
+        return True

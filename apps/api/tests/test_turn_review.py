@@ -17,9 +17,10 @@ from app.agent.nodes import PAUSE_REPLY, AgentNodes
 from app.agent.respond import FALLBACK
 from app.agent.state import ChatState
 from app.agent.understand import Understanding
+from app.billing.ledger import reply_cost
 from app.channels.gateway import FLUSH, Gateway, buffer_key
 from app.channels.outbound import Outbound
-from app.channels.processor import Processor
+from app.channels.processor import METER_DELIVERED, Processor, open_conversation
 from app.channels.store import load_channel
 from app.channels.types import ChannelConfig, Media, OutgoingMessage, ProductCard
 from app.channels.web import WebAdapter, customer_id, sign_session, stream_key
@@ -211,14 +212,11 @@ async def test_give_up_with_sending_leaves_bot_mode_and_unnotified(
     assert await redis.get(f"batch:{buffer}") is None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="fail_batch не чистит доставленный пакет, и следующее сообщение застревает без flush",
-)
 async def test_give_up_strands_second_message_without_flush_job(
     owner_engine: AsyncEngine, redis: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    turn = await build_turn(owner_engine, redis)
+    second_reply = "Расскажу про доставку заказа."
+    turn = await build_turn(owner_engine, redis, script=[SMALLTALK, REPLY, SMALLTALK, second_reply])
 
     async def broken_cost(*args: Any, **kwargs: Any) -> Any:
         raise RuntimeError("учёт сломался")
@@ -244,7 +242,76 @@ async def test_give_up_strands_second_message_without_flush_job(
     buffer = buffer_key(turn.channel.id, turn.args[2])
     assert await redis.llen(buffer) == 1
     assert await redis.get(f"batch:{buffer}") is None
-    assert any(job[0] == FLUSH for job in turn.queue.jobs)
+    assert _flush_args(turn.queue) == next_args
+    meter_jobs = [args for name, args in turn.queue.jobs if name == METER_DELIVERED]
+    assert len(meter_jobs) == 1 and len(meter_jobs[0]) == 4
+    assert all(isinstance(value, str) for value in meter_jobs[0])
+    meter_args = tuple(str(value) for value in meter_jobs[0])
+    with pytest.raises(Retry):
+        await worker.meter_delivered_turn({"processor": turn.processor}, *meter_args)
+
+    monkeypatch.setattr(agent_nodes, "reply_cost", reply_cost)
+    assert await worker.flush_customer({"processor": turn.processor}, *next_args) == "done"
+    for _ in range(2):
+        await worker.meter_delivered_turn({"processor": turn.processor}, *meter_args)
+
+    messages, charges = await turn.records()
+    assert [message.content for message in messages] == [
+        "подскажите по букетам",
+        REPLY,
+        "второе сообщение покупателя",
+        second_reply,
+    ]
+    bot_messages = {message.content: message for message in messages if message.role == "bot"}
+    assert set(bot_messages) == {REPLY, second_reply}
+    assert bot_messages[REPLY].tokens_in == 200
+    assert [message.text for _, message in turn.adapter.sent] == [REPLY, second_reply]
+    assert len(charges) == 2 and {charge.message_id for charge in charges} == {
+        message.id for message in bot_messages.values()
+    }
+
+
+async def test_give_up_persists_input_before_advancing_human_dialogue(
+    owner_engine: AsyncEngine, redis: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    turn = await build_turn(owner_engine, redis, script=[])
+    conversation_id = await open_conversation(turn.channel, incoming(turn.channel.id, "msg-1"))
+    async with owner_engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE conversations SET mode = 'human' WHERE id = :id"),
+            {"id": conversation_id},
+        )
+    run = turn.processor.agent.run
+
+    async def unavailable(**kwargs: Any) -> Any:
+        raise RuntimeError("сбой до сохранения входящего сообщения")
+
+    monkeypatch.setattr(turn.processor.agent, "run", unavailable)
+    with pytest.raises(Retry):
+        await turn.flush()
+    assert await Gateway(redis, turn.queue).accept(
+        turn.channel, incoming(turn.channel.id, "msg-2", "а самовывоз доступен?")
+    )
+    next_args = _flush_args(turn.queue)
+    assert (
+        await worker.flush_customer(
+            {"processor": turn.processor, "job_try": worker.FLUSH_MAX_TRIES}, *next_args
+        )
+        == "failed"
+    )
+    messages, _ = await turn.records()
+    assert [(message.role, message.content) for message in messages] == [
+        ("customer", "подскажите по букетам"),
+    ]
+    assert _flush_args(turn.queue) == next_args
+    monkeypatch.setattr(turn.processor.agent, "run", run)
+    assert await worker.flush_customer({"processor": turn.processor}, *next_args) == "done"
+    messages, charges = await turn.records()
+    assert [(message.role, message.content) for message in messages] == [
+        ("customer", "подскажите по букетам"),
+        ("customer", "а самовывоз доступен?"),
+    ]
+    assert turn.adapter.sent == [] and charges == []
 
 
 @pytest.mark.xfail(

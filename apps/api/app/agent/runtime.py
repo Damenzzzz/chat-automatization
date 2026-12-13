@@ -1,7 +1,8 @@
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Annotated, Any
+from datetime import datetime
+from typing import Annotated, Any, cast
 
 from fastapi import Depends
 from langchain_core.messages import AIMessage, HumanMessage
@@ -11,7 +12,7 @@ from sqlalchemy import select
 
 from app.agent.checkpoint import get_checkpointer
 from app.agent.graph import build_graph
-from app.agent.nodes import AgentDeps, AgentNodes
+from app.agent.nodes import AgentDeps, AgentNodes, confirmed_delivery
 from app.agent.state import ChatState
 from app.core.queue import Queue, get_queue
 from app.db.session import tenant_session
@@ -33,7 +34,8 @@ class TurnResult:
 class Agent:
     def __init__(self, deps: AgentDeps, checkpointer: BaseCheckpointSaver[Any] | None) -> None:
         self.deps = deps
-        self.graph = build_graph(AgentNodes(deps), checkpointer)
+        self.nodes = AgentNodes(deps)
+        self.graph = build_graph(self.nodes, checkpointer)
 
     async def resume_handoff(self, incoming: ChatState, config: RunnableConfig) -> bool:
         if not self.graph.checkpointer or not incoming.get("external_id"):
@@ -106,6 +108,43 @@ class Agent:
             lang=state.get("lang"),
             trace=state.get("trace", []),
             usage=state.get("usage", []),
+        )
+
+    async def meter_checkpoint(self, conversation_id: uuid.UUID, message_id: uuid.UUID) -> str:
+        checkpoint = await self.graph.aget_state(
+            {"configurable": {"thread_id": str(conversation_id)}}
+        )
+        checkpoint_id = checkpoint.config.get("configurable", {}).get("checkpoint_id")
+        if not isinstance(checkpoint_id, str) or checkpoint.values.get(
+            "customer_message_id"
+        ) != str(message_id):
+            raise RuntimeError("не найдена контрольная точка доставленного ответа")
+        return checkpoint_id
+
+    async def meter_delivered(
+        self,
+        tenant_id: uuid.UUID,
+        conversation_id: uuid.UUID,
+        message_id: uuid.UUID,
+        checkpoint_id: str,
+    ) -> None:
+        async with tenant_session(tenant_id) as session:
+            incoming = await session.get(Message, message_id)
+        stored = (incoming.trace or {}) if incoming is not None else {}
+        if stored.get("delivery") != "sent":
+            return
+        checkpoint = await self.graph.aget_state(
+            {"configurable": {"thread_id": str(conversation_id), "checkpoint_id": checkpoint_id}}
+        )
+        state = cast(ChatState, checkpoint.values)
+        if state.get("customer_message_id") != str(message_id):
+            raise RuntimeError("контрольная точка не совпадает с доставленным ответом")
+        stamp = stored.get("sent_at") or checkpoint.created_at
+        if stamp is None:
+            raise RuntimeError("не найдено время доставленного ответа")
+        await self.nodes.meter(
+            {**state, **confirmed_delivery(state, stored)},
+            delivered_at=datetime.fromisoformat(stamp),
         )
 
     async def remember_manager_reply(self, conversation_id: uuid.UUID, text: str) -> None:
