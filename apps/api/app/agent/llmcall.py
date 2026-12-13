@@ -4,7 +4,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from app.llm import LLM, LLMResponse, Message, Tool
+from app.llm import LLM, LLMResponse, LLMSchemaError, Message, Tool
 from app.llm.pricing import UnknownModelError, cost_usd
 
 
@@ -36,7 +36,10 @@ async def call_llm(
     thinking: str | None = None,
 ) -> tuple[LLMResponse, dict[str, Any]]:
     started = time.perf_counter()
-    response = await llm.generate(
-        model, messages, tools=tools, response_schema=schema, thinking=thinking
-    )
+    try:
+        response = await llm.generate(
+            model, messages, tools=tools, response_schema=schema, thinking=thinking
+        )
+    except LLMSchemaError as exc:
+        response = exc.response
     return response, usage_entry(node, response, round((time.perf_counter() - started) * 1000))

@@ -3,7 +3,16 @@ from functools import lru_cache
 from app.core.config import get_settings
 from app.llm.gemini import GeminiLLM
 from app.llm.pricing import MODEL_PRICES, cost_usd
-from app.llm.types import LLM, LLMError, LLMResponse, Message, Tool, ToolCall, Usage
+from app.llm.types import (
+    LLM,
+    LLMError,
+    LLMResponse,
+    LLMSchemaError,
+    Message,
+    Tool,
+    ToolCall,
+    Usage,
+)
 
 __all__ = [
     "LLM",
@@ -11,6 +20,7 @@ __all__ = [
     "GeminiLLM",
     "LLMError",
     "LLMResponse",
+    "LLMSchemaError",
     "Message",
     "Tool",
     "ToolCall",

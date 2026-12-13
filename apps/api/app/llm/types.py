@@ -51,6 +51,12 @@ class LLMError(Exception):
     pass
 
 
+class LLMSchemaError(LLMError):
+    def __init__(self, message: str, response: LLMResponse) -> None:
+        super().__init__(message)
+        self.response = response
+
+
 class LLM(Protocol):
     async def generate(
         self,
