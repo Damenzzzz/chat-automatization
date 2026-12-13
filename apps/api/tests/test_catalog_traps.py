@@ -1,0 +1,292 @@
+import csv
+import io
+import uuid
+from typing import Any
+
+import pytest
+from httpx import AsyncClient
+from openpyxl import Workbook
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from app.catalog.ingest import run_ingest
+from app.catalog.mapping import heuristic_mapping
+from app.catalog.normalize import NormalizeError, clean_sku, parse_price, parse_stock, sku_norm
+from app.catalog.reader import FileFormatError, open_table, preview
+from app.core.storage import MemoryStorage
+from tests.conftest import RecordingQueue
+from tests.files import XLSX, csv_bytes, xlsx_bytes
+
+STANDARD_MAPPING = {
+    "Артикул": "sku",
+    "Наименование": "name",
+    "Цена": "price",
+    "Остаток": "stock",
+    "Категория": "category",
+    "Описание": "description",
+}
+
+
+def make_multisheet_xlsx(sheets: list[tuple[str, list[list[Any]]]]) -> bytes:
+    wb = Workbook()
+    first = wb.active
+    assert first is not None
+    wb.remove(first)
+    for title, rows in sheets:
+        ws = wb.create_sheet(title=title)
+        for row in rows:
+            ws.append(row)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def make_complex_xlsx(
+    rows: list[list[Any]],
+    *,
+    merges: list[str] | None = None,
+    number_formats: dict[str, str] | None = None,
+) -> bytes:
+    wb = Workbook()
+    ws = wb.active
+    assert ws is not None
+    for row in rows:
+        ws.append(row)
+    for ref in merges or []:
+        ws.merge_cells(ref)
+    for coord, fmt in (number_formats or {}).items():
+        ws[coord].number_format = fmt
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+async def _ingest_file(
+    client: AsyncClient,
+    queue: RecordingQueue,
+    storage: MemoryStorage,
+    filename: str,
+    data: bytes,
+    content_type: str,
+    mapping: dict[str, str | None],
+) -> tuple[str, dict[str, Any]]:
+    upload = await client.post("/catalog/uploads", files={"file": (filename, data, content_type)})
+    assert upload.status_code == 201, upload.text
+    job_id = upload.json()["id"]
+    confirm = await client.post(f"/catalog/uploads/{job_id}/confirm", json={"mapping": mapping})
+    assert confirm.status_code == 202, confirm.text
+    _, (tenant_id, queued_job) = queue.jobs[-1]
+    assert queued_job == job_id
+    stats = await run_ingest(uuid.UUID(str(tenant_id)), uuid.UUID(job_id), storage)
+    return job_id, vars(stats)
+
+
+async def _products_by_key(engine: AsyncEngine, tenant_id: uuid.UUID) -> dict[str, Any]:
+    async with engine.connect() as conn:
+        rows = await conn.execute(
+            text(
+                "SELECT coalesce(sku_norm, name) AS key, * FROM products "
+                "WHERE tenant_id = :t ORDER BY key"
+            ),
+            {"t": tenant_id},
+        )
+        return {r.key: r for r in rows}
+
+
+def test_csv_encodings_delimiters_quotes_and_newlines() -> None:
+    cp1251 = csv_bytes(
+        [
+            ["Наименование", "Цена", "Описание"],
+            ['Роза "Аваланш"\n70 см', "12 990 тг", "Свежие\nрозы; доставка"],
+        ],
+        delimiter=";",
+        encoding="cp1251",
+    )
+    h1, r1 = preview(cp1251, "csv")
+    assert h1 == ["Наименование", "Цена", "Описание"]
+    assert r1 == [['Роза "Аваланш"\n70 см', "12 990 тг", "Свежие\nрозы; доставка"]]
+
+    utf8_bom = csv_bytes(
+        [["Атауы", "Бағасы"], ["Қызыл раушан", "12 990 ₸"]],
+        delimiter=",",
+        encoding="utf-8-sig",
+    )
+    h2, r2 = preview(utf8_bom, "csv")
+    assert h2 == ["Атауы", "Бағасы"]
+    assert r2 == [["Қызыл раушан", "12 990 ₸"]]
+
+    tab_data = csv_bytes(
+        [["Наименование", "Цена"], ["Пион", "5000"]],
+        delimiter="\t",
+        encoding="utf-8",
+    )
+    h3, r3 = preview(tab_data, "csv")
+    assert h3 == ["Наименование", "Цена"]
+    assert r3 == [["Пион", "5000"]]
+
+
+def test_trap_prices_baseline() -> None:
+    assert parse_price("12 990 ₸") == 12990
+    assert parse_price("12 990,00") == 12990
+    assert parse_price("12.990") == 12990
+    assert parse_price("12,990.50") == 12991
+    assert parse_price("5000 тг") == 5000
+    assert parse_price("0") == 0
+    assert parse_price("") is None
+    assert parse_price("12\u00a0990\u202f₸") == 12990
+
+    for bad in ("от 5000", "договорная", "-500", "-12 990 ₸"):
+        with pytest.raises(NormalizeError):
+            parse_price(bad)
+
+    # Сейчас ломаются или падают не NormalizeError:
+    with pytest.raises(NormalizeError):
+        parse_price("5000 теңге")
+    with pytest.raises(NormalizeError):
+        parse_price("12.990 тг.")
+
+
+def test_trap_stocks_baseline() -> None:
+    assert parse_stock("в наличии") is None
+    assert parse_stock("нет") == 0
+    assert parse_stock("5 шт") == 5
+    assert parse_stock("0") == 0
+    assert parse_stock("") is None
+
+    # Сейчас >10 падает, а дробный float тихо усекается до int:
+    with pytest.raises(NormalizeError):
+        parse_stock(">10")
+    assert parse_stock(5.5) == 5
+    with pytest.raises(NormalizeError):
+        parse_stock("5.5")
+
+
+def test_trap_kazakh_letters_and_headers_baseline() -> None:
+    headers = ["Атауы", "Бағасы", "Саны"]
+    fields = {c.column: c.field for c in heuristic_mapping(headers, []).columns}
+    assert fields["Атауы"] == "name"
+    assert fields["Бағасы"] == "price"
+    # Сейчас "Саны" не распознаётся как stock:
+    assert fields["Саны"] == "attributes.саны"
+
+    kk_name = "Әдемі ғимарат қалампыр ң өрік ұзын үлкен һәммә ірі"
+    rows = [["Атауы", "Бағасы", "Саны"], [kk_name, "12 990 ₸", "5"]]
+    h, r = preview(xlsx_bytes(rows), "xlsx")
+    assert h == ["Атауы", "Бағасы", "Саны"]
+    assert r[0][0] == kk_name
+
+
+def test_trap_skus_and_long_csv_baseline() -> None:
+    assert clean_sku("00123") == "00123"
+    assert clean_sku(12345) == "12345"
+    assert clean_sku(12345.0) == "12345"
+    assert sku_norm("00123") == "00123"
+    # Сейчас строка "1.23E+5" проходит как буквальный артикул:
+    assert clean_sku("1.23E+5") == "1.23E+5"
+
+    # Очень длинное описание в CSV (> 128 КБ) сейчас падает csv.Error:
+    long_desc = "а" * 150_000
+    big_csv = f"Наименование,Описание,Цена\nПион,{long_desc},1000\n".encode()
+    with pytest.raises(csv.Error):
+        preview(big_csv, "csv")
+
+
+def test_trap_structure_baseline() -> None:
+    # Сейчас заголовок не в первой строке ломается на баннере:
+    banner_xlsx = xlsx_bytes(
+        [
+            ["Прайс-лист магазина на декабрь"],
+            [],
+            ["Артикул", "Наименование", "Цена", "Остаток"],
+            ["A-1", "Пион", "5000", "3"],
+        ]
+    )
+    h, _ = preview(banner_xlsx, "xlsx")
+    assert h == ["Прайс-лист магазина на декабрь", "Колонка 2", "Колонка 3", "Колонка 4"]
+
+    # Сейчас читается только первый лист, даже если он пустой:
+    multi = make_multisheet_xlsx(
+        [
+            ("Титул", []),
+            ("Каталог", [["Наименование", "Цена"], ["Роза", "3000"]]),
+        ]
+    )
+    with pytest.raises(FileFormatError, match="no_header"):
+        preview(multi, "xlsx")
+
+    # Объединённая ячейка в заголовке и числовой формат 00000:
+    fmt_xlsx = make_complex_xlsx(
+        [["Артикул", "Наименование", "Цена"], [123, "Пион", "=1000*2"]],
+        number_formats={"A2": "00000"},
+    )
+    _, fmt_rows = preview(fmt_xlsx, "xlsx")
+    assert fmt_rows[0][0] == 123
+    assert fmt_rows[0][2] is None
+
+
+async def test_trap_wrong_extensions_and_empty_files(
+    client: AsyncClient, owner: uuid.UUID, storage: MemoryStorage
+) -> None:
+    # Пустой файл 0 байт:
+    empty_resp = await client.post(
+        "/catalog/uploads", files={"file": ("empty.csv", b"", "text/csv")}
+    )
+    assert empty_resp.status_code == 400
+    assert empty_resp.json()["detail"] == "empty_file"
+
+    # CSV с расширением .xlsx -> отклоняется как bad_xlsx:
+    csv_as_xlsx = await client.post(
+        "/catalog/uploads",
+        files={"file": ("fake.xlsx", csv_bytes([["Название"], ["Пион"]]), XLSX)},
+    )
+    assert csv_as_xlsx.status_code == 201
+    map_resp = await client.get(f"/catalog/uploads/{csv_as_xlsx.json()['id']}/mapping")
+    assert map_resp.status_code == 422
+    assert map_resp.json()["detail"] == "bad_xlsx"
+
+    # XLSX с расширением .csv -> сейчас падает unknown_encoding (из-за 0x98 в zip) или проходит:
+    xlsx_as_csv = await client.post(
+        "/catalog/uploads",
+        files={
+            "file": ("fake.csv", xlsx_bytes([["Название", "Цена"], ["Пион", 1000]]), "text/csv")
+        },
+    )
+    assert xlsx_as_csv.status_code == 201
+    map_csv = await client.get(f"/catalog/uploads/{xlsx_as_csv.json()['id']}/mapping")
+    assert map_csv.status_code == 422
+
+
+async def test_trap_duplicates_and_summary_row_baseline(
+    client: AsyncClient,
+    owner: uuid.UUID,
+    queue: RecordingQueue,
+    storage: MemoryStorage,
+    owner_engine: AsyncEngine,
+) -> None:
+    rows: list[list[Any]] = [
+        ["Артикул", "Наименование", "Цена", "Остаток"],
+        ["00123", "Букет пионов", "12 990 ₸", "5 шт"],
+        ["00123", "Дубль по артикулу", "10 000", "1"],
+        [None, "Роза Эквадор", "5000", "в наличии"],
+        [None, "роза   эквадор", "5000", "в наличии"],
+        [None, "Всего", "17990", "5"],
+    ]
+    job_id, stats = await _ingest_file(
+        client,
+        queue,
+        storage,
+        "traps.xlsx",
+        xlsx_bytes(rows),
+        XLSX,
+        {k: v for k, v in STANDARD_MAPPING.items() if k in rows[0]},
+    )
+    # Сейчас "Всего" попадает в каталог как товар:
+    assert stats["created"] == 3
+    assert stats["errors"] == 2
+    products = await _products_by_key(owner_engine, owner)
+    assert "00123" in products and products["00123"].sku == "00123"
+    assert "Всего" in products
+
+    body = (await client.get(f"/ingest-jobs/{job_id}")).json()
+    assert len(body["errors"]) == 2
+    assert open_table(xlsx_bytes(rows), "xlsx").headers == rows[0]
