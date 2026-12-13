@@ -189,11 +189,13 @@ function LeadsList({
   filters,
   team,
   filtered,
+  onReset,
 }: {
   data: Schemas["LeadList"];
   filters: Filters;
   team: Member[];
   filtered: boolean;
+  onReset: () => void;
 }) {
   const { mutate } = useSWRConfig();
   const [more, setMore] = useState<LeadRow[]>([]);
@@ -251,7 +253,16 @@ function LeadsList({
 
   if (rows.length === 0) {
     return (
-      <Empty title={filtered ? "Таких заявок нет" : "Заявок пока нет"}>
+      <Empty
+        title={filtered ? "Таких заявок нет" : "Заявок пока нет"}
+        action={
+          filtered ? (
+            <Button variant="secondary" onClick={onReset}>
+              Сбросить фильтры
+            </Button>
+          ) : undefined
+        }
+      >
         {filtered
           ? "Снимите часть фильтров или поищите по другому слову."
           : "Проверьте в песочнице, как бот принимает заказ, или подключите канал."}
@@ -389,7 +400,7 @@ export function LeadsView() {
             Пора напомнить
           </Pill>
         </div>
-        <label className="w-40">
+        <label className="w-full sm:w-40">
           <span className="sr-only">Канал</span>
           <select
             value={filters.channel ?? ""}
@@ -406,7 +417,7 @@ export function LeadsView() {
             ))}
           </select>
         </label>
-        <div className="relative min-w-56 flex-1 sm:max-w-xs">
+        <div className="relative w-full min-w-0 flex-1 sm:max-w-xs sm:min-w-56">
           <Search
             className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-steel"
             aria-hidden
@@ -428,7 +439,17 @@ export function LeadsView() {
       {isLoading && !data && <Loading />}
       {error ? <LoadError error={error} retry={() => void mutate()} /> : null}
       {data && (
-        <LeadsList key={query} data={data} filters={filters} team={team} filtered={filtered} />
+        <LeadsList
+          key={query}
+          data={data}
+          filters={filters}
+          team={team}
+          filtered={filtered}
+          onReset={() => {
+            setInput("");
+            go({ due: false, q: "" });
+          }}
+        />
       )}
     </Page>
   );
