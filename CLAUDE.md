@@ -32,7 +32,7 @@ make migrate            # alembic upgrade head внутри контейнера
 make seed               # демо-магазин «Цветы Пион»: 30 товаров и база знаний
 make admin ARGS="--email you@satushy.kz"   # админ Satushy
 make eval               # качество поиска: Qwen3 против BGE-M3
-make test               # pytest api + ml; тесты api пересоздают базу satushy_test в docker-postgres
+make test               # pytest api + ml, vitest web; тесты api пересоздают базу satushy_test в docker-postgres
 make lint               # ruff, mypy, eslint, prettier, tsc
 make api-types          # типы клиента из OpenAPI работающего api
 make fmt                # автоформат
