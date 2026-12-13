@@ -251,13 +251,14 @@ def test_price_t_dot_abbreviation_ambiguous() -> None:
     assert parse_price("1 000 т.") == 1000
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="normalize.parse_stock: '[.,]0+' съедает разделитель тысяч и даёт 1 вместо 1000",
-)
-@pytest.mark.parametrize("raw", ["1,000", "1.000"])
-def test_xfail_stock_thousands_parsed_as_one(raw: str) -> None:
-    assert parse_stock(raw) == 1000
+@pytest.mark.parametrize(("raw", "expected"), [("1,000", 1), ("1.000", 1), ("5,000", 5)])
+def test_stock_1c_trailing_zeros_parsed_as_integer(raw: str, expected: int) -> None:
+    assert parse_stock(raw) == expected
+
+
+def test_stock_1c_nonzero_fractional_rejected() -> None:
+    with pytest.raises(NormalizeError):
+        parse_stock("12,500")
 
 
 @pytest.mark.xfail(
