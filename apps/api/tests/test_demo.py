@@ -140,3 +140,14 @@ async def test_demo_owner_cannot_change_shop(client: AsyncClient, queue: Recordi
 
     chat = await client.post("/sandbox/chat", json={"message": "привет", "session_id": "demo-1"})
     assert chat.status_code == 200
+
+
+async def test_demo_mentioned_products_uses_inflection_and_order(queue: RecordingQueue) -> None:
+    from app.demo.service import ensure_demo_shop, mentioned_products
+
+    await ensure_demo_shop(queue)
+    cards = await mentioned_products(
+        "Сначала посмотрите PN-004, потом букет из розовых пионов и букет из белых пионов."
+    )
+    assert [c.sku for c in cards] == ["PN-004", "PN-001", "PN-002"]
+    assert await mentioned_products("У нас большой выбор пионов!") == []

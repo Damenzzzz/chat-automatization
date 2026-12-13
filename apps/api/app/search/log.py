@@ -28,6 +28,7 @@ async def record_search(
             entry["score"] = round(item.score, 4)
         if isinstance(item, ProductHit):
             entry["sku"] = item.sku
+            entry["weak"] = item.weak
             in_stock = bool(in_stock) or item.in_stock
         else:
             entry["source"] = item.source

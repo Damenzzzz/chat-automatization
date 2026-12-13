@@ -1,6 +1,8 @@
 import uuid
 from datetime import UTC, datetime
 
+import pytest
+
 from app.channels.outgoing import (
     button_text,
     clip,
@@ -51,6 +53,125 @@ def test_only_mentioned_products_become_cards() -> None:
     ]
     reply = "Советую белые пионы, а артикул TL-3 тоже хорош."
     assert mentioned_products(reply, context) == ["1", "3"]
+
+
+PEONY_CATALOG = [
+    {"type": "product", "id": "1", "name": "Пионы розовые 15 шт", "sku": "PN-1", "price": 32000},
+    {"type": "product", "id": "2", "name": "Пионы белые 25 шт", "sku": "PN-2", "price": 52000},
+    {"type": "product", "id": "3", "name": "Пионы коралловые 11 шт", "sku": "PN-3", "price": 27000},
+    {
+        "type": "product",
+        "id": "4",
+        "name": "Пионы в шляпной коробке",
+        "sku": "PN-4",
+        "price": 45000,
+    },
+    {"type": "product", "id": "5", "name": "Букет из 7 пионов микс", "sku": "PN-5", "price": 16500},
+]
+
+
+@pytest.mark.parametrize(
+    ("reply", "products", "expected"),
+    [
+        pytest.param(
+            "Можем предложить розовые пионы с доставкой.",
+            [PEONY_CATALOG[0]],
+            ["1"],
+            id="word-order",
+        ),
+        pytest.param(
+            "Букет из розовых пионов отлично подойдёт.",
+            [PEONY_CATALOG[0]],
+            ["1"],
+            id="cases-ru",
+        ),
+        pytest.param(
+            "Нежный букет из ромашки в наличии.",
+            [{"type": "product", "id": "1", "name": "Букет из ромашек 15 шт", "sku": "CH-1"}],
+            ["1"],
+            id="cases-ru-fleeting-vowel",
+        ),
+        pytest.param(
+            "Ақ қызғалдақтар шоғынан бар.",
+            [{"type": "product", "id": "1", "name": "Ақ қызғалдақ шоғы", "sku": "TL-1"}],
+            ["1"],
+            id="kazakh-possessive-case",
+        ),
+        pytest.param(
+            "Сізге қызыл раушан гүлдерін ұсынамыз.",
+            [{"type": "product", "id": "1", "name": "Қызыл раушан гүлі", "sku": "RS-1"}],
+            ["1"],
+            id="kazakh-plural-accusative",
+        ),
+        pytest.param(
+            "Обратите внимание на PN-1.",
+            [PEONY_CATALOG[0]],
+            ["1"],
+            id="sku-exact",
+        ),
+        pytest.param(
+            "Артикул RS-101 в наличии.",
+            [
+                {"type": "product", "id": "1", "name": "Роза кустовая", "sku": "RS-1"},
+                {"type": "product", "id": "2", "name": "Букет из 101 розы", "sku": "RS-101"},
+            ],
+            ["2"],
+            id="sku-boundary",
+        ),
+        pytest.param(
+            "Розовые пионы отдадим за 32 000 ₸.",
+            [{"type": "product", "id": "1", "name": "Букет из 15 розовых пионов", "price": 32000}],
+            ["1"],
+            id="price-with-word",
+        ),
+        pytest.param(
+            "Пионы в наличии. Бюджет 32 000 ₸ подходит.",
+            [{"type": "product", "id": "1", "name": "Букет из 15 розовых пионов", "price": 32000}],
+            [],
+            id="price-other-sentence",
+        ),
+        pytest.param(
+            "У нас есть разные пионы, подскажу по цвету и бюджету.",
+            PEONY_CATALOG,
+            [],
+            id="generic-query-no-cards",
+        ),
+        pytest.param(
+            "Советую белые пионы.",
+            PEONY_CATALOG[:2],
+            ["2"],
+            id="two-similar-picked-by-color",
+        ),
+        pytest.param(
+            "Есть букет из 51 тюльпана.",
+            [
+                {"type": "product", "id": "1", "name": "Букет из 25 тюльпанов", "price": 12500},
+                {"type": "product", "id": "2", "name": "Букет из 51 тюльпана", "price": 23000},
+            ],
+            ["2"],
+            id="two-similar-picked-by-number",
+        ),
+        pytest.param(
+            "Рекомендую букет из белых роз.",
+            [
+                {"type": "product", "id": "1", "name": "Букет из роз"},
+                {"type": "product", "id": "2", "name": "Букет из белых роз"},
+            ],
+            ["2"],
+            id="two-similar-nested-name",
+        ),
+        pytest.param(
+            "Сначала посмотрите PN-4, потом белые пионы, коралловые пионы и розовые пионы.",
+            PEONY_CATALOG[:4],
+            ["4", "2", "3"],
+            id="mention-order-and-limit",
+        ),
+    ],
+)
+def test_mentioned_products_matching_table(
+    reply: str, products: list[dict[str, object]], expected: list[str]
+) -> None:
+    assert mentioned_products(reply, products) == expected
 
 
 def test_card_caption_has_db_price_and_https_image_only() -> None:

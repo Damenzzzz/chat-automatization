@@ -1,4 +1,3 @@
-import re
 import uuid
 from dataclasses import dataclass
 
@@ -7,6 +6,7 @@ from sqlalchemy import func, select, text
 from app.auth.identity import Identity
 from app.auth.users import UserRef, find_user
 from app.billing.ledger import get_balance
+from app.channels.outgoing import mentioned_products as pick_mentioned_products
 from app.core.queue import Queue
 from app.db.session import tenant_session
 from app.demo.activity import clear_demo_activity, demo_activity_fresh, seed_activity
@@ -64,13 +64,15 @@ async def demo_owner() -> UserRef:
 
 
 async def mentioned_products(reply: str) -> list[DemoProduct]:
-    folded = reply.casefold()
     async with tenant_session(DEMO_TENANT_ID) as session:
         rows = list(await session.scalars(select(Product).where(Product.is_active)))
-    found = [
-        p
+    by_id = {str(p.id): p for p in rows}
+    context = [
+        {"type": "product", "id": str(p.id), "name": p.name, "sku": p.sku, "price": p.price}
         for p in rows
-        if p.name.casefold() in folded or (p.sku and re.search(re.escape(p.sku), reply))
     ]
-    found.sort(key=lambda p: folded.find(p.name.casefold()))
-    return [DemoProduct(p.id, p.name, p.sku, p.price, p.stock, p.category) for p in found[:3]]
+    ids = pick_mentioned_products(reply, context)
+    return [
+        DemoProduct(p.id, p.name, p.sku, p.price, p.stock, p.category)
+        for p in (by_id[i] for i in ids if i in by_id)
+    ]
