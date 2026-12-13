@@ -51,9 +51,10 @@ eval: ## Качество поиска по моделям EVAL_MODELS → apps/
 	done
 	$(COMPOSE) up -d --wait ml
 
-test: ## Тесты api (нужен make up — postgres) и ml
+test: ## Тесты api (нужен make up — postgres), ml и web
 	$(API) uv run pytest
 	$(ML) uv run pytest
+	$(WEB) npm test
 
 api-types: ## Типы клиента из OpenAPI работающего api
 	$(WEB) npm run api:types
