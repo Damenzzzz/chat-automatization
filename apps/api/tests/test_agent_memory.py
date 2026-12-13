@@ -1,13 +1,17 @@
+import json
 import uuid
+from dataclasses import asdict
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.agent import prompt
 from app.agent.nodes import AgentDeps, AgentNodes
 from app.agent.tools import merge_context
 from app.agent.understand import Understanding
-from app.llm.fake import FakeLLM
+from app.llm import LLMResponse, ToolCall
+from app.llm.fake import FakeCall, FakeLLM
 from tests.agent_helpers import make_agent, make_conversation, nodes
 from tests.conftest import RecordingQueue
 from tests.fake_ml import FakeML, make_shop
@@ -84,6 +88,72 @@ async def test_old_price_from_history_is_rejected(shop: tuple[uuid.UUID, uuid.UU
 
     assert nodes(result.trace).count("guard_out") == 2
     assert result.reply == "Он стоит 32 000 ₸."
+
+
+async def test_reply_prefix_stays_stable_with_fresh_catalog_facts(
+    shop: tuple[uuid.UUID, uuid.UUID],
+    owner_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def get_product(call: FakeCall) -> LLMResponse:
+        return LLMResponse(
+            model=call.model,
+            tool_calls=[ToolCall("get_product", {"sku": "PN-001"}, signature=b"previous-turn")],
+        )
+
+    def prefix(call: FakeCall) -> bytes:
+        return json.dumps(
+            [asdict(call.messages[0]), [asdict(tool) for tool in call.tools]],
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode()
+
+    old = "PN-001 стоит 32 000 ₸, в наличии 6 шт."
+    fresh = "PN-001 стоит 35 000 ₸, в наличии 2 шт."
+    llm = FakeLLM(
+        [
+            understood("smalltalk"),
+            get_product,
+            old,
+            understood("smalltalk", follow_up=True),
+            old,
+            fresh,
+        ]
+    )
+    agent, _ = await make_agent(llm)
+    monkeypatch.setattr(prompt, "local_time", lambda: "вторник, 10.11.2026 11:30")
+    first = await agent.run(tenant_id=shop[0], conversation_id=shop[1], text="Покажите PN-001")
+    assert first.reply == old
+    start = prefix(llm.calls[1])
+    tool_reply = llm.calls[2].messages
+    assert tool_reply[-2].tool_calls[0].signature == b"previous-turn"
+    assert tool_reply[-1].role == "tool"
+
+    async with owner_engine.begin() as conn:
+        await conn.execute(
+            text(
+                "UPDATE products SET price = 35000, stock = 2"
+                " WHERE tenant_id = :t AND sku = 'PN-001'"
+            ),
+            {"t": shop[0]},
+        )
+    monkeypatch.setattr(prompt, "local_time", lambda: "вторник, 10.11.2026 12:30")
+    result = await agent.run(
+        tenant_id=shop[0], conversation_id=shop[1], text="А теперь какая цена и сколько осталось?"
+    )
+
+    second = llm.calls[4]
+    assert second.model == llm.calls[1].model
+    assert second.tools
+    assert prefix(second) == start
+    assert [m.role for m in second.messages] == ["system", "user", "model", "user"]
+    assert not any(m.tool_calls for m in second.messages)
+    assert second.messages[-2].text == old
+    assert "11:30" in llm.calls[1].messages[-1].text
+    assert "12:30" in second.messages[-1].text
+    assert "35 000 ₸, в наличии 2 шт." in second.messages[-1].text
+    assert [step["ok"] for step in result.trace if step["node"] == "guard_out"] == [False, True]
+    assert result.reply == fresh
 
 
 async def test_removed_product_is_forgotten(

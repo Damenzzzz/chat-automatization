@@ -115,7 +115,7 @@ LONG = (
         ),
         {"reply_has": ["Sarah Bernhardt"]},
     ),
-    Turn("А белые PN-002?", (ask("product"), "Посмотрите PN-002."), {"skus_any": ["PN-002"]}),
+    Turn("А белые пионы PN-002?", (ask("product"), "Посмотрите PN-002."), {"skus_any": ["PN-002"]}),
     Turn(
         "Можно посмотреть все розы?",
         (
@@ -208,8 +208,7 @@ class BenchmarkML(FakeML):
         scores = await super().rerank(query, documents)
         tie_break = {doc: i for i, doc in enumerate(sorted(set(documents)), 1)}
         return [
-            score + tie_break[doc] / 100_000 if score else 0.0
-            for doc, score in zip(documents, scores, strict=True)
+            score + tie_break[doc] / 100_000 for doc, score in zip(documents, scores, strict=True)
         ]
 
 
@@ -226,7 +225,8 @@ async def catalog(owner_engine: AsyncEngine) -> uuid.UUID:
     async with owner_engine.begin() as conn:
         await conn.execute(
             text(
-                "UPDATE products SET attributes = CAST(:attributes AS jsonb)"
+                "UPDATE products SET attributes = CAST(:attributes AS jsonb),"
+                " category = CASE WHEN sku = 'PN-001' THEN NULL ELSE category END"
                 " WHERE tenant_id = :tenant AND category = 'Пионы'"
             ),
             {
