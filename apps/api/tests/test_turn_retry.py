@@ -1,3 +1,4 @@
+import asyncio
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -10,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app import worker
 from app.agent.nodes import AgentNodes
+from app.agent.runtime import TurnResult
 from app.agent.state import ChatState
 from app.agent.understand import Understanding
 from app.channels.gateway import FLUSH, Gateway
@@ -237,3 +239,45 @@ async def test_recovery_keeps_new_arrivals_out_of_the_delivered_batch(
     messages, charges = await buffered_turn.records()
     assert [message.content for message in messages] == ["привет", REPLY, "добрый день", REPLY]
     assert len(charges) == 2
+
+
+async def test_lost_redis_lease_does_not_start_a_second_turn(
+    buffered_turn: BufferedTurn, redis: Redis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entered = asyncio.Event()
+    finish = asyncio.Event()
+    run = buffered_turn.processor.agent.run
+    lock_key = ""
+
+    async def paused(**kwargs: Any) -> TurnResult:
+        nonlocal lock_key
+        if not entered.is_set():
+            lock_key = f"lock:conversation:{kwargs['conversation_id']}"
+            entered.set()
+            await finish.wait()
+        return await run(**kwargs)
+
+    monkeypatch.setattr(buffered_turn.processor.agent, "run", paused)
+    second = Processor(
+        redis, buffered_turn.queue, buffered_turn.processor.agent, buffered_turn.processor.outbound
+    )
+    async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
+        first = tasks.create_task(buffered_turn.flush())
+        await entered.wait()
+        assert await redis.pexpire(lock_key, 0)
+        assert await second.flush(*buffered_turn.args) == "busy"
+        assert buffered_turn.queue.jobs[-1] == (FLUSH, buffered_turn.args)
+        replacement = redis.lock(lock_key, timeout=30)
+        assert await replacement.acquire()
+        token = await redis.get(lock_key)
+        finish.set()
+        assert await first == "done"
+        assert await redis.get(lock_key) == token
+        await replacement.release()
+
+    assert await second.flush(*buffered_turn.args) == "empty"
+    messages, charges = await buffered_turn.records()
+    assert [message.role for message in messages] == ["customer", "bot"]
+    assert [message.text for _, message in buffered_turn.adapter.sent] == [REPLY]
+    assert len(charges) == 1
+    assert len(buffered_turn.llm.calls) == 2
