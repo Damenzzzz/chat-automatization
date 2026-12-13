@@ -61,10 +61,21 @@ async def test_get_product_and_kb(shop: tuple[uuid.UUID, uuid.UUID]) -> None:
     tools, _ = box(shop)
     found = await tools.get_product("pn 001")
     assert found.result["product"]["price"] == 32000
+    assert "category" not in found.result["product"]
     assert found.context[0]["sku_norm"] == "PN001"
     assert "error" in (await tools.get_product("ZZ-999")).result
     kb = await tools.search_kb("сколько стоит доставка")
     assert kb.result["articles"][0]["source"] == "delivery"
+
+
+async def test_search_keeps_availability_with_blank_metadata(owner_engine: AsyncEngine) -> None:
+    tenant_id = await make_shop(
+        owner_engine, [{"name": "Альстромерии", "category": " ", "price": None, "stock": 0}]
+    )
+    shop = await make_conversation(owner_engine, tenant_id)
+    tools, _ = box(shop)
+    found = await tools.search_products("альстромерии")
+    assert found.result["products"] == [{"name": "Альстромерии", "price": None, "stock": 0}]
 
 
 async def test_create_lead_prices_from_db(
