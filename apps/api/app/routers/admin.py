@@ -1,7 +1,8 @@
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any, Literal, cast
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
@@ -9,11 +10,13 @@ from sqlalchemy import CursorResult, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.analytics.period import Period, timezone, today
 from app.auth.cookies import ACCESS_COOKIE, set_access_cookie
 from app.auth.deps import CurrentUser, Principal, require_role
 from app.auth.tokens import AccessClaims, create_access_token, revoke_access_token
 from app.billing.ledger import LedgerItemOut, get_balance, ledger_page_query, lock_ledger
 from app.billing.pricing import load_pricing
+from app.billing.usage import UsageDay, UsageTotal, collect_usage, summarize_usage
 from app.cli import SATUSHY_TENANT_ID
 from app.core.config import get_settings
 from app.core.redis import get_redis
@@ -49,6 +52,14 @@ class AdminLedgerItemOut(LedgerItemOut):
 class AdminLedgerPageOut(BaseModel):
     items: list[AdminLedgerItemOut]
     next_before: uuid.UUID | None
+
+
+class AdminTenantUsageOut(BaseModel):
+    date_from: date
+    date_to: date
+    timezone: str
+    items: list[UsageDay]
+    total: UsageTotal
 
 
 @router.get("/tenants")
@@ -95,6 +106,31 @@ async def tenant_ledger(
     return AdminLedgerPageOut(
         items=[AdminLedgerItemOut.model_validate(row) for row in rows[:limit]],
         next_before=rows[limit - 1]["id"] if len(rows) > limit else None,
+    )
+
+
+@router.get("/tenants/{tenant_id}/usage")
+async def tenant_usage(
+    tenant_id: uuid.UUID,
+    admin: Admin,
+    days: Annotated[int, Query(ge=1, le=90)] = 30,
+) -> AdminTenantUsageOut:
+    async with tenant_session(tenant_id) as session:
+        tenant = await session.get(Tenant, tenant_id)
+        if tenant is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "tenant_not_found")
+        zone = ZoneInfo(tenant.timezone) if tenant.timezone else timezone()
+        last = today(zone)
+        period = Period(last - timedelta(days=days - 1), last, zone)
+        items, metrics = await collect_usage(session, tenant_id, period)
+        pricing = await load_pricing(session)
+
+    return AdminTenantUsageOut(
+        date_from=period.first,
+        date_to=period.last,
+        timezone=str(zone),
+        items=items,
+        total=summarize_usage(metrics, pricing.kzt_per_usd),
     )
 
 
