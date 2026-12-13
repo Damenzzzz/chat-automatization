@@ -2470,6 +2470,14 @@ export interface components {
             model: string | null;
             /** Latency Ms */
             latency_ms: number | null;
+            /** Tokens In */
+            tokens_in: number | null;
+            /** Tokens Out */
+            tokens_out: number | null;
+            /** Cached Tokens */
+            cached_tokens: number | null;
+            /** Model Calls */
+            model_calls: number | null;
             /** Steps */
             steps: {
                 [key: string]: unknown;

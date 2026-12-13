@@ -17,6 +17,7 @@
 - Оболочка (`components/shell`): пауза бота, счётчики ожидающих и новых заявок, нижняя панель на телефоне, счётчик в заголовке вкладки, палитра ⌘K (`command-palette.tsx`, открыть из кода — `openPalette()`).
 - Типы без запущенного api: `app.openapi()` в JSON → `npx openapi-typescript файл.json -o src/lib/api/schema.d.ts`.
 - Ответ менеджера кладётся и в чекпоинт бота (`Agent.remember_manager_reply`), иначе после «Вернуть боту» бот его не знает.
+- Разбор хода в диалоге — `components/dialogs/trace.tsx` (кнопка «Как бот нашёл ответ») и чистая логика `trace-summary.ts`: подписи шагов, статус хода, причины цены. Новый узел графа или поле шага — добавить подпись в `describeStep`; неизвестный шаг показывается нейтрально. В `MessageOut` приходят `steps`, `model`, `latency_ms`, `tokens_in`, `tokens_out`, `cached_tokens`, `model_calls`; `llm_calls`, `cost_usd` и `thought_tokens` в кабинет не отдаются.
 - Тесты кабинета: `npm test` (Vitest, Testing Library, jsdom; `vitest.config.mts`, файлы `*.test.ts(x)` рядом с кодом, время в UTC). Сеть не дёргать — `vi.mock("@/lib/api/client")`; проверять поведение и доступность, без снимков. Гоняются в CI и в `make test`.
 - Окно подтверждения — `components/ui/modal.tsx` (нативный `dialog`).
 - Примитивы — `components/ui`, свои, на нативных `button`, `label`, `select`, `dialog`. Новый шрифт проверять по таблице символов: `ә ғ қ ң ө ұ ү һ і` и ₸.
