@@ -169,12 +169,27 @@ def test_trap_stocks_baseline() -> None:
 
 
 def test_trap_kazakh_letters_and_headers_baseline() -> None:
-    headers = ["Атауы", "Бағасы", "Саны"]
+    headers = ["Атауы", "Бағасы", "Саны", "Санаты", "Сипаттамасы", "Суреті", "Артикулы"]
     fields = {c.column: c.field for c in heuristic_mapping(headers, []).columns}
-    assert fields["Атауы"] == "name"
-    assert fields["Бағасы"] == "price"
-    # Сейчас "Саны" не распознаётся как stock:
-    assert fields["Саны"] == "attributes.саны"
+    assert fields == {
+        "Атауы": "name",
+        "Бағасы": "price",
+        "Саны": "stock",
+        "Санаты": "category",
+        "Сипаттамасы": "description",
+        "Суреті": "image_url",
+        "Артикулы": "sku",
+    }
+
+    empty_col_proposal = heuristic_mapping(
+        ["Атауы", "Колонка 2", "Бағасы"],
+        [["Раушан", None, "5000"]],
+    )
+    assert {c.column: c.field for c in empty_col_proposal.columns} == {
+        "Атауы": "name",
+        "Колонка 2": None,
+        "Бағасы": "price",
+    }
 
     kk_name = "Әдемі ғимарат қалампыр ң өрік ұзын үлкен һәммә ірі"
     rows = [["Атауы", "Бағасы", "Саны"], [kk_name, "12 990 ₸", "5"]]
