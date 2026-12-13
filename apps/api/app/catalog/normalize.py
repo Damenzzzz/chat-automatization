@@ -85,6 +85,8 @@ def parse_price(value: Any) -> int | None:
         return None
     if isinstance(value, bool):
         raise NormalizeError(f"цена не распознана: «{value}»")
+    if isinstance(value, str) and value.lstrip().startswith("="):
+        raise NormalizeError(f"формула в цене не вычислена: «{value.strip()}»")
     try:
         amount = Decimal(str(value)) if isinstance(value, int | float) else _to_decimal(str(value))
         if not amount.is_finite():
@@ -114,6 +116,8 @@ def parse_stock(value: Any) -> int | None:
         number = int(value)
     else:
         text = SPACES.sub(" ", INVISIBLE.sub("", str(value))).strip().lower()
+        if text.startswith("="):
+            raise NormalizeError(f"формула в остатке не вычислена: «{str(value).strip()}»")
         if text in NO_STOCK:
             return 0
         if text in UNKNOWN_STOCK or MORE_STOCK.fullmatch(text):
