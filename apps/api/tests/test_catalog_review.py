@@ -417,11 +417,7 @@ async def test_dash_only_sku_normalized_to_none(
     assert stats["created"] == 3 and stats["errors"] == 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ingest.SUMMARY_ROW: отсеивает товар 'Итого: набор' и пропускает итог 'Всего 15'",
-)
-async def test_xfail_summary_row_false_positive_and_negative(
+async def test_summary_row_distinguishes_products_and_totals(
     client: AsyncClient,
     owner: uuid.UUID,
     queue: RecordingQueue,
@@ -433,6 +429,8 @@ async def test_xfail_summary_row_false_positive_and_negative(
             ["Артикул", "Наименование", "Цена", "Остаток"],
             [None, "Итого: набор", "5000", "3"],
             [None, "Всего 15", "50000", "15"],
+            [None, "Итого", "50000", "15"],
+            [None, "Итого: 12 500", "12500", "5"],
         ]
     )
     _, _, stats = await _run_upload(
@@ -445,5 +443,5 @@ async def test_xfail_summary_row_false_positive_and_negative(
         {"Артикул": "sku", "Наименование": "name", "Цена": "price", "Остаток": "stock"},
     )
     products = await _products(owner_engine, owner)
-    assert stats["created"] == 1 and stats["errors"] == 1
+    assert stats["created"] == 1 and stats["errors"] == 3
     assert set(products) == {"Итого: набор"}
