@@ -382,3 +382,9 @@ async def test_health_reports_batching_stats_without_request_texts() -> None:
             assert rerank_stats["items"] == 6
             assert 1 <= rerank_stats["passes"] < 3
             assert rerank_stats["avg_batch_size"] == round(3 / rerank_stats["passes"], 2)
+
+
+def test_default_limits_fit_one_model_pass() -> None:
+    fields = Settings.model_fields
+    assert fields["ml_batch_max_texts"].default == fields["ml_embed_batch_size"].default
+    assert fields["ml_batch_max_pairs"].default == fields["ml_rerank_batch_size"].default
