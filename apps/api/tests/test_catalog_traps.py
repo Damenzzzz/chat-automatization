@@ -1,4 +1,3 @@
-import csv
 import io
 import uuid
 from typing import Any
@@ -206,11 +205,18 @@ def test_trap_skus_and_long_csv_baseline() -> None:
     with pytest.raises(NormalizeError, match="научной записи"):
         clean_sku("1.23E+5")
 
-    # Очень длинное описание в CSV (> 128 КБ) сейчас падает csv.Error:
+    # Очень длинное описание в CSV (> 128 КБ) теперь читается без ошибки:
     long_desc = "а" * 150_000
     big_csv = f"Наименование,Описание,Цена\nПион,{long_desc},1000\n".encode()
-    with pytest.raises(csv.Error):
-        preview(big_csv, "csv")
+    headers, rows = preview(big_csv, "csv")
+    assert headers == ["Наименование", "Описание", "Цена"]
+    assert len(rows[0][1]) == 150_000
+
+    # UTF-16 с табуляцией и длинный заголовок не ломают определение разделителя:
+    utf16_tsv = "Атауы\tБағасы\tСаны\nРаушан\t12 000\t5\n".encode("utf-16")
+    h16, r16 = preview(utf16_tsv, "csv")
+    assert h16 == ["Атауы", "Бағасы", "Саны"]
+    assert r16 == [["Раушан", "12 000", "5"]]
 
 
 def test_trap_structure_baseline() -> None:
@@ -266,7 +272,7 @@ async def test_trap_wrong_extensions_and_empty_files(
     assert map_resp.status_code == 422
     assert map_resp.json()["detail"] == "bad_xlsx"
 
-    # XLSX с расширением .csv -> сейчас падает unknown_encoding (из-за 0x98 в zip) или проходит:
+    # XLSX с расширением .csv отклоняется как bad_csv (даже без 0x98 байта):
     xlsx_as_csv = await client.post(
         "/catalog/uploads",
         files={
@@ -276,6 +282,17 @@ async def test_trap_wrong_extensions_and_empty_files(
     assert xlsx_as_csv.status_code == 201
     map_csv = await client.get(f"/catalog/uploads/{xlsx_as_csv.json()['id']}/mapping")
     assert map_csv.status_code == 422
+    assert map_csv.json()["detail"] == "bad_csv"
+
+    # Файл только с шапкой (без строк товаров) отклоняется с понятным кодом:
+    header_only = await client.post(
+        "/catalog/uploads",
+        files={"file": ("hdr.csv", csv_bytes([["Наименование", "Цена"]]), "text/csv")},
+    )
+    assert header_only.status_code == 201
+    map_hdr = await client.get(f"/catalog/uploads/{header_only.json()['id']}/mapping")
+    assert map_hdr.status_code == 422
+    assert map_hdr.json()["detail"] == "no_data_rows"
 
 
 async def test_trap_duplicates_and_summary_row_baseline(
