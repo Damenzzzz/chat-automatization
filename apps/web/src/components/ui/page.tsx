@@ -87,7 +87,7 @@ export function LoadError({ error, retry }: { error: unknown; retry?: () => void
         <button
           type="button"
           onClick={retry}
-          className="mt-1 font-medium underline underline-offset-2"
+          className="mt-1 inline-flex min-h-11 items-center font-medium underline underline-offset-2 sm:min-h-9"
         >
           Попробовать снова
         </button>

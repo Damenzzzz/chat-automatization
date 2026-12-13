@@ -8,7 +8,7 @@ import useSWR from "swr";
 import { BOT, ICONS, isKind, schedule, type Automation } from "@/components/services/catalog";
 import { ServicePanel } from "@/components/services/service-panel";
 import { useSession } from "@/components/shell/session";
-import { LoadError, Loading, Page, PageHeader } from "@/components/ui/page";
+import { Empty, LoadError, Loading, Page, PageHeader } from "@/components/ui/page";
 import { api } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
@@ -83,6 +83,7 @@ export function ServicesView() {
       </PageHeader>
       {error && <LoadError error={error} retry={() => void mutate()} />}
       {!data && !error && <Loading />}
+      {data && data.length === 0 && <Empty title="Сервисов пока нет" />}
       {data && selected && (
         <div className="grid items-start gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
           <nav aria-label="Сервисы" className="panel p-2 lg:sticky lg:top-6">

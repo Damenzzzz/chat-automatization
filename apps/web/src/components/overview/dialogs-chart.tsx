@@ -72,7 +72,7 @@ export function DialogsChart({ days }: { days: Day[] }) {
         ))}
       </div>
       <details className="mt-3 text-sm">
-        <summary className="inline-flex min-h-9 items-center font-medium">
+        <summary className="inline-flex min-h-11 items-center font-medium sm:min-h-9">
           Показать таблицей
         </summary>
         <table className="mt-2 w-full max-w-xs">

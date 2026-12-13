@@ -2,7 +2,7 @@
 
 import { Pencil, Search } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import useSWR from "swr";
 
 import { CatalogImport } from "@/components/catalog/catalog-import";
@@ -31,6 +31,16 @@ function Row({
   onChanged: () => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+
+  useEffect(() => {
+    if (!editing && restoreFocus.current) {
+      restoreFocus.current = false;
+      editButton.current?.focus();
+    }
+  }, [editing]);
+
   return (
     <>
       <tr className="border-b border-line align-top max-md:block max-md:py-3">
@@ -42,8 +52,10 @@ function Row({
             </span>
           )}
         </th>
-        <td className="py-3 pr-4 text-steel max-md:inline max-md:pr-3">{product.sku}</td>
-        <td className="py-3 pr-4 text-steel max-md:inline">{product.category}</td>
+        <td className="py-3 pr-4 break-words text-steel max-md:inline max-md:pr-3">
+          {product.sku}
+        </td>
+        <td className="py-3 pr-4 break-words text-steel max-md:inline">{product.category}</td>
         <td className="py-3 pr-4 text-right whitespace-nowrap tnum max-md:block max-md:py-0 max-md:text-left">
           {money(product.price)}
         </td>
@@ -54,6 +66,7 @@ function Row({
         {editable && (
           <td className="py-1.5 pl-2 text-right max-md:block max-md:py-0 max-md:pt-2 max-md:pl-0 max-md:text-left">
             <Button
+              ref={editButton}
               variant="ghost"
               aria-label={`Изменить цену и остаток: ${product.name}`}
               aria-expanded={editing}
@@ -71,8 +84,12 @@ function Row({
           <td colSpan={6} className="py-3 max-md:block">
             <ProductEditor
               product={product}
-              onCancel={() => setEditing(false)}
+              onCancel={() => {
+                restoreFocus.current = true;
+                setEditing(false);
+              }}
               onDone={() => {
+                restoreFocus.current = true;
                 setEditing(false);
                 onChanged();
               }}
@@ -151,14 +168,17 @@ function Products({ query, upload }: { query: string; upload: boolean }) {
           <label htmlFor="product-search" className="sr-only">
             Поиск по названию или артикулу
           </label>
-          <Search className="absolute top-3 left-3 size-4 text-steel" aria-hidden />
+          <Search
+            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-steel"
+            aria-hidden
+          />
           <input
             id="product-search"
             type="search"
             value={input}
             onChange={(event) => setInput(event.target.value)}
             placeholder="Название или артикул"
-            className="min-h-11 w-full rounded-md border border-control pr-3 pl-9 hover:border-ink sm:min-h-10"
+            className="min-h-11 w-full rounded-md border border-control bg-paper pr-3 pl-9 text-base text-ink hover:border-ink focus-visible:border-sky-deep sm:min-h-10"
           />
         </div>
       )}
@@ -166,6 +186,18 @@ function Products({ query, upload }: { query: string; upload: boolean }) {
       {error ? <LoadError error={error} retry={() => void mutate()} /> : null}
       {data && total === 0 && q && (
         <Empty title="Ничего не нашлось">Проверьте написание или поищите по артикулу.</Empty>
+      )}
+      {data && total > 0 && data.items.length === 0 && offset > 0 && (
+        <Empty
+          title="На этой странице товаров нет"
+          action={
+            <Button variant="secondary" onClick={() => setOffset(0)}>
+              В начало списка
+            </Button>
+          }
+        >
+          Список изменился — вернитесь к первой странице.
+        </Empty>
       )}
       {data && data.items.length > 0 && (
         <>
@@ -202,14 +234,19 @@ function Products({ query, upload }: { query: string; upload: boolean }) {
                     key={product.id}
                     product={product}
                     editable={editable}
-                    onChanged={() => void mutate()}
+                    onChanged={() => {
+                      if (offset > 0 && data.items.length === 1) {
+                        setOffset(Math.max(0, offset - PAGE_SIZE));
+                      }
+                      void mutate();
+                    }}
                   />
                 ))}
               </tbody>
             </table>
           </div>
           {total > PAGE_SIZE && (
-            <nav aria-label="Страницы каталога" className="mt-4 flex items-center gap-3">
+            <nav aria-label="Страницы каталога" className="mt-4 flex flex-wrap items-center gap-3">
               <Button
                 variant="secondary"
                 disabled={offset === 0}

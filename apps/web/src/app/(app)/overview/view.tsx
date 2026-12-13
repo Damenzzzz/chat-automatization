@@ -71,7 +71,7 @@ function Figure({
       <dd className="relative">
         <span
           className={cn(
-            "display mt-1 block text-[2.25rem] leading-tight tnum",
+            "display mt-1 block text-[2.25rem] leading-tight break-words tnum",
             accent && "text-sky-gradient",
           )}
         >
@@ -92,7 +92,7 @@ function Metrics({ data }: { data: Schemas["OverviewOut"] }) {
   const spentShare =
     current.leads_total_kzt > 0 ? (current.spent_kzt / current.leads_total_kzt) * 100 : null;
   return (
-    <dl className="grid grid-cols-2 gap-3 pb-4 lg:grid-cols-4 lg:gap-4">
+    <dl className="grid grid-cols-1 gap-3 pb-4 min-[420px]:grid-cols-2 lg:grid-cols-4 lg:gap-4">
       <Figure
         label="Заявки"
         value={money(current.leads_total_kzt)}
@@ -198,8 +198,11 @@ function BalanceLine() {
   const { data } = useSWR("/balance", () => unwrap(api.GET("/balance")));
   if (!data) return null;
   return (
-    <Link href="/balance" className="text-sm tnum underline-offset-2 hover:underline">
-      На балансе <span className="font-medium">{money(data.balance_kzt)}</span>
+    <Link
+      href="/balance"
+      className="inline-flex min-h-11 items-center text-sm tnum underline-offset-2 hover:underline sm:min-h-0"
+    >
+      На балансе <span className="ml-1 font-medium">{money(data.balance_kzt)}</span>
     </Link>
   );
 }
@@ -270,7 +273,7 @@ export function OverviewView() {
         {series.data ? (
           <DialogsChart days={series.data} />
         ) : series.error ? (
-          <LoadError error={series.error} />
+          <LoadError error={series.error} retry={() => void series.mutate()} />
         ) : (
           <Loading />
         )}
@@ -280,7 +283,7 @@ export function OverviewView() {
           {queries.data ? (
             <TopQueries items={queries.data} />
           ) : queries.error ? (
-            <LoadError error={queries.error} />
+            <LoadError error={queries.error} retry={() => void queries.mutate()} />
           ) : (
             <Loading />
           )}

@@ -92,6 +92,7 @@ function ProfileFields({
   onSaved: (saved: Schemas["ProfileOut"]) => void;
   saveLabel: string;
 }) {
+  const [syncedVersion, setSyncedVersion] = useState(profile?.version);
   const [tone, setTone] = useState(profile?.tone ?? PRESETS[0].tone);
   const [greeting, setGreeting] = useState(profile?.greeting ?? "");
   const [address, setAddress] = useState(String(profile?.rules?.[ADDRESS] ?? "вы"));
@@ -105,6 +106,23 @@ function ProfileFields({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [saved, setSaved] = useState(false);
+
+  if (profile?.version !== syncedVersion) {
+    setSyncedVersion(profile?.version);
+    setTone(profile?.tone ?? PRESETS[0].tone);
+    setGreeting(profile?.greeting ?? "");
+    setAddress(String(profile?.rules?.[ADDRESS] ?? "вы"));
+    setValues(
+      Object.fromEntries(
+        RULES.map(({ key, prefix }) => [key, strip(profile?.rules?.[key], prefix)]),
+      ),
+    );
+    setCustom(
+      Array.isArray(profile?.rules?.[CUSTOM]) ? (profile.rules[CUSTOM] as string[]).join("\n") : "",
+    );
+    setLanguages(profile?.languages ?? ["ru", "kk"]);
+    setSaved(false);
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -123,6 +141,7 @@ function ProfileFields({
           },
         }),
       );
+      setSyncedVersion(result.version);
       setSaved(true);
       onSaved(result);
     } catch (failure) {
@@ -194,7 +213,7 @@ function ProfileFields({
               ["ru", "Русский"],
               ["kk", "Казахский"],
             ].map(([code, name]) => (
-              <label key={code} className="flex min-h-10 items-center gap-2 text-sm">
+              <label key={code} className="flex min-h-11 items-center gap-2 text-sm sm:min-h-10">
                 <input
                   type="checkbox"
                   className="size-4 accent-ink"
@@ -260,7 +279,6 @@ export function ProfileForm({
   if (error) return <LoadError error={error} retry={() => void mutate()} />;
   return (
     <ProfileFields
-      key={data?.version ?? "new"}
       profile={data ?? null}
       saveLabel={saveLabel}
       onSaved={(saved) => {

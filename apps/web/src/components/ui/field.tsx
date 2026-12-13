@@ -49,13 +49,15 @@ function describedBy(id: string, hint: ReactNode, error?: string | null) {
 }
 
 export function TextField({
+  id: propId,
   label,
   hint,
   error,
   className,
   ...props
 }: Common & InputHTMLAttributes<HTMLInputElement>) {
-  const id = useId();
+  const generatedId = useId();
+  const id = propId ?? generatedId;
   return (
     <Frame id={id} label={label} hint={hint} error={error} className={className}>
       <input
@@ -70,6 +72,7 @@ export function TextField({
 }
 
 export function TextArea({
+  id: propId,
   label,
   hint,
   error,
@@ -77,7 +80,8 @@ export function TextArea({
   rows = 3,
   ...props
 }: Common & TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  const id = useId();
+  const generatedId = useId();
+  const id = propId ?? generatedId;
   return (
     <Frame id={id} label={label} hint={hint} error={error} className={className}>
       <textarea
@@ -93,6 +97,7 @@ export function TextArea({
 }
 
 export function SelectField({
+  id: propId,
   label,
   hint,
   error,
@@ -100,7 +105,8 @@ export function SelectField({
   children,
   ...props
 }: Common & SelectHTMLAttributes<HTMLSelectElement>) {
-  const id = useId();
+  const generatedId = useId();
+  const id = propId ?? generatedId;
   return (
     <Frame id={id} label={label} hint={hint} error={error} className={className}>
       <select
