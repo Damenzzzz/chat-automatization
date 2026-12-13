@@ -2,6 +2,8 @@ import logging
 
 import structlog
 
+from app.core.config import get_settings
+
 
 def configure_logging(level: str = "INFO", *, json: bool = False) -> None:
     logging.basicConfig(format="%(message)s", level=level)
@@ -21,5 +23,6 @@ def configure_logging(level: str = "INFO", *, json: bool = False) -> None:
             renderer,
         ],
         wrapper_class=structlog.make_filtering_bound_logger(logging.getLevelName(level)),
-        cache_logger_on_first_use=True,
+        # в тестах без кэша: иначе capture_logs не видит уже писавшие в лог модули
+        cache_logger_on_first_use=get_settings().env != "test",
     )
