@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  BookOpen,
   Bot,
   ClipboardList,
   Ellipsis,
@@ -41,6 +42,7 @@ const NAV: Item[] = [
   { href: "/dialogs", label: "Диалоги", icon: MessagesSquare },
   { href: "/leads", label: "Заявки", icon: ClipboardList },
   { href: "/products", label: "Товары", icon: Package },
+  { href: "/knowledge", label: "База знаний", icon: BookOpen },
   { href: "/bot", label: "Бот и песочница", icon: Bot },
   { href: "/services", label: "Сервисы", icon: Workflow },
   { href: "/channels", label: "Каналы", icon: Plug, ownerOnly: true },
