@@ -7,7 +7,7 @@ import useSWR, { useSWRConfig } from "swr";
 import { Button } from "@/components/ui/button";
 import { TextArea } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
-import { FormError, LoadError } from "@/components/ui/page";
+import { FormError, LoadError, Loading } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { whenShort } from "@/lib/format";
@@ -60,7 +60,7 @@ function Item({ item, onDone }: { item: Followup; onDone: (status: string) => vo
         </span>
         <Link
           href={`/dialogs?id=${item.conversation_id}`}
-          className="text-sky-deep underline underline-offset-4"
+          className="inline-flex min-h-11 items-center text-sky-deep underline underline-offset-4 sm:min-h-0"
         >
           Открыть диалог
         </Link>
@@ -72,7 +72,11 @@ function Item({ item, onDone }: { item: Followup; onDone: (status: string) => vo
         maxLength={500}
         value={text}
         onChange={(event) => setText(event.target.value)}
-        hint={`Создано ${whenShort(item.created_at)}`}
+        hint={
+          text.trim().length < 10
+            ? `Создано ${whenShort(item.created_at)}. Минимум 10 символов, чтобы отправить.`
+            : `Создано ${whenShort(item.created_at)}`
+        }
       />
       <FormError error={error} />
       <div className="mt-3 flex flex-wrap gap-2">
@@ -104,7 +108,7 @@ export function FollowupQueue() {
   const [result, setResult] = useState<string | null>(null);
 
   if (error) return <LoadError error={error} retry={() => void mutate()} />;
-  if (!data) return <p className="text-sm text-steel">Загружаем очередь…</p>;
+  if (!data) return <Loading label="Загружаем очередь…" />;
   return (
     <>
       {result && (

@@ -1,13 +1,13 @@
 "use client";
 
 import { CircleCheck, FileSpreadsheet, TriangleAlert, Upload } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import useSWR from "swr";
 
 import { Button } from "@/components/ui/button";
 import { TextField } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
-import { FormError } from "@/components/ui/page";
+import { FormError, LoadError } from "@/components/ui/page";
 import { api, apiFetch, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { count, money, plural } from "@/lib/format";
@@ -44,12 +44,12 @@ async function uploadFile(file: File): Promise<Schemas["UploadOut"]> {
 function PickSource({ onPicked }: { onPicked: (job: Job) => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"file" | "sheet" | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [sheet, setSheet] = useState("");
 
   async function send(file: File) {
-    setBusy(true);
+    setBusy("file");
     setError(null);
     try {
       const job = await uploadFile(file);
@@ -57,13 +57,13 @@ function PickSource({ onPicked }: { onPicked: (job: Job) => void }) {
     } catch (failure) {
       setError(failure);
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
   async function sendSheet(event: FormEvent) {
     event.preventDefault();
-    setBusy(true);
+    setBusy("sheet");
     setError(null);
     try {
       const job = await unwrap(
@@ -73,7 +73,7 @@ function PickSource({ onPicked }: { onPicked: (job: Job) => void }) {
     } catch (failure) {
       setError(failure);
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
@@ -120,7 +120,12 @@ function PickSource({ onPicked }: { onPicked: (job: Job) => void }) {
             if (file) void send(file);
           }}
         />
-        <Button variant="secondary" loading={busy} onClick={() => input.current?.click()}>
+        <Button
+          variant="secondary"
+          loading={busy === "file"}
+          disabled={busy !== null}
+          onClick={() => input.current?.click()}
+        >
           <Upload aria-hidden />
           Выбрать файл
         </Button>
@@ -138,7 +143,8 @@ function PickSource({ onPicked }: { onPicked: (job: Job) => void }) {
         <Button
           type="submit"
           variant="secondary"
-          disabled={!sheet.trim() || busy}
+          loading={busy === "sheet"}
+          disabled={!sheet.trim() || busy !== null}
           className="sm:mb-6"
         >
           Загрузить таблицу
@@ -178,7 +184,7 @@ function BotPreview({ columns, mapping }: { columns: Column[]; mapping: Record<s
         {rows > 1 && (
           <Button
             variant="ghost"
-            className="-mr-2 min-h-9 px-2"
+            className="-mr-2 min-h-11 px-2 sm:min-h-9"
             onClick={() => setIndex((index + 1) % rows)}
           >
             Другой товар
@@ -188,7 +194,7 @@ function BotPreview({ columns, mapping }: { columns: Column[]; mapping: Record<s
       <div className="rounded-lg bg-haze px-4 py-3 text-sm">
         {name ? (
           <>
-            <p className="font-medium">{name}</p>
+            <p className="font-medium break-words">{name}</p>
             {value("category") && <p>Категория: {value("category")}</p>}
             {value("description") && <p className="line-clamp-3">{value("description")}</p>}
             {attributes.length > 0 && (
@@ -223,7 +229,8 @@ function MappingStep({
   onConfirmed: () => void;
   onBack: () => void;
 }) {
-  const { data, error, isLoading } = useSWR(
+  const baseId = useId();
+  const { data, error, isLoading, mutate } = useSWR(
     `/catalog/uploads/${job.id}/mapping`,
     () =>
       unwrap(
@@ -277,7 +284,7 @@ function MappingStep({
       </p>
     );
   }
-  if (error || !data) return <FormError error={error} />;
+  if (error || !data) return <LoadError error={error} retry={() => void mutate()} />;
 
   return (
     <div className="flex flex-col gap-5">
@@ -302,11 +309,12 @@ function MappingStep({
               </tr>
             </thead>
             <tbody className="max-sm:block">
-              {data.columns.map((column) => {
+              {data.columns.map((column, index) => {
                 const field = mapping[column.column];
                 const isAttribute = field.startsWith(ATTRIBUTE);
                 const conflict = duplicates.has(field);
                 const unsure = !changes[column.column] && column.field && column.confidence < SURE;
+                const noteId = conflict || unsure ? `${baseId}-col-${index}-note` : undefined;
                 return (
                   <tr
                     key={column.column}
@@ -327,6 +335,7 @@ function MappingStep({
                       <select
                         aria-label={`Что в колонке ${column.column}`}
                         aria-invalid={conflict || undefined}
+                        aria-describedby={noteId}
                         value={isAttribute ? "attribute" : field}
                         onChange={(event) => {
                           const next = event.target.value;
@@ -347,12 +356,12 @@ function MappingStep({
                         <option value="attribute">Характеристика</option>
                       </select>
                       {conflict && (
-                        <p className="mt-1 text-xs font-medium text-alert">
+                        <p id={noteId} className="mt-1 text-xs font-medium text-alert">
                           Выбрано для нескольких колонок
                         </p>
                       )}
                       {!conflict && unsure && (
-                        <p className="mt-1 flex items-center gap-1 text-xs text-steel">
+                        <p id={noteId} className="mt-1 flex items-center gap-1 text-xs text-steel">
                           <TriangleAlert className="size-3.5" aria-hidden />
                           ИИ не уверен, проверьте
                         </p>
@@ -397,7 +406,7 @@ function ProgressStep({
   onReset: () => void;
   onDone?: () => void;
 }) {
-  const { data, error } = useSWR(
+  const { data, error, mutate } = useSWR(
     `/ingest-jobs/${job.id}`,
     () => unwrap(api.GET("/ingest-jobs/{job_id}", { params: { path: { job_id: job.id } } })),
     {
@@ -414,7 +423,7 @@ function ProgressStep({
     }
   }, [finished, onDone]);
 
-  if (error) return <FormError error={error} />;
+  if (error) return <LoadError error={error} retry={() => void mutate()} />;
   const percent = Math.round((data?.progress ?? 0) * 100);
   const stats = (data?.stats ?? {}) as Record<string, number>;
   const errors = data?.errors ?? [];

@@ -34,11 +34,11 @@ function Card({ source, team }: { source: LeadRow; team: Member[] }) {
       </div>
       <LeadCard lead={lead} managed={false} />
       {lead.tags.length > 0 && (
-        <p className="mt-3 flex flex-wrap gap-1">
+        <div className="mt-3 flex flex-wrap gap-1">
           {lead.tags.map((tag) => (
             <Chip key={tag}>{tag}</Chip>
           ))}
-        </p>
+        </div>
       )}
       <div className="mt-4 flex flex-col gap-4 border-t border-line pt-4">
         <StatusField lead={lead} save={save} labelled />

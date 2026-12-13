@@ -99,7 +99,16 @@ function Bubble({ message }: { message: Message }) {
         )}
       </p>
       {message.role === "bot" && (
-        <HowBotFound steps={message.steps} model={message.model} latencyMs={message.latency_ms} />
+        <HowBotFound
+          steps={message.steps}
+          model={message.model}
+          latencyMs={message.latency_ms}
+          tokensIn={message.tokens_in}
+          tokensOut={message.tokens_out}
+          cachedTokens={message.cached_tokens}
+          modelCalls={message.model_calls}
+          delivered={message.delivered}
+        />
       )}
       {message.role === "manager" && message.delivered === false && (
         <p className="text-xs text-alert">

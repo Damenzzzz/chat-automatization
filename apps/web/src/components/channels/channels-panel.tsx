@@ -330,7 +330,7 @@ function WhatsAppBlock({
             {WHATSAPP_STEPS.map((step, index) => (
               <li key={step.title} className="flex gap-3 text-sm">
                 <span className="w-5 shrink-0 text-right text-steel tnum">{index + 1}.</span>
-                <div>
+                <div className="min-w-0 flex-1 break-words">
                   <p className="font-medium">{step.title}</p>
                   <p className="text-steel">{step.text}</p>
                 </div>

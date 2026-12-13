@@ -39,7 +39,9 @@ function Hero({ data }: { data: Schemas["BalanceOut"] }) {
       className={cn("rounded-md px-5 py-6 sm:px-6", alarm ? "on-ink bg-ink text-paper" : "bg-mist")}
     >
       <p className={cn("text-sm", alarm ? "text-haze" : "text-steel")}>На балансе</p>
-      <p className="display mt-1 text-3xl break-words tnum">{money(data.balance_kzt)}</p>
+      <p className="display mt-1 text-2xl break-words tnum sm:text-3xl">
+        {money(data.balance_kzt)}
+      </p>
       <p className="mt-2 max-w-xl">
         {empty
           ? "Баланс закончился. Бот не отвечает покупателям, сообщения ждут менеджера. После пополнения диалоги вернутся к боту сами."
@@ -137,40 +139,65 @@ function InvoiceForm() {
 }
 
 function Notifications() {
-  const { data, mutate } = useSWR("/notifications", () => unwrap(api.GET("/notifications")));
+  const { data, error, isLoading, mutate } = useSWR("/notifications", () =>
+    unwrap(api.GET("/notifications")),
+  );
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [readError, setReadError] = useState<unknown>(null);
+
+  if (isLoading && !data) return <Loading />;
+  if (error) return <LoadError error={error} retry={() => void mutate()} />;
   if (!data?.length)
     return (
       <p className="text-sm text-steel">Предупредим, когда останется 20% и 5% от пополнения.</p>
     );
 
   async function read(id: string) {
-    await unwrap(
-      api.POST("/notifications/{notification_id}/read", {
-        params: { path: { notification_id: id } },
-      }),
-    );
-    void mutate();
+    setBusyId(id);
+    setReadError(null);
+    try {
+      await unwrap(
+        api.POST("/notifications/{notification_id}/read", {
+          params: { path: { notification_id: id } },
+        }),
+      );
+      void mutate();
+    } catch (failure) {
+      setReadError(failure);
+    } finally {
+      setBusyId(null);
+    }
   }
 
   return (
-    <ul className="divide-y divide-line">
-      {data.slice(0, 10).map((item) => (
-        <li
-          key={item.id}
-          className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-3 text-sm"
-        >
-          <div className="min-w-0 flex-1 basis-60">
-            <p className={item.read_at ? "text-steel" : "font-medium"}>{item.text}</p>
-            <p className="mt-0.5 text-xs text-steel">{fullDate(item.created_at)}</p>
-          </div>
-          {!item.read_at && (
-            <Button variant="ghost" onClick={() => void read(item.id)}>
-              Прочитано
-            </Button>
-          )}
-        </li>
-      ))}
-    </ul>
+    <>
+      <FormError error={readError} />
+      <ul className="divide-y divide-line">
+        {data.slice(0, 10).map((item) => (
+          <li
+            key={item.id}
+            className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-3 text-sm"
+          >
+            <div className="min-w-0 flex-1 basis-60">
+              <p className={cn("break-words", item.read_at ? "text-steel" : "font-medium")}>
+                {item.text}
+              </p>
+              <p className="mt-0.5 text-xs text-steel">{fullDate(item.created_at)}</p>
+            </div>
+            {!item.read_at && (
+              <Button
+                variant="ghost"
+                loading={busyId === item.id}
+                disabled={busyId !== null}
+                onClick={() => void read(item.id)}
+              >
+                Прочитано
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 

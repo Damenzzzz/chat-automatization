@@ -1,7 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 
 import { CANCEL_REASONS, LEAD_STATUS } from "@/components/dialogs/labels";
 import { memberLabel, type Member } from "@/components/shop/team";
@@ -108,10 +108,14 @@ export function AssigneeField({ lead, save, labelled, team }: FieldProps & { tea
 }
 
 export function RemindField({ lead, save, labelled }: FieldProps) {
+  const id = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
   const initial = toLocalInput(lead.remind_at);
   const [value, setValue] = useState(initial);
   const open = isOpen(lead.status);
   const overdue = isOverdue(lead);
+  const showClosedHint = !open && Boolean(labelled);
+  const noteId = overdue || showClosedHint ? `${id}-note` : undefined;
 
   function commit() {
     if (value === initial) return;
@@ -120,12 +124,18 @@ export function RemindField({ lead, save, labelled }: FieldProps) {
 
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <Labelled label="Напомнить" visible={labelled}>
-        <span className="flex min-w-0 items-center gap-1">
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <label htmlFor={id} className={labelled ? "text-sm font-medium" : "sr-only"}>
+          Напомнить
+        </label>
+        <div className="flex min-w-0 items-center gap-1">
           <input
+            ref={inputRef}
+            id={id}
             type="datetime-local"
             value={value}
             disabled={!open}
+            aria-describedby={noteId}
             onChange={(event) => setValue(event.target.value)}
             onBlur={commit}
             onKeyDown={(event) => {
@@ -140,17 +150,24 @@ export function RemindField({ lead, save, labelled }: FieldProps) {
               onClick={() => {
                 setValue("");
                 void save({ remind_at: null });
+                inputRef.current?.focus();
               }}
               className="flex size-11 shrink-0 items-center justify-center rounded-md hover:bg-haze sm:size-10"
             >
               <X className="size-4" aria-hidden />
             </button>
           )}
-        </span>
-      </Labelled>
-      {overdue && <p className="text-xs font-semibold">Пора напомнить</p>}
-      {!open && labelled && (
-        <p className="text-xs text-steel">Напоминание ставится только на открытую заявку.</p>
+        </div>
+      </div>
+      {overdue && (
+        <p id={noteId} className="text-xs font-semibold">
+          Пора напомнить
+        </p>
+      )}
+      {!overdue && showClosedHint && (
+        <p id={noteId} className="text-xs text-steel">
+          Напоминание ставится только на открытую заявку.
+        </p>
       )}
     </div>
   );

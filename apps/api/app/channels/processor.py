@@ -1,21 +1,27 @@
 import asyncio
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any, Literal
 
 import structlog
-from redis.exceptions import LockError
+from redis.exceptions import RedisError
 from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.pool import NullPool
 
 from app.agent.runtime import Agent
 from app.agent.tools import NOTIFY
-from app.channels.gateway import FLUSH, buffer_key, seq_key
+from app.channels.gateway import DEDUP_TTL, FLUSH, buffer_key, seq_key
 from app.channels.outbound import Outbound
 from app.channels.store import load_channel
 from app.channels.types import ChannelConfig, ChannelError, IncomingMessage, OutgoingMessage
+from app.core.config import get_settings
 from app.core.queue import Queue
-from app.db.session import tenant_session
+from app.db.session import make_engine, tenant_session
 from app.models import Conversation, Customer, Message, Tenant
 
 log = structlog.get_logger()
@@ -105,8 +111,14 @@ async def keep_locked(lock: Any) -> None:
         await asyncio.sleep(LOCK_TTL / 3)
         try:
             await lock.extend(LOCK_TTL, replace_ttl=True)
-        except LockError:
+        except RedisError:
+            log.warning("channel.lock_renewal_failed")
             return
+
+
+@lru_cache
+def conversation_lock_engine() -> AsyncEngine:
+    return make_engine(get_settings().database_url, poolclass=NullPool)
 
 
 async def suspended(tenant_id: uuid.UUID) -> bool:
@@ -122,29 +134,55 @@ class Processor:
         self.agent = agent
         self.outbound = outbound
 
+    @asynccontextmanager
+    async def conversation_lock(self, conversation_id: uuid.UUID) -> AsyncIterator[bool]:
+        lock = self.redis.lock(
+            f"lock:conversation:{conversation_id}", timeout=LOCK_TTL, blocking=False
+        )
+        if not await lock.acquire():
+            yield False
+            return
+        watchdog = asyncio.create_task(keep_locked(lock))
+        try:
+            async with conversation_lock_engine().begin() as connection:
+                acquired = await connection.scalar(
+                    text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"),
+                    {"key": f"conversation:{conversation_id}"},
+                )
+                yield bool(acquired)
+        finally:
+            watchdog.cancel()
+            with suppress(asyncio.CancelledError):
+                await watchdog
+            try:
+                await lock.release()
+            except RedisError:
+                log.warning("channel.lock_lost", conversation_id=str(conversation_id))
+
     async def flush(self, tenant_id: str, channel_id: str, key: str, seq: int) -> Outcome:
         if int(await self.redis.get(seq_key(channel_id, key)) or 0) != seq:
             return "superseded"
         buffer = buffer_key(channel_id, key)
+        batch_key = f"batch:{buffer}"
         head = await self.redis.lindex(buffer, 0)
         if head is None:
             return "empty"
         channel = await load_channel(uuid.UUID(channel_id))
         if channel is None or channel.status == "disabled" or await suspended(channel.tenant_id):
-            await self.redis.delete(buffer)
+            await self.redis.delete(buffer, batch_key)
             return "skipped"
         conversation_id = await open_conversation(
             channel, IncomingMessage.model_validate_json(head)
         )
-        lock = self.redis.lock(
-            f"lock:conversation:{conversation_id}", timeout=LOCK_TTL, blocking=False
-        )
-        if not await lock.acquire():
-            await self.queue.enqueue(FLUSH, tenant_id, channel_id, key, seq, defer_by=BUSY_DELAY)
-            return "busy"
-        watchdog = asyncio.ensure_future(keep_locked(lock))
-        try:
-            raw = await self.redis.lrange(buffer, 0, -1)
+        async with self.conversation_lock(conversation_id) as acquired:
+            if not acquired:
+                await self.queue.enqueue(
+                    FLUSH, tenant_id, channel_id, key, seq, defer_by=BUSY_DELAY
+                )
+                return "busy"
+            if int(await self.redis.get(seq_key(channel_id, key)) or 0) != seq:
+                return "superseded"
+            raw = await self.read_batch(buffer, batch_key)
             if not raw:
                 return "empty"
             batch = [IncomingMessage.model_validate_json(item) for item in raw]
@@ -161,7 +199,7 @@ class Processor:
                 external_id=merged.external_id,
                 media=merged.media,
             )
-            await self.redis.ltrim(buffer, len(raw), -1)
+            await self.finish_batch(channel, key, len(raw))
             if turn.human_mode and turn.reply is None:
                 await self.notify(channel, conversation_id, "customer_message")
             log.info(
@@ -172,12 +210,31 @@ class Processor:
                 human_mode=turn.human_mode,
             )
             return "done"
-        finally:
-            watchdog.cancel()
-            try:
-                await lock.release()
-            except LockError:
-                log.warning("channel.lock_lost", conversation_id=str(conversation_id))
+
+    async def read_batch(self, buffer: str, batch_key: str) -> list[str]:
+        size = int(await self.redis.get(batch_key) or 0)
+        raw: list[str] = await self.redis.lrange(buffer, 0, size - 1)
+        if not size and raw:
+            await self.redis.set(batch_key, len(raw), ex=DEDUP_TTL)
+        return raw
+
+    async def finish_batch(self, channel: ChannelConfig, key: str, size: int) -> None:
+        buffer = buffer_key(channel.id, key)
+        pipe = self.redis.pipeline(transaction=True)
+        pipe.ltrim(buffer, size, -1)
+        pipe.delete(f"batch:{buffer}")
+        pipe.llen(buffer)
+        pipe.get(seq_key(channel.id, key))
+        _, _, remaining, seq = await pipe.execute()
+        if remaining and seq:
+            await self.queue.enqueue(
+                FLUSH,
+                str(channel.tenant_id),
+                str(channel.id),
+                key,
+                int(seq),
+                defer_by=get_settings().channel_debounce_seconds,
+            )
 
     async def notify(self, channel: ChannelConfig, conversation_id: uuid.UUID, event: str) -> None:
         await self.queue.enqueue(
@@ -190,21 +247,54 @@ class Processor:
     async def give_up(self, channel_id: str, key: str) -> None:
         buffer = buffer_key(channel_id, key)
         head = await self.redis.lindex(buffer, 0)
-        await self.redis.delete(buffer)
         channel = await load_channel(uuid.UUID(channel_id))
         if head is None or channel is None:
             return
-        message = IncomingMessage.model_validate_json(head)
-        conversation_id = await open_conversation(channel, message)
-        delivered = True
-        try:
-            await self.outbound.send(
-                channel.id, message.customer_external_id, OutgoingMessage(text=GIVE_UP_REPLY)
-            )
-        except ChannelError as exc:
-            delivered = False
-            log.warning("channel.give_up_send_failed", channel_id=channel_id, error=str(exc))
+        conversation_id = await open_conversation(
+            channel, IncomingMessage.model_validate_json(head)
+        )
+        async with self.conversation_lock(conversation_id) as acquired:
+            if acquired:
+                await self.fail_batch(channel, conversation_id, key)
+
+    async def fail_batch(
+        self, channel: ChannelConfig, conversation_id: uuid.UUID, key: str
+    ) -> None:
+        buffer = buffer_key(channel.id, key)
+        raw = await self.read_batch(buffer, f"batch:{buffer}")
+        if not raw:
+            return
+        message = IncomingMessage.model_validate_json(raw[-1])
         async with tenant_session(channel.tenant_id) as session:
+            mode = await session.scalar(
+                select(Conversation.mode)
+                .where(Conversation.id == conversation_id)
+                .with_for_update(key_share=True)
+            )
+            if mode != "bot":
+                return
+            trace = await session.scalar(
+                select(Message.trace).where(
+                    Message.conversation_id == conversation_id,
+                    Message.role == "customer",
+                    Message.external_id == message.external_id,
+                )
+            )
+            if trace and (
+                trace.get("delivery") or trace.get("answered") or trace.get("manager_takeover")
+            ):
+                return
+            await self.finish_batch(channel, key, len(raw))
+            delivered = True
+            try:
+                await self.outbound.send(
+                    channel.id, message.customer_external_id, OutgoingMessage(text=GIVE_UP_REPLY)
+                )
+            except ChannelError as exc:
+                delivered = False
+                log.warning(
+                    "channel.give_up_send_failed", channel_id=str(channel.id), error=str(exc)
+                )
             session.add(
                 Message(
                     tenant_id=channel.tenant_id,

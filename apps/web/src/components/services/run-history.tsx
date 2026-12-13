@@ -2,7 +2,7 @@
 
 import useSWR from "swr";
 
-import { LoadError } from "@/components/ui/page";
+import { LoadError, Loading } from "@/components/ui/page";
 import { api } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { fullDate } from "@/lib/format";
@@ -21,7 +21,7 @@ export function RunHistory({ kind }: { kind: Kind }) {
     unwrap(api.GET("/automations/{kind}/runs", { params: { path: { kind } } })),
   );
   if (error) return <LoadError error={error} retry={() => void mutate()} />;
-  if (!data) return <p className="text-sm text-steel">Загружаем историю…</p>;
+  if (!data) return <Loading label="Загружаем историю…" />;
   if (!data.length)
     return (
       <p className="text-sm text-steel">
@@ -41,7 +41,7 @@ export function RunHistory({ kind }: { kind: Kind }) {
             )}
           />
           <span className="min-w-0">
-            <span className={cn("block", run.status === "failed" && "text-alert")}>
+            <span className={cn("block break-words", run.status === "failed" && "text-alert")}>
               {run.summary}
             </span>
             <span className="text-steel tnum">

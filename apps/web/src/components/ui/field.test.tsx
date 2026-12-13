@@ -18,6 +18,15 @@ describe("TextField", () => {
     expect(input).toHaveValue("Пион");
   });
 
+  it("сохраняет связь label и ошибки при явном id", () => {
+    render(<TextField id="custom-shop" label="Название" error="Введите название" />);
+
+    const input = screen.getByLabelText("Название");
+    expect(input).toHaveAttribute("id", "custom-shop");
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveAccessibleDescription("Введите название");
+  });
+
   it("привязывает подсказку и ошибку к полю через aria-describedby и aria-invalid", () => {
     render(
       <TextField
@@ -35,9 +44,10 @@ describe("TextField", () => {
 
 describe("TextArea", () => {
   it("привязывает подпись и текст ошибки к многострочному полю", () => {
-    render(<TextArea label="Текст статьи" error="Напишите текст статьи." />);
+    render(<TextArea id="custom-area" label="Текст статьи" error="Напишите текст статьи." />);
 
     const textarea = screen.getByLabelText("Текст статьи");
+    expect(textarea).toHaveAttribute("id", "custom-area");
     expect(textarea).toHaveAttribute("aria-invalid", "true");
     expect(textarea).toHaveAccessibleDescription("Напишите текст статьи.");
   });

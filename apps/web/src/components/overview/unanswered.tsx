@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import useSWR from "swr";
 
 import { Button } from "@/components/ui/button";
@@ -22,6 +22,15 @@ function Row({ group, onResolved }: { group: Group; onResolved: (outcome: Outcom
   const [busy, setBusy] = useState(false);
   const [hiding, setHiding] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const replyButton = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+
+  useEffect(() => {
+    if (!open && restoreFocus.current) {
+      restoreFocus.current = false;
+      replyButton.current?.focus();
+    }
+  }, [open]);
 
   async function dismiss() {
     setHiding(true);
@@ -70,7 +79,12 @@ function Row({ group, onResolved }: { group: Group; onResolved: (outcome: Outcom
         </div>
         {!open && (
           <div className="flex gap-2">
-            <Button variant="secondary" disabled={hiding} onClick={() => setOpen(true)}>
+            <Button
+              ref={replyButton}
+              variant="secondary"
+              disabled={hiding}
+              onClick={() => setOpen(true)}
+            >
               Ответить
             </Button>
             <Button
@@ -104,7 +118,14 @@ function Row({ group, onResolved }: { group: Group; onResolved: (outcome: Outcom
             <Button type="submit" loading={busy} disabled={!answer.trim()}>
               Научить бота
             </Button>
-            <Button variant="ghost" onClick={() => setOpen(false)}>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                restoreFocus.current = true;
+                setOpen(false);
+              }}
+            >
               Отмена
             </Button>
           </div>

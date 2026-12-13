@@ -3,6 +3,7 @@ import json
 import random
 import time
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -14,7 +15,15 @@ from pydantic import BaseModel, ValidationError
 
 from app.core.config import Settings
 from app.llm.pricing import UnknownModelError, cost_usd
-from app.llm.types import LLMError, LLMResponse, Message, Tool, ToolCall, Usage
+from app.llm.types import (
+    LLMError,
+    LLMResponse,
+    LLMSchemaError,
+    Message,
+    Tool,
+    ToolCall,
+    Usage,
+)
 
 log = structlog.get_logger()
 _thinking_unsupported: set[str] = set()
@@ -104,19 +113,15 @@ def parse_response(
             texts.append(part.text)
     text = "".join(texts)
 
-    parsed = None
-    if schema is not None:
-        try:
-            parsed = schema.model_validate_json(text)
-        except ValidationError as exc:
-            raise LLMError(f"ответ не соответствует схеме {schema.__name__}") from exc
-    return LLMResponse(
-        model=model,
-        text=text,
-        tool_calls=calls,
-        parsed=parsed,
-        usage=_usage(response.usage_metadata),
+    result = LLMResponse(
+        model=model, text=text, tool_calls=calls, usage=_usage(response.usage_metadata)
     )
+    if schema is None:
+        return result
+    try:
+        return replace(result, parsed=schema.model_validate_json(text))
+    except ValidationError as exc:
+        raise LLMSchemaError(f"ответ не соответствует схеме {schema.__name__}", result) from exc
 
 
 class GeminiLLM:

@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import useSWR, { useSWRConfig } from "swr";
 
 import { useSession } from "@/components/shell/session";
 import { BusinessForm } from "@/components/shop/business-form";
 import { setAlerts, useAlertsEnabled } from "@/components/shell/attention";
+import type { Member } from "@/components/shop/team";
 import { TemplatesForm } from "@/components/shop/templates-form";
 import { Button } from "@/components/ui/button";
 import { TextField } from "@/components/ui/field";
@@ -20,6 +21,77 @@ const ROLES: Record<string, string> = {
   admin: "Администратор",
 };
 
+function MemberRow({
+  member,
+  canRemove,
+  onRemove,
+}: {
+  member: Member;
+  canRemove: boolean;
+  onRemove: (id: string) => Promise<void>;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const removeButton = useRef<HTMLButtonElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+
+  useEffect(() => {
+    if (confirming) {
+      cancelButton.current?.focus();
+    } else if (restoreFocus.current) {
+      restoreFocus.current = false;
+      removeButton.current?.focus();
+    }
+  }, [confirming]);
+
+  async function confirm() {
+    setRemoving(true);
+    try {
+      await onRemove(member.id);
+    } finally {
+      setRemoving(false);
+      setConfirming(false);
+    }
+  }
+
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5 text-sm">
+      <div className="min-w-0">
+        <p className="font-medium break-words">{member.name || member.phone || member.email}</p>
+        <p className="break-words text-steel">
+          {ROLES[member.role] ?? member.role}
+          {member.name ? `, ${member.phone ?? member.email}` : ""}
+          {member.is_active ? "" : ", доступ отключён"}
+        </p>
+      </div>
+      {canRemove &&
+        (confirming ? (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="danger" loading={removing} onClick={() => void confirm()}>
+              Отключить доступ
+            </Button>
+            <Button
+              ref={cancelButton}
+              variant="ghost"
+              disabled={removing}
+              onClick={() => {
+                restoreFocus.current = true;
+                setConfirming(false);
+              }}
+            >
+              Отмена
+            </Button>
+          </div>
+        ) : (
+          <Button ref={removeButton} variant="ghost" onClick={() => setConfirming(true)}>
+            Убрать
+          </Button>
+        ))}
+    </li>
+  );
+}
+
 function Team() {
   const { me } = useSession();
   const { data, error, isLoading, mutate } = useSWR("/team", () => unwrap(api.GET("/team")));
@@ -28,7 +100,6 @@ function Team() {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<unknown>(null);
   const [inputError, setInputError] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<string | null>(null);
 
   async function invite(event: FormEvent) {
     event.preventDefault();
@@ -63,8 +134,6 @@ function Team() {
       void mutate();
     } catch (problem) {
       setFailure(problem);
-    } finally {
-      setConfirming(null);
     }
   }
 
@@ -75,37 +144,12 @@ function Team() {
     <div className="flex max-w-2xl flex-col gap-5">
       <ul className="divide-y divide-line border-y border-line">
         {data.map((member) => (
-          <li
+          <MemberRow
             key={member.id}
-            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5 text-sm"
-          >
-            <div className="min-w-0">
-              <p className="font-medium break-words">
-                {member.name || member.phone || member.email}
-              </p>
-              <p className="break-words text-steel">
-                {ROLES[member.role] ?? member.role}
-                {member.name ? `, ${member.phone ?? member.email}` : ""}
-                {member.is_active ? "" : ", доступ отключён"}
-              </p>
-            </div>
-            {member.id !== me?.user_id &&
-              member.is_active &&
-              (confirming === member.id ? (
-                <div className="flex gap-2">
-                  <Button variant="danger" onClick={() => void remove(member.id)}>
-                    Отключить доступ
-                  </Button>
-                  <Button variant="ghost" onClick={() => setConfirming(null)}>
-                    Отмена
-                  </Button>
-                </div>
-              ) : (
-                <Button variant="ghost" onClick={() => setConfirming(member.id)}>
-                  Убрать
-                </Button>
-              ))}
-          </li>
+            member={member}
+            canRemove={member.id !== me?.user_id && member.is_active}
+            onRemove={remove}
+          />
         ))}
       </ul>
       <form onSubmit={invite} className="flex flex-col gap-3">
@@ -115,7 +159,10 @@ function Team() {
             required
             value={raw}
             error={inputError}
-            onChange={(event) => setRaw(event.target.value)}
+            onChange={(event) => {
+              setRaw(event.target.value);
+              if (inputError) setInputError(null);
+            }}
           />
           <TextField
             label="Имя"

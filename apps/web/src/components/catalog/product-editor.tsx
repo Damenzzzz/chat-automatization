@@ -1,20 +1,20 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Notice } from "@/components/ui/notice";
+import { TextField } from "@/components/ui/field";
+import { FormError } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
-import { errorText, unwrap } from "@/lib/api/errors";
+import { unwrap } from "@/lib/api/errors";
 
 type Product = Schemas["CatalogProduct"];
 
-const field =
-  "min-h-11 w-full min-w-0 rounded-md border border-control/70 bg-paper px-2.5 text-base text-ink tnum hover:border-ink focus-visible:border-sky-deep sm:min-h-10";
-
-function toNumber(value: string): number | null {
+function parseNumber(value: string): { valid: boolean; number: number | null } {
   const digits = value.replace(/\s/g, "");
-  return digits === "" ? null : Number(digits);
+  if (digits === "") return { valid: true, number: null };
+  if (!/^\d+$/.test(digits)) return { valid: false, number: null };
+  return { valid: true, number: Number(digits) };
 }
 
 export function ProductEditor({
@@ -26,9 +26,10 @@ export function ProductEditor({
   onDone: () => void;
   onCancel: () => void;
 }) {
-  const id = useId();
   const [price, setPrice] = useState(product.price?.toString() ?? "");
   const [stock, setStock] = useState(product.stock?.toString() ?? "");
+  const [priceError, setPriceError] = useState<string | null>(null);
+  const [stockError, setStockError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"save" | "remove" | null>(null);
   const [error, setError] = useState<unknown>(null);
 
@@ -53,40 +54,45 @@ export function ProductEditor({
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        void send({ price: toNumber(price), stock: toNumber(stock) }, "save");
+        const parsedPrice = parseNumber(price);
+        const parsedStock = parseNumber(stock);
+        setPriceError(parsedPrice.valid ? null : "Укажите целое число без букв и знаков.");
+        setStockError(parsedStock.valid ? null : "Укажите целое число без букв и знаков.");
+        if (!parsedPrice.valid || !parsedStock.valid) return;
+        void send({ price: parsedPrice.number, stock: parsedStock.number }, "save");
       }}
       className="flex flex-col gap-3 rounded-lg bg-mist p-3"
     >
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <label htmlFor={`${id}-price`} className="flex min-w-0 flex-col gap-1.5">
-          <span className="text-sm font-medium">Цена, ₸</span>
-          <input
-            id={`${id}-price`}
-            inputMode="numeric"
-            pattern="[0-9 ]*"
-            value={price}
-            onChange={(event) => setPrice(event.target.value)}
-            placeholder="Не указана"
-            className={field}
-          />
-        </label>
-        <label htmlFor={`${id}-stock`} className="flex min-w-0 flex-col gap-1.5">
-          <span className="text-sm font-medium">Остаток, шт.</span>
-          <input
-            id={`${id}-stock`}
-            inputMode="numeric"
-            pattern="[0-9 ]*"
-            value={stock}
-            onChange={(event) => setStock(event.target.value)}
-            placeholder="Не указан"
-            className={field}
-          />
-        </label>
+        <TextField
+          label="Цена, ₸"
+          inputMode="numeric"
+          value={price}
+          error={priceError}
+          onChange={(event) => {
+            setPrice(event.target.value);
+            if (priceError) setPriceError(null);
+          }}
+          placeholder="Не указана"
+          className="tnum"
+        />
+        <TextField
+          label="Остаток, шт."
+          inputMode="numeric"
+          value={stock}
+          error={stockError}
+          onChange={(event) => {
+            setStock(event.target.value);
+            if (stockError) setStockError(null);
+          }}
+          placeholder="Не указан"
+          className="tnum"
+        />
       </div>
       <p className="text-sm text-steel">
         Бот сразу начнёт называть новую цену и остаток. Пустое поле — «не указано».
       </p>
-      {error ? <Notice kind="error">{errorText(error)}</Notice> : null}
+      <FormError error={error} />
       <div className="flex flex-wrap gap-2">
         <Button type="submit" loading={busy === "save"} disabled={busy !== null}>
           Сохранить

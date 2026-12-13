@@ -7,38 +7,40 @@ import { NichePreset } from "@/components/bot/niche-preset";
 import { PROFILE_KEY, ProfileForm } from "@/components/bot/profile-form";
 import { Autotest, SandboxChat } from "@/components/bot/sandbox";
 import { Button } from "@/components/ui/button";
-import { FormError, Page, PageHeader, Section } from "@/components/ui/page";
+import { FormError, LoadError, Loading, Page, PageHeader, Section } from "@/components/ui/page";
 import { api } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { fullDate } from "@/lib/format";
 
 function Versions() {
   const { mutate: mutateGlobal } = useSWRConfig();
-  const { data, mutate } = useSWR("/bot-profile/versions", () =>
+  const { data, error, isLoading, mutate } = useSWR("/bot-profile/versions", () =>
     unwrap(api.GET("/bot-profile/versions")),
   );
   const [busy, setBusy] = useState<number | null>(null);
-  const [error, setError] = useState<unknown>(null);
+  const [rollbackError, setRollbackError] = useState<unknown>(null);
 
   async function rollback(version: number) {
     setBusy(version);
-    setError(null);
+    setRollbackError(null);
     try {
       await unwrap(api.POST("/bot-profile/rollback", { body: { version } }));
       void mutate();
       void mutateGlobal(PROFILE_KEY);
     } catch (failure) {
-      setError(failure);
+      setRollbackError(failure);
     } finally {
       setBusy(null);
     }
   }
 
+  if (isLoading && !data) return <Loading />;
+  if (error) return <LoadError error={error} retry={() => void mutate()} />;
   if (!data?.length)
     return <p className="text-sm text-steel">Версии появятся после первого сохранения.</p>;
   return (
     <>
-      <FormError error={error} />
+      <FormError error={rollbackError} />
       <ul className="divide-y divide-line">
         {data.slice(0, 10).map((item) => (
           <li

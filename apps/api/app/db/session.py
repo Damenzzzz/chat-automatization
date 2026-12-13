@@ -10,13 +10,14 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import Pool
 
 from app.core.config import get_settings
 
 
-def make_engine(url: str) -> AsyncEngine:
+def make_engine(url: str, *, poolclass: type[Pool] | None = None) -> AsyncEngine:
     # параметры запроса — текст покупателя и телефоны, в тексте ошибок им не место
-    return create_async_engine(url, pool_pre_ping=True, hide_parameters=True)
+    return create_async_engine(url, pool_pre_ping=True, hide_parameters=True, poolclass=poolclass)
 
 
 @lru_cache

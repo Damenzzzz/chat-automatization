@@ -49,15 +49,35 @@ async def _dialog(
 
 
 async def _bot_message(
-    engine: AsyncEngine, tenant_id: uuid.UUID, conversation_id: uuid.UUID, trace: dict[str, Any]
+    engine: AsyncEngine,
+    tenant_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    trace: dict[str, Any],
+    *,
+    model: str | None = None,
+    tokens_in: int | None = None,
+    tokens_out: int | None = None,
+    cached_tokens: int | None = None,
+    latency_ms: int | None = None,
 ) -> None:
     async with engine.begin() as conn:
         await conn.execute(
             text(
-                "INSERT INTO messages (tenant_id, conversation_id, role, content, trace)"
-                " VALUES (:t, :i, 'bot', 'Есть', CAST(:trace AS jsonb))"
+                "INSERT INTO messages (tenant_id, conversation_id, role, content, model,"
+                " tokens_in, tokens_out, cached_tokens, latency_ms, trace)"
+                " VALUES (:t, :i, 'bot', 'Есть', :model, :tin, :tout, :tcached, :lat,"
+                " CAST(:trace AS jsonb))"
             ),
-            {"t": tenant_id, "i": conversation_id, "trace": json.dumps(trace)},
+            {
+                "t": tenant_id,
+                "i": conversation_id,
+                "model": model,
+                "tin": tokens_in,
+                "tout": tokens_out,
+                "tcached": cached_tokens,
+                "lat": latency_ms,
+                "trace": json.dumps(trace),
+            },
         )
 
 
@@ -176,6 +196,75 @@ async def test_detail_shows_trace_cards_and_hides_costs(
     assert "llm_calls" not in bot
     assert "cost_usd" not in bot
     assert "thought_tokens" not in bot
+    assert bot["model_calls"] == 1
+    assert bot["tokens_in"] is None
+
+
+async def test_detail_exposes_tokens_model_calls_and_legacy_empty_trace(
+    client: AsyncClient, owner: uuid.UUID, owner_engine: AsyncEngine
+) -> None:
+    conversation_id = await _dialog(owner_engine, owner)
+    await _bot_message(owner_engine, owner, conversation_id, {})
+    await _bot_message(
+        owner_engine,
+        owner,
+        conversation_id,
+        {
+            "lang": "ru",
+            "intent": "smalltalk",
+            "steps": [
+                {
+                    "node": "transcribe",
+                    "recognized": 1,
+                    "total": 1,
+                    "hinted": True,
+                    "failed": False,
+                },
+                {"node": "understand", "source": "shortcut", "intent": "smalltalk", "lang": "ru"},
+                {
+                    "node": "meter",
+                    "unanswered": True,
+                    "charge": {"price_kzt": 12, "charged_kzt": 12, "balance_kzt": 988},
+                },
+            ],
+            "llm_calls": [
+                {
+                    "node": "respond",
+                    "model": "gemini-3.5-flash-lite",
+                    "cost_usd": "0.001",
+                    "thought_tokens": 20,
+                }
+            ],
+        },
+        model="gemini-3.5-flash-lite",
+        tokens_in=320,
+        tokens_out=45,
+        cached_tokens=120,
+        latency_ms=850,
+    )
+
+    body = (await client.get(f"/conversations/{conversation_id}")).json()
+    legacy_bot, full_bot = body["messages"][1], body["messages"][2]
+
+    assert legacy_bot["steps"] == []
+    assert legacy_bot["tokens_in"] is None
+    assert legacy_bot["tokens_out"] is None
+    assert legacy_bot["cached_tokens"] is None
+    assert legacy_bot["model_calls"] is None
+
+    assert full_bot["model"] == "gemini-3.5-flash-lite"
+    assert full_bot["tokens_in"] == 320
+    assert full_bot["tokens_out"] == 45
+    assert full_bot["cached_tokens"] == 120
+    assert full_bot["model_calls"] == 1
+    assert full_bot["latency_ms"] == 850
+    assert full_bot["steps"][0]["hinted"] is True
+    assert full_bot["steps"][1]["source"] == "shortcut"
+    assert full_bot["steps"][2]["unanswered"] is True
+    assert full_bot["steps"][2]["charge"]["charged_kzt"] == 12
+    assert "llm_calls" not in full_bot
+    assert "cost_usd" not in full_bot
+    assert "thought_tokens" not in full_bot
 
 
 async def test_takeover_and_release_switch_mode(
