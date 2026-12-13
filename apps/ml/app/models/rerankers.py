@@ -8,7 +8,7 @@ QWEN3_PREFIX = (
 QWEN3_SUFFIX = "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
 
 
-def _chunks(items: list[str], size: int) -> list[list[str]]:
+def _chunks[T](items: list[T], size: int) -> list[list[T]]:
     return [items[i : i + size] for i in range(0, len(items), size)]
 
 
@@ -41,14 +41,14 @@ class Qwen3Reranker:
     def _format(self, query: str, doc: str) -> str:
         return f"<Instruct>: {self.instruction}\n<Query>: {query}\n<Document>: {doc}"
 
-    def score(self, query: str, documents: list[str]) -> list[float]:
+    def score_pairs(self, pairs: list[tuple[str, str]]) -> list[float]:
         import torch
 
         scores: list[float] = []
         budget = self.max_tokens - len(self.prefix) - len(self.suffix)
-        for batch in _chunks(documents, self.batch_size):
+        for batch in _chunks(pairs, self.batch_size):
             inputs = self.tokenizer(
-                [self._format(query, d) for d in batch],
+                [self._format(query, doc) for query, doc in batch],
                 padding=False,
                 truncation="longest_first",
                 return_attention_mask=False,
@@ -65,6 +65,9 @@ class Qwen3Reranker:
             scores.extend(torch.nn.functional.log_softmax(pair, dim=1)[:, 1].exp().tolist())
         return scores
 
+    def score(self, query: str, documents: list[str]) -> list[float]:
+        return self.score_pairs([(query, doc) for doc in documents])
+
 
 class CrossEncoderReranker:
     def __init__(
@@ -80,13 +83,13 @@ class CrossEncoderReranker:
         loaded: Any = AutoModelForSequenceClassification.from_pretrained(name, dtype=dtype)
         self.model: Any = loaded.to(device).eval()
 
-    def score(self, query: str, documents: list[str]) -> list[float]:
+    def score_pairs(self, pairs: list[tuple[str, str]]) -> list[float]:
         import torch
 
         scores: list[float] = []
-        for batch in _chunks(documents, self.batch_size):
+        for batch in _chunks(pairs, self.batch_size):
             inputs = self.tokenizer(
-                [[query, d] for d in batch],
+                [[query, doc] for query, doc in batch],
                 padding=True,
                 truncation=True,
                 return_tensors="pt",
@@ -96,3 +99,6 @@ class CrossEncoderReranker:
                 logits = self.model(**inputs, return_dict=True).logits.view(-1).float()
             scores.extend(torch.sigmoid(logits).tolist())
         return scores
+
+    def score(self, query: str, documents: list[str]) -> list[float]:
+        return self.score_pairs([(query, doc) for doc in documents])

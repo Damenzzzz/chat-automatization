@@ -24,9 +24,15 @@ class FakeEmbedder:
 class FakeReranker:
     name = "fake-reranker"
 
+    def score_pairs(self, pairs: list[tuple[str, str]]) -> list[float]:
+        scores: list[float] = []
+        for query, doc in pairs:
+            words = set(query.lower().split())
+            scores.append(len(words & set(doc.lower().split())) / (len(words) or 1))
+        return scores
+
     def score(self, query: str, documents: list[str]) -> list[float]:
-        words = set(query.lower().split())
-        return [len(words & set(doc.lower().split())) / (len(words) or 1) for doc in documents]
+        return self.score_pairs([(query, doc) for doc in documents])
 
 
 class FakeTranscriber:
