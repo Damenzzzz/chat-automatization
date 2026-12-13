@@ -13,6 +13,7 @@ import {
   Plug,
   Search,
   Settings,
+  Shield,
   Sun,
   Wallet,
   Workflow,
@@ -35,7 +36,13 @@ import { InboxStream } from "./inbox-stream";
 import { SessionProvider, useSession } from "./session";
 import { Wordmark } from "./wordmark";
 
-type Item = { href: string; label: string; icon: LucideIcon; ownerOnly?: boolean };
+type Item = {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  ownerOnly?: boolean;
+  adminOnly?: boolean;
+};
 
 const NAV: Item[] = [
   { href: "/overview", label: "Сегодня", icon: Sun },
@@ -48,6 +55,7 @@ const NAV: Item[] = [
   { href: "/channels", label: "Каналы", icon: Plug, ownerOnly: true },
   { href: "/balance", label: "Баланс", icon: Wallet, ownerOnly: true },
   { href: "/settings", label: "Настройки", icon: Settings },
+  { href: "/admin", label: "Администрирование", icon: Shield, adminOnly: true },
 ];
 
 function useWaitingCount(): number | undefined {
@@ -161,8 +169,8 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const waiting = useWaiting();
   const newLeads = useNewLeads();
-  const { me, shop, isOwner } = useSession();
-  const items = NAV.filter((item) => !item.ownerOnly || isOwner);
+  const { me, shop, isOwner, isAdmin } = useSession();
+  const items = NAV.filter((item) => (!item.ownerOnly || isOwner) && (!item.adminOnly || isAdmin));
   return (
     <>
       <div className="relative px-3 pb-3">

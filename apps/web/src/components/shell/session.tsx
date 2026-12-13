@@ -10,6 +10,7 @@ type Session = {
   me: Schemas["MeOut"] | undefined;
   shop: Schemas["ShopOut"] | undefined;
   isOwner: boolean;
+  isAdmin: boolean;
   error: unknown;
   retry: () => void;
   refresh: () => void;
@@ -34,6 +35,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         me: meData,
         shop: hydrated ? shop.data : undefined,
         isOwner: meData?.role === "owner" || meData?.role === "admin",
+        isAdmin: meData?.role === "admin",
         error: me.error ?? shop.error,
         retry: () => {
           void me.mutate();

@@ -20,6 +20,7 @@ export const config = {
     "/services",
     "/channels",
     "/balance",
+    "/admin",
     "/settings",
     "/setup",
   ],
