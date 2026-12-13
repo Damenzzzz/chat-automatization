@@ -30,6 +30,7 @@ class Tenant(IdMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(200))
     niche: Mapped[str | None] = mapped_column(String(100))
     city: Mapped[str | None] = mapped_column(String(100))
+    timezone: Mapped[str | None] = mapped_column(String(64))
     plan: Mapped[str] = mapped_column(String(32), server_default="trial")
     status: Mapped[str] = mapped_column(String(32), server_default="onboarding")
     links: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))

@@ -1,5 +1,6 @@
 import uuid
 from datetime import date, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from httpx import AsyncClient
@@ -32,6 +33,15 @@ def test_period_bounds_use_almaty_midnight() -> None:
     period = Period(date(2026, 10, 10), date(2026, 10, 10))
     assert period.start.isoformat() == "2026-10-10T00:00:00+05:00"
     assert period.end.isoformat() == "2026-10-11T00:00:00+05:00"
+
+
+def test_period_uses_shop_timezone_across_offset_change() -> None:
+    zone = ZoneInfo("Europe/Berlin")
+    period = Period(date(2026, 10, 25), date(2026, 10, 25), zone)
+
+    assert period.start.isoformat() == "2026-10-25T00:00:00+02:00"
+    assert period.end.isoformat() == "2026-10-26T00:00:00+01:00"
+    assert period.previous().zone == zone
 
 
 def test_resolve_period_defaults_and_limits() -> None:

@@ -16,6 +16,7 @@ class PeriodError(ValueError):
 class Period:
     first: date
     last: date
+    zone: ZoneInfo | None = None
 
     @property
     def days(self) -> int:
@@ -23,15 +24,15 @@ class Period:
 
     @property
     def start(self) -> datetime:
-        return local_midnight(self.first)
+        return local_midnight(self.first, self.zone)
 
     @property
     def end(self) -> datetime:
-        return local_midnight(self.last + timedelta(days=1))
+        return local_midnight(self.last + timedelta(days=1), self.zone)
 
     def previous(self) -> "Period":
         last = self.first - timedelta(days=1)
-        return Period(last - timedelta(days=self.days - 1), last)
+        return Period(last - timedelta(days=self.days - 1), last, self.zone)
 
     def dates(self) -> list[date]:
         return [self.first + timedelta(days=i) for i in range(self.days)]
@@ -41,12 +42,12 @@ def timezone() -> ZoneInfo:
     return ZoneInfo(get_settings().analytics_timezone)
 
 
-def local_midnight(day: date) -> datetime:
-    return datetime.combine(day, time.min, tzinfo=timezone())
+def local_midnight(day: date, zone: ZoneInfo | None = None) -> datetime:
+    return datetime.combine(day, time.min, tzinfo=zone or timezone())
 
 
-def today() -> date:
-    return datetime.now(UTC).astimezone(timezone()).date()
+def today(zone: ZoneInfo | None = None) -> date:
+    return datetime.now(UTC).astimezone(zone or timezone()).date()
 
 
 def resolve_period(first: date | None, last: date | None) -> Period:
