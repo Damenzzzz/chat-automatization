@@ -105,6 +105,10 @@ class MessageOut(BaseModel):
     intent: str | None
     model: str | None
     latency_ms: int | None
+    tokens_in: int | None
+    tokens_out: int | None
+    cached_tokens: int | None
+    model_calls: int | None
     steps: list[dict[str, Any]]
     cards: list[CardOut]
 
@@ -398,6 +402,7 @@ async def load_row(db: AsyncSession, conversation_id: uuid.UUID) -> Any:
 def message_out(message: Message, products: dict[str, Product]) -> MessageOut:
     trace = message.trace or {}
     steps = list(trace.get("steps", []))
+    llm_calls = trace.get("llm_calls")
     send = next((s for s in steps if s.get("node") in ("send", "manager")), None)
     cards = [
         CardOut(
@@ -422,6 +427,10 @@ def message_out(message: Message, products: dict[str, Product]) -> MessageOut:
         intent=trace.get("intent"),
         model=message.model,
         latency_ms=message.latency_ms,
+        tokens_in=message.tokens_in,
+        tokens_out=message.tokens_out,
+        cached_tokens=message.cached_tokens,
+        model_calls=len(llm_calls) if isinstance(llm_calls, list) else None,
         steps=steps,
         cards=cards,
     )
