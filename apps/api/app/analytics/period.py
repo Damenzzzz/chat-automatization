@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.core.config import get_settings
 
@@ -40,6 +40,15 @@ class Period:
 
 def timezone() -> ZoneInfo:
     return ZoneInfo(get_settings().analytics_timezone)
+
+
+def shop_timezone(name: str | None) -> ZoneInfo:
+    if name:
+        try:
+            return ZoneInfo(name)
+        except (ZoneInfoNotFoundError, ValueError):
+            pass
+    return timezone()
 
 
 def local_midnight(day: date, zone: ZoneInfo | None = None) -> datetime:

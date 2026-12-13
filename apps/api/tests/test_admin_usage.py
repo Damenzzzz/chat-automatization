@@ -177,3 +177,15 @@ async def test_usage_by_local_day_and_without_charges(
         "average_reply_kzt": 10,
         "uncharged_pct": "50.00",
     }
+
+
+async def test_unknown_shop_timezone_falls_back(client: AsyncClient, admin_shop: uuid.UUID) -> None:
+    async with tenant_session(admin_shop) as session:
+        tenant = await session.get(Tenant, admin_shop)
+        assert tenant is not None
+        tenant.timezone = "Mars/Olympus"
+
+    response = await client.get(f"/admin/tenants/{admin_shop}/usage")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["timezone"] == get_settings().analytics_timezone

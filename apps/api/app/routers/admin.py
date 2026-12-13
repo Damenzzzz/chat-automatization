@@ -2,7 +2,6 @@ import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any, Literal, cast
-from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
@@ -10,7 +9,7 @@ from sqlalchemy import CursorResult, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.analytics.period import Period, timezone, today
+from app.analytics.period import Period, shop_timezone, today
 from app.auth.cookies import ACCESS_COOKIE, set_access_cookie
 from app.auth.deps import CurrentUser, Principal, require_role
 from app.auth.tokens import AccessClaims, create_access_token, revoke_access_token
@@ -119,7 +118,7 @@ async def tenant_usage(
         tenant = await session.get(Tenant, tenant_id)
         if tenant is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "tenant_not_found")
-        zone = ZoneInfo(tenant.timezone) if tenant.timezone else timezone()
+        zone = shop_timezone(tenant.timezone)
         last = today(zone)
         period = Period(last - timedelta(days=days - 1), last, zone)
         items, metrics = await collect_usage(session, tenant_id, period)
