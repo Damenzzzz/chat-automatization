@@ -319,3 +319,66 @@ async def test_http_concurrent_embed_and_clean_lifespan_shutdown() -> None:
     assert app.state.loader.done()
     assert app.state.hub._embed_batcher._worker is None
     assert app.state.hub._rerank_batcher._worker is None
+
+
+async def test_health_reports_batching_stats_without_request_texts() -> None:
+    app = create_app(_fake_settings(ml_batch_window_ms=30.0, ml_batch_max_texts=64))
+    marker = "текст-покупателя-маркер"
+
+    async with app.router.lifespan_context(app):
+        await app.state.loader
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            initial = (await client.get("/health")).json()["batching"]
+            assert initial == {
+                "window_ms": 30.0,
+                "embed": {
+                    "passes": 0,
+                    "requests": 0,
+                    "items": 0,
+                    "avg_batch_size": 0.0,
+                    "avg_items": 0.0,
+                },
+                "rerank": {
+                    "passes": 0,
+                    "requests": 0,
+                    "items": 0,
+                    "avg_batch_size": 0.0,
+                    "avg_items": 0.0,
+                },
+            }
+
+            await asyncio.gather(
+                *(
+                    client.post(
+                        "/embed",
+                        json={"texts": [f"{marker}-{i}"], "kind": "query"},
+                    )
+                    for i in range(4)
+                )
+            )
+            await asyncio.gather(
+                *(
+                    client.post(
+                        "/rerank",
+                        json={"query": f"{marker}-q{i}", "documents": ["d1", "d2"]},
+                    )
+                    for i in range(3)
+                )
+            )
+
+            health_resp = await client.get("/health")
+            assert marker not in health_resp.text
+            stats = health_resp.json()["batching"]
+
+            embed_stats = stats["embed"]
+            assert embed_stats["requests"] == 4
+            assert embed_stats["items"] == 4
+            assert 1 <= embed_stats["passes"] < 4
+            assert embed_stats["avg_batch_size"] == round(4 / embed_stats["passes"], 2)
+
+            rerank_stats = stats["rerank"]
+            assert rerank_stats["requests"] == 3
+            assert rerank_stats["items"] == 6
+            assert 1 <= rerank_stats["passes"] < 3
+            assert rerank_stats["avg_batch_size"] == round(3 / rerank_stats["passes"], 2)

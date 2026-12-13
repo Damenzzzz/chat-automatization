@@ -199,4 +199,9 @@ class ModelHub:
                 "loaded": self.asr is not None,
                 "error": self.asr_error,
             },
+            "batching": {
+                "window_ms": self.settings.ml_batch_window_ms,
+                "embed": self._embed_batcher.stats.snapshot(),
+                "rerank": self._rerank_batcher.stats.snapshot(),
+            },
         }
