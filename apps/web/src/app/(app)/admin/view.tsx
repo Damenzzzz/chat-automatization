@@ -10,15 +10,19 @@ import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { TextField } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
+import { Notice } from "@/components/ui/notice";
 import { Empty, LoadError, Loading, Page, PageHeader, Section } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { money } from "@/lib/format";
 
+import { TenantAction, type TenantActionKind } from "./tenant-action";
+
 const PAGE_SIZE = 25;
 const date = new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium" });
 
 type Tenant = Schemas["AdminTenantOut"];
+type Action = TenantActionKind | "journal";
 
 const statusLabels: Record<Tenant["status"], string> = {
   active: "Активен",
@@ -34,10 +38,10 @@ const statusStyles: Record<Tenant["status"], string> = {
 
 function TenantTable({
   items,
-  onJournal,
+  onAction,
 }: {
   items: Tenant[];
-  onJournal: (tenant: Tenant) => void;
+  onAction: (tenant: Tenant, action: Action) => void;
 }) {
   return (
     <table role="table" aria-label="Магазины" className="w-full text-left text-sm max-md:block">
@@ -98,9 +102,20 @@ function TenantTable({
               )}
             </td>
             <td role="cell" className="max-md:col-span-2 md:py-3">
-              <Button variant="secondary" onClick={() => onJournal(tenant)}>
-                Журнал
-              </Button>
+              <div className="grid max-w-[22rem] grid-cols-2 gap-2 md:flex md:flex-wrap max-md:[&>button]:px-1.5">
+                <Button variant="secondary" onClick={() => onAction(tenant, "topup")}>
+                  Пополнить
+                </Button>
+                <Button variant="secondary" onClick={() => onAction(tenant, "journal")}>
+                  Журнал
+                </Button>
+                <Button variant="ghost" onClick={() => onAction(tenant, "status")}>
+                  {tenant.status === "suspended" ? "Разблокировать" : "Заблокировать"}
+                </Button>
+                <Button variant="ghost" onClick={() => onAction(tenant, "impersonate")}>
+                  Войти как владелец
+                </Button>
+              </div>
             </td>
           </tr>
         ))}
@@ -111,7 +126,8 @@ function TenantTable({
 
 function Tenants() {
   const [{ q, offset }, setQuery] = useState({ q: "", offset: 0 });
-  const [journal, setJournal] = useState<Tenant | null>(null);
+  const [selected, setSelected] = useState<{ tenant: Tenant; action: Action } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const key = `/admin/tenants?q=${encodeURIComponent(q)}&offset=${offset}`;
   const { data, error, isLoading, mutate } = useSWR(key, () =>
     unwrap(api.GET("/admin/tenants", { params: { query: { q, limit: PAGE_SIZE, offset } } })),
@@ -123,9 +139,24 @@ function Tenants() {
     setQuery({ q: String(input ?? "").trim(), offset: 0 });
   }
 
+  function open(tenant: Tenant, action: Action) {
+    setNotice(null);
+    setSelected({ tenant, action });
+  }
+
+  function done(message: string) {
+    setNotice(message);
+    void mutate();
+  }
+
   return (
     <Page className="max-w-6xl">
       <PageHeader title="Администрирование" />
+      {notice && (
+        <Notice kind="success" className="mb-4 wrap-anywhere tnum">
+          {notice}
+        </Notice>
+      )}
       <Section title="Магазины">
         <form onSubmit={search} className="mb-4 flex items-end gap-2">
           <TextField
@@ -144,7 +175,7 @@ function Tenants() {
         {data && data.items.length === 0 && (
           <Empty title={q ? "Магазины не найдены" : "Магазинов пока нет"} />
         )}
-        {data && data.items.length > 0 && <TenantTable items={data.items} onJournal={setJournal} />}
+        {data && data.items.length > 0 && <TenantTable items={data.items} onAction={open} />}
         {data && (offset > 0 || data.next_offset !== null) && (
           <div className="mt-4 flex flex-wrap gap-2">
             <Button
@@ -166,11 +197,19 @@ function Tenants() {
           </div>
         )}
       </Section>
-      {journal && (
-        <Modal title={`Журнал «${journal.name}»`} onClose={() => setJournal(null)}>
-          <LedgerHistory tenantId={journal.id} admin />
-        </Modal>
-      )}
+      {selected &&
+        (selected.action === "journal" ? (
+          <Modal title={`Журнал «${selected.tenant.name}»`} onClose={() => setSelected(null)}>
+            <LedgerHistory tenantId={selected.tenant.id} admin />
+          </Modal>
+        ) : (
+          <TenantAction
+            tenant={selected.tenant}
+            action={selected.action}
+            onClose={() => setSelected(null)}
+            onSuccess={done}
+          />
+        ))}
     </Page>
   );
 }

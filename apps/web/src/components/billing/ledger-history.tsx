@@ -40,7 +40,6 @@ export function LedgerHistory({ tenantId, admin = false }: { tenantId: string; a
       path === "/admin/tenants/{tenant_id}/ledger"
         ? unwrap(api.GET(path, { params: { path: { tenant_id: id }, query: { before } } }))
         : unwrap(api.GET(path, { params: { query: { before } } })),
-    { revalidateFirstPage: false },
   );
   const items = data?.flatMap((page) => page.items) ?? [];
   const hasMore = Boolean(data?.at(-1)?.next_before);
