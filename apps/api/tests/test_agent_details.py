@@ -42,6 +42,8 @@ def test_details_reach_the_prompt() -> None:
 
 def test_details_are_clipped_and_optional() -> None:
     assert product_details(None, None) == {}
+    assert product_details(" \n", {"a": [], "b": {}, "c": " \t", "d": None}) == {}
+    assert product_details(None, {"x": 0, "y": False}) == {"attributes": "x: 0; y: False"}
     long = product_details("слово " * 200, {"a": "b" * 400})
     assert len(long["description"]) == 300
     assert long["description"].endswith("…")

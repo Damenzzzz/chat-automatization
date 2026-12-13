@@ -1,15 +1,26 @@
 import uuid
 
 import pytest
+from langchain_core.messages import HumanMessage
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.agent.prompt import ShopProfile
+from app.agent.respond import ai_message, build_messages, tool_message
 from app.agent.understand import Understanding
 from app.llm import LLMResponse, ToolCall, Usage
 from app.llm.fake import FakeLLM
 from tests.agent_helpers import make_agent, make_conversation, nodes
 from tests.fake_ml import make_shop
 
-CATALOG = [{"sku": "PN-001", "name": "Букет из 15 розовых пионов", "price": 32000, "stock": 6}]
+CATALOG = [
+    {
+        "sku": "PN-001",
+        "name": "Букет из 15 розовых пионов",
+        "price": 32000,
+        "stock": 6,
+        "description": "Пионы сорта Sarah Bernhardt",
+    }
+]
 
 
 def understood(intent: str = "product", lang: str = "ru", complexity: str = "low") -> Understanding:
@@ -43,7 +54,35 @@ async def test_tool_result_goes_back_to_model(shop: tuple[uuid.UUID, uuid.UUID])
     assert second[-2].tool_calls[0].signature == b"sig"
     assert second[-1].role == "tool"
     assert '"price": 32000' in second[-1].text
+    assert '"description": "Пионы сорта Sarah Bernhardt"' in second[-1].text
     assert "PN-001 «Букет из 15 розовых пионов» — 32 000 ₸" in second[-3].text
+    assert "Sarah Bernhardt" not in second[-3].text
+
+
+@pytest.mark.parametrize("price", [32000, 35000])
+def test_search_details_omitted_only_for_matching_product_facts(price: int) -> None:
+    product = {**CATALOG[0], "attributes": "высота: 50 см"}
+    tool_result = {**product, "price": price}
+    context = [{**product, "type": "product"}]
+    tool = tool_call("search_products", query="розовые пионы")
+    messages = build_messages(
+        ShopProfile(name="Цветы"),
+        [
+            HumanMessage("Есть розовые пионы?"),
+            ai_message(tool),
+            tool_message("search", "search_products", {"products": [tool_result]}),
+        ],
+        lang="ru",
+        intent="product",
+        slots=None,
+        context=context,
+        notes=[],
+    )
+    assert "Sarah Bernhardt" in messages[-1].text
+    assert "высота: 50 см" in messages[-1].text
+    assert ("Sarah Bernhardt" in messages[-3].text) == (price != 32000)
+    assert ("высота: 50 см" in messages[-3].text) == (price != 32000)
+    assert context == [{**product, "type": "product"}]
 
 
 async def test_tool_loop_stops_after_three_hops(shop: tuple[uuid.UUID, uuid.UUID]) -> None:
