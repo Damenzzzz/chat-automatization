@@ -1,6 +1,14 @@
+import uuid
+from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock, Mock
+
+import pytest
 
 from app.agent.evaluation import judge, render, summarize
+from app.agent.runtime import Agent, TurnResult
+from scripts import eval_agent
 
 CONTEXT = [
     {"type": "product", "id": "p1", "sku": "PN-001", "name": "Букет из 15 розовых пионов"},
@@ -77,6 +85,84 @@ def test_summary_and_report() -> None:
     report = render("2026-11-26", {"ответ": "m"}, summary, rows)
     assert "пройдено целиком: 50%" in report
     assert "- 2. [kk] «b» — намерение." in report
+
+
+async def test_report_counts_all_turns_from_llm_traces(monkeypatch: pytest.MonkeyPatch) -> None:
+    traces: list[dict[str, Any]] = [
+        {
+            "llm_calls": [
+                {
+                    "node": "understand",
+                    "tokens_in": 100,
+                    "cached_tokens": 20,
+                    "tokens_out": 15,
+                    "thought_tokens": 5,
+                    "cost_usd": "0.000045",
+                },
+                {
+                    "node": "respond",
+                    "tokens_in": 200,
+                    "cached_tokens": 80,
+                    "tokens_out": 40,
+                    "thought_tokens": 10,
+                    "cost_usd": "0.000160",
+                },
+                {
+                    "node": "respond",
+                    "tokens_in": 210,
+                    "cached_tokens": 75,
+                    "tokens_out": 25,
+                    "cost_usd": "0.000130",
+                },
+            ]
+        },
+        {
+            "llm_calls": [
+                {
+                    "node": "respond",
+                    "tokens_in": 120,
+                    "cached_tokens": 20,
+                    "tokens_out": 18,
+                    "thought_tokens": 3,
+                    "cost_usd": "0.000075",
+                }
+            ]
+        },
+        {"llm_calls": []},
+    ]
+    agent = Mock(spec=Agent)
+    agent.run = AsyncMock(
+        side_effect=[
+            TurnResult("Ответ", False, "smalltalk", "ru", usage=trace["llm_calls"])
+            for trace in traces
+        ]
+    )
+    agent.graph = SimpleNamespace(aget_state=AsyncMock(return_value=SimpleNamespace(values={})))
+    monkeypatch.setattr(eval_agent, "sandbox_conversation", AsyncMock(return_value=uuid.uuid4()))
+    rows = [
+        await eval_agent.run_scenario(agent, {"id": 1, "lang": "ru", "turns": ["a", "b"]}, "test"),
+        await eval_agent.run_scenario(agent, {"id": 2, "lang": "ru", "turns": ["c"]}, "test"),
+    ]
+
+    summary = summarize(rows)
+    assert rows[0]["turn_traces"] == traces[:2]
+    assert rows[0]["llm_usage"] == {
+        "calls_by_node": {"understand": 1, "respond": 3},
+        "tokens_in": 630,
+        "cached_tokens": 195,
+        "tokens_out": 98,
+        "thought_tokens": 18,
+        "cost_usd": Decimal("0.000410"),
+        "turn_cost_p50_usd": Decimal("0.000205"),
+        "unpriced_calls": 0,
+    }
+    assert summary["llm_usage"]["turn_cost_p50_usd"] == Decimal("0.000075")
+    assert summary["llm_usage"]["cost_usd"] == Decimal("0.000410")
+    report = render("2026-11-26", {"ответ": "m"}, summary, rows)
+    assert "медиана 0.000075, сумма по всем ходам 0.000410" in report
+    assert "| 1 | respond × 3, understand × 1 | 630 | 195 | 98 | 18 | 0.000410 |" in report
+    assert "| 2 | 0 | 0 | 0 | 0 | 0 | 0 |" in report
+    assert "| Итого | respond × 3, understand × 1 | 630 | 195 | 98 | 18 | 0.000410 |" in report
 
 
 def test_translated_name_counts_by_price() -> None:
