@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app import worker
 from app.agent import nodes as agent_nodes
 from app.agent.nodes import PAUSE_REPLY, AgentNodes
+from app.agent.respond import FALLBACK
 from app.agent.state import ChatState
 from app.agent.understand import Understanding
 from app.channels.gateway import FLUSH, Gateway, buffer_key
@@ -22,6 +23,7 @@ from app.channels.processor import Processor
 from app.channels.store import load_channel
 from app.channels.types import ChannelConfig, Media, OutgoingMessage, ProductCard
 from app.channels.web import WebAdapter, customer_id, sign_session, stream_key
+from app.core.config import get_settings
 from app.db.session import tenant_session
 from app.llm.fake import FakeLLM
 from app.models import Conversation, LedgerEntry, Message
@@ -97,14 +99,18 @@ async def build_turn(
     return ReviewTurn(processor, adapter, queue, llm, channel, _flush_args(queue))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="gate ставит mode=human до send, и повтор теряет PAUSE_REPLY",
-)
+@pytest.mark.parametrize("reason", ["no_balance", "rate_limit"])
 async def test_retry_after_zero_balance_gate_loses_pause_reply(
-    owner_engine: AsyncEngine, redis: Any, monkeypatch: pytest.MonkeyPatch
+    owner_engine: AsyncEngine, redis: Any, monkeypatch: pytest.MonkeyPatch, reason: str
 ) -> None:
-    turn = await build_turn(owner_engine, redis, funds=0, script=[])
+    funds = 0 if reason == "no_balance" else 1_000_000
+    turn = await build_turn(owner_engine, redis, funds=funds, script=[])
+    if reason == "rate_limit":
+
+        async def exhausted(self: AgentNodes, *args: Any) -> int:
+            return get_settings().bot_replies_per_hour
+
+        monkeypatch.setattr(AgentNodes, "bot_replies_last_hour", exhausted)
     cards = AgentNodes.cards
     failed = False
 
@@ -119,23 +125,40 @@ async def test_retry_after_zero_balance_gate_loses_pause_reply(
     with pytest.raises(Retry):
         await turn.flush(attempt=1)
     assert turn.adapter.sent == []
+    messages, _ = await turn.records()
+    async with tenant_session(turn.channel.tenant_id) as session:
+        conversation = await session.get(Conversation, messages[0].conversation_id)
+        assert conversation is not None and conversation.mode == "human"
+        assert conversation.paused_reason == reason
 
     assert await turn.flush(attempt=2) == "done"
     assert [m.text for _, m in turn.adapter.sent] == [PAUSE_REPLY["ru"]]
+    assert await turn.flush(attempt=3) == "empty"
+    _, charges = await turn.records()
+    assert charges == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="handoff переводит mode=human до send, повтор теряет ответ и потраченные токены LLM",
+@pytest.mark.parametrize(
+    ("script", "reply"),
+    [
+        ([HUMAN, "Менеджер скоро подключится."], "Менеджер скоро подключится."),
+        ([SMALLTALK, "Уточню у менеджера."], "Уточню у менеджера."),
+        ([SMALLTALK, "Это стоит 8888 ₸.", "Это стоит 9999 ₸."], FALLBACK["ru"]),
+    ],
+    ids=["handoff", "promise", "fallback"],
 )
 async def test_retry_after_handoff_loses_reply_and_llm_usage(
-    owner_engine: AsyncEngine, redis: Any, monkeypatch: pytest.MonkeyPatch
+    owner_engine: AsyncEngine,
+    redis: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    script: list[Any],
+    reply: str,
 ) -> None:
     turn = await build_turn(
         owner_engine,
         redis,
         text_body="позовите оператора пожалуйста",
-        script=[HUMAN, "Менеджер скоро подключится."],
+        script=script,
     )
     cards = AgentNodes.cards
     failed = False
@@ -150,13 +173,17 @@ async def test_retry_after_handoff_loses_reply_and_llm_usage(
     monkeypatch.setattr(AgentNodes, "cards", fail_once)
     with pytest.raises(Retry):
         await turn.flush(attempt=1)
-    assert len(turn.llm.calls) == 2
+    assert len(turn.llm.calls) == len(script)
 
     assert await turn.flush(attempt=2) == "done"
     messages, charges = await turn.records()
-    assert [m.text for _, m in turn.adapter.sent] == ["Менеджер скоро подключится."]
+    assert [m.text for _, m in turn.adapter.sent] == [reply]
     assert [m.role for m in messages] == ["customer", "bot"]
+    assert messages[1].tokens_in == 100 * len(script)
+    assert len(turn.llm.calls) == len(script)
     assert len(charges) == 1
+    assert charges[0].message_id == messages[1].id
+    assert await turn.flush(attempt=3) == "empty"
 
 
 @pytest.mark.xfail(

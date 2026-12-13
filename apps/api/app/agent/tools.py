@@ -5,7 +5,7 @@ from typing import Any
 
 import structlog
 from pydantic import ValidationError
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.args import ARGS, MAX_QTY, explain
@@ -16,7 +16,7 @@ from app.core.poke import poke
 from app.core.queue import Queue
 from app.db.session import tenant_session
 from app.llm import Tool, ToolCall
-from app.models import Conversation, Lead, Product
+from app.models import Conversation, Lead, Message, Product
 from app.search import ProductFilters, search_kb, search_products
 from app.search.types import KbHit, ProductHit, SearchML
 
@@ -222,6 +222,7 @@ class ToolBox:
     queue: Queue
     sandbox: bool = False
     lang: str | None = None
+    customer_message_id: uuid.UUID | None = None
 
     async def notify(self, event: str, payload: dict[str, Any]) -> None:
         if self.sandbox:
@@ -405,13 +406,26 @@ class ToolBox:
         basket = _basket(lines)
         return next((lead for lead in rows if _basket(lead.items) == basket), None)
 
-    async def handoff(self, reason: str) -> ToolOutcome:
+    async def handoff(self, reason: str, *, paused_reason: str | None = None) -> ToolOutcome:
         async with tenant_session(self.tenant_id) as session:
-            await session.execute(
-                update(Conversation)
+            conversation = await session.scalar(
+                select(Conversation)
                 .where(Conversation.id == self.conversation_id)
-                .values(mode="human")
+                .with_for_update(key_share=True)
             )
+            if conversation is not None and conversation.mode == "bot":
+                incoming = (
+                    await session.get(Message, self.customer_message_id)
+                    if self.customer_message_id
+                    else None
+                )
+                stored = (incoming.trace or {}) if incoming is not None else {}
+                if not stored.get("manager_takeover"):
+                    conversation.mode = "human"
+                    if paused_reason:
+                        conversation.paused_reason = paused_reason
+                    if incoming is not None:
+                        incoming.trace = {**stored, "bot_handoff": paused_reason or "handoff"}
         await self.notify(
             "handoff", {"conversation_id": str(self.conversation_id), "reason": reason}
         )

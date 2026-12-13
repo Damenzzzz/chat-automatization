@@ -356,6 +356,13 @@ class AgentNodes:
 
     async def pause_reason(self, state: ChatState) -> str | None:
         async with tenant_session(self.tenant(state)) as session:
+            previous = await session.scalar(
+                select(Message.trace["bot_handoff"].as_string()).where(
+                    Message.id == uuid.UUID(state["customer_message_id"])
+                )
+            )
+            if isinstance(previous, str) and previous in PAUSE_REASONS:
+                return previous
             balance = await get_balance(session)
             if balance <= 0 or balance < await estimated_reply_price(session):
                 return "no_balance"
@@ -377,13 +384,7 @@ class AgentNodes:
         if reason is None:
             await self.show_typing(state)
             return {"paused": None, "trace": step(state, "gate", ok=True)}
-        await self.toolbox(state).handoff(PAUSE_REASONS[reason])
-        async with tenant_session(self.tenant(state)) as session:
-            await session.execute(
-                update(Conversation)
-                .where(Conversation.id == uuid.UUID(state["conversation_id"]))
-                .values(paused_reason=reason)
-            )
+        await self.toolbox(state).handoff(PAUSE_REASONS[reason], paused_reason=reason)
         lang = detect_lang(last_human(state)) or "ru"
         return {
             "messages": [AIMessage(PAUSE_REPLY["kk" if lang == "kk" else "ru"])],
@@ -448,6 +449,7 @@ class AgentNodes:
         }
 
     def toolbox(self, state: ChatState) -> ToolBox:
+        customer_message_id = state.get("customer_message_id")
         return ToolBox(
             tenant_id=self.tenant(state),
             conversation_id=uuid.UUID(state["conversation_id"]),
@@ -455,6 +457,7 @@ class AgentNodes:
             queue=self.deps.queue,
             sandbox=bool(state.get("sandbox")),
             lang=state.get("lang"),
+            customer_message_id=uuid.UUID(customer_message_id) if customer_message_id else None,
         )
 
     async def retrieve(self, state: ChatState) -> dict[str, Any]:
