@@ -15,6 +15,7 @@
 
 - Только через `app.llm`: `get_llm()` → `LLM.generate(model, messages, tools=None, response_schema=None)` → текст, `tool_calls`, `parsed`, `usage`. Без `GEMINI_API_KEY` `get_llm()` возвращает `None` — код обязан работать и без модели.
 - Имена моделей — из настроек (`LLM_MODEL_ROUTER/REPLY/COMPLEX`), не строками в коде. Цены — `app/llm/pricing.py`, стоимость — `cost_usd(model, usage)` (Decimal).
+- Уровень размышлений — параметр `thinking` у `LLM.generate`, значения из `LLM_THINKING_ROUTER/REPLY/COMPLEX` (пусто — уровень модели). На 400 `GeminiLLM` один раз повторяет вызов без уровня и после удачи больше не шлёт его этой модели до перезапуска. Токены размышлений — `Usage.thought_tokens` ([ADR 0018](../../docs/adr/0018-llm-token-economy.md)).
 - Ретраи на 429/5xx/таймаут встроены в `GeminiLLM`. В тестах — `app.llm.fake.FakeLLM` со сценарием; фикстура `app` по умолчанию отключает LLM.
 
 ## Демо-режим
