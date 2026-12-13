@@ -18,7 +18,7 @@ const MIN_QUERY = 2;
 
 type Entry = { group: string; label: string; hint?: string; href: string };
 
-const PAGES: (Entry & { ownerOnly?: boolean })[] = [
+const PAGES: (Entry & { ownerOnly?: boolean; adminOnly?: boolean })[] = [
   { group: "Разделы", label: "Сегодня", href: "/overview" },
   { group: "Разделы", label: "Диалоги", href: "/dialogs" },
   { group: "Разделы", label: "Заявки", href: "/leads" },
@@ -28,6 +28,7 @@ const PAGES: (Entry & { ownerOnly?: boolean })[] = [
   { group: "Разделы", label: "Сервисы", href: "/services" },
   { group: "Разделы", label: "Каналы", href: "/channels", ownerOnly: true },
   { group: "Разделы", label: "Настройки", href: "/settings" },
+  { group: "Разделы", label: "Администрирование", href: "/admin", adminOnly: true },
   { group: "Действия", label: "Пополнить баланс", href: "/balance", ownerOnly: true },
   { group: "Действия", label: "Загрузить новый прайс", href: "/products?import=1" },
   { group: "Действия", label: "Добавить статью в базу знаний", href: "/knowledge?new=1" },
@@ -48,7 +49,7 @@ export function openPalette() {
 export function CommandPalette() {
   const dialog = useRef<HTMLDialogElement>(null);
   const router = useRouter();
-  const { isOwner } = useSession();
+  const { isOwner, isAdmin } = useSession();
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
   const [q, setQ] = useState("");
@@ -99,7 +100,10 @@ export function CommandPalette() {
   const entries = useMemo(() => {
     const needle = q.toLowerCase();
     const pages = PAGES.filter(
-      (page) => (!page.ownerOnly || isOwner) && page.label.toLowerCase().includes(needle),
+      (page) =>
+        (!page.ownerOnly || isOwner) &&
+        (!page.adminOnly || isAdmin) &&
+        page.label.toLowerCase().includes(needle),
     );
     if (!searching) return pages;
     const found: Entry[] = [
@@ -117,7 +121,7 @@ export function CommandPalette() {
       })),
     ];
     return [...found, ...pages];
-  }, [q, searching, isOwner, products.data, dialogs.data]);
+  }, [q, searching, isOwner, isAdmin, products.data, dialogs.data]);
 
   function close() {
     dialog.current?.close();

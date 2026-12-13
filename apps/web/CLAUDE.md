@@ -4,7 +4,7 @@
 
 Смысл оформления и токены — [docs/design-tokens.md](../../docs/design-tokens.md). Решения — [ADR 0007](../../docs/adr/0007-cabinet-api-access.md).
 
-- Страницы: `/` (лендинг с живым чатом демо-бота, `components/landing`), `/login`, `/signup`, `/setup?step=1..5`, `/overview` (экран «Сегодня»: очередь `components/overview/queue.tsx`, деньги и воронка), `/dialogs?id=&filter=`, `/leads`, `/products`, `/knowledge` (база знаний, `components/knowledge`), `/bot`, `/services` (`components/services`), `/channels`, `/balance`, `/settings`. `page.tsx` — серверный (metadata), `view.tsx` — клиентский.
+- Страницы: `/` (лендинг с живым чатом демо-бота, `components/landing`), `/login`, `/signup`, `/setup?step=1..5`, `/overview` (экран «Сегодня»: очередь `components/overview/queue.tsx`, деньги и воронка), `/dialogs?id=&filter=`, `/leads`, `/products`, `/knowledge` (база знаний, `components/knowledge`), `/bot`, `/services` (`components/services`), `/channels`, `/balance` (история операций — `components/billing/ledger-history.tsx`), `/settings`, `/admin` (только роль `admin`: магазины, пополнение, блокировка, вход от имени владельца; `isAdmin` из `useSession()`). `page.tsx` — серверный (metadata), `view.tsx` — клиентский.
 - Оформление: небо `sky` — действие и бот, солнце `sun` — «нужен человек», `ink` — текст и меню; разделы — белые `panel` на `canvas`; заголовки Geologica, текст Golos Text. Белый текст на `sky` не ставить.
 - `useSession()` отдаёт `me`/`shop` только после гидратации, иначе серверная и клиентская разметка расходятся.
 - Prettier сортирует классы по `globals.css`: новую утилиту коммитить вместе с файлами, которые её используют, или раньше них.
@@ -18,6 +18,7 @@
 - Типы без запущенного api: `app.openapi()` в JSON → `npx openapi-typescript файл.json -o src/lib/api/schema.d.ts`.
 - Ответ менеджера кладётся и в чекпоинт бота (`Agent.remember_manager_reply`), иначе после «Вернуть боту» бот его не знает.
 - Тесты кабинета: `npm test` (Vitest, Testing Library, jsdom; `vitest.config.mts`, файлы `*.test.ts(x)` рядом с кодом, время в UTC). Сеть не дёргать — `vi.mock("@/lib/api/client")`; проверять поведение и доступность, без снимков. Гоняются в CI и в `make test`.
+- Окно подтверждения — `components/ui/modal.tsx` (нативный `dialog`).
 - Примитивы — `components/ui`, свои, на нативных `button`, `label`, `select`, `dialog`. Новый шрифт проверять по таблице символов: `ә ғ қ ң ө ұ ү һ і` и ₸.
 - Новые страницы в запущенном `next dev` могут отдавать 404 до перезапуска. Новая зависимость в контейнере — `make up` (пересоздаёт анонимный том `node_modules`).
 

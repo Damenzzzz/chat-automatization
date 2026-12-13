@@ -1,4 +1,5 @@
 import math
+import uuid
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
 from zoneinfo import ZoneInfo
@@ -9,7 +10,7 @@ from sqlalchemy import func, select, text
 
 from app.auth.deps import Principal, TenantDb, require_role
 from app.billing.invoice import RequisitesNotConfiguredError, render_invoice, seller_from
-from app.billing.ledger import get_balance
+from app.billing.ledger import LedgerItemOut, get_balance, ledger_page_query
 from app.core.config import get_settings
 from app.models import LedgerEntry, Payment, Tenant
 
@@ -30,6 +31,27 @@ class BalanceOut(BaseModel):
     replies_7d: int
     days_left: int | None
     last_topup_kzt: int | None
+
+
+class LedgerPageOut(BaseModel):
+    items: list[LedgerItemOut]
+    next_before: uuid.UUID | None
+
+
+@router.get("/billing/ledger")
+async def billing_ledger(
+    principal: Owner,
+    db: TenantDb,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    before: Annotated[uuid.UUID | None, Query(description="Курсор next_before")] = None,
+) -> LedgerPageOut:
+    rows = (
+        (await db.execute(ledger_page_query(principal.tenant_id, limit, before))).mappings().all()
+    )
+    return LedgerPageOut(
+        items=[LedgerItemOut.model_validate(row) for row in rows[:limit]],
+        next_before=rows[limit - 1]["id"] if len(rows) > limit else None,
+    )
 
 
 def days_left(balance: int, spent: int, days: int = FORECAST_DAYS) -> int | None:

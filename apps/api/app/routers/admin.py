@@ -3,16 +3,16 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal, cast
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import CursorResult, select, update
+from sqlalchemy import CursorResult, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.cookies import ACCESS_COOKIE, set_access_cookie
 from app.auth.deps import CurrentUser, Principal, require_role
 from app.auth.tokens import AccessClaims, create_access_token, revoke_access_token
-from app.billing.ledger import get_balance, lock_ledger
+from app.billing.ledger import LedgerItemOut, get_balance, ledger_page_query, lock_ledger
 from app.billing.pricing import load_pricing
 from app.cli import SATUSHY_TENANT_ID
 from app.core.config import get_settings
@@ -23,6 +23,79 @@ from app.models import AuditLog, Conversation, LedgerEntry, Payment, PricingSett
 router = APIRouter(prefix="/admin", tags=["admin"])
 
 Admin = Annotated[Principal, Depends(require_role("admin"))]
+
+
+class AdminTenantOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    status: Literal["onboarding", "active", "suspended"]
+    created_at: datetime
+    balance_kzt: int
+    last_topup_at: datetime | None
+    spent_30d_kzt: int
+
+
+class AdminTenantsOut(BaseModel):
+    items: list[AdminTenantOut]
+    next_offset: int | None
+
+
+class AdminLedgerItemOut(LedgerItemOut):
+    id: uuid.UUID
+    provider: str | None
+    comment: str | None
+
+
+class AdminLedgerPageOut(BaseModel):
+    items: list[AdminLedgerItemOut]
+    next_before: uuid.UUID | None
+
+
+@router.get("/tenants")
+async def list_tenants(
+    admin: Admin,
+    q: Annotated[str, Query(max_length=200)] = "",
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+) -> AdminTenantsOut:
+    async with tenant_session(admin.tenant_id) as session:
+        rows = (
+            (
+                await session.execute(
+                    text(
+                        "SELECT * FROM admin_list_tenants(:q, :limit, :offset) "
+                        "ORDER BY created_at DESC, id DESC"
+                    ),
+                    {"q": q.strip(), "limit": limit + 1, "offset": offset},
+                )
+            )
+            .mappings()
+            .all()
+        )
+    return AdminTenantsOut(
+        items=[AdminTenantOut.model_validate(row) for row in rows[:limit]],
+        next_offset=offset + limit if len(rows) > limit else None,
+    )
+
+
+@router.get("/tenants/{tenant_id}/ledger")
+async def tenant_ledger(
+    tenant_id: uuid.UUID,
+    admin: Admin,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    before: Annotated[uuid.UUID | None, Query(description="Курсор next_before")] = None,
+) -> AdminLedgerPageOut:
+    async with tenant_session(tenant_id) as session:
+        if await session.get(Tenant, tenant_id) is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "tenant_not_found")
+        query = ledger_page_query(tenant_id, limit, before).add_columns(
+            Payment.provider, LedgerEntry.comment
+        )
+        rows = (await session.execute(query)).mappings().all()
+    return AdminLedgerPageOut(
+        items=[AdminLedgerItemOut.model_validate(row) for row in rows[:limit]],
+        next_before=rows[limit - 1]["id"] if len(rows) > limit else None,
+    )
 
 
 class ModelPriceIn(BaseModel):
