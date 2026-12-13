@@ -2,6 +2,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from httpx import AsyncClient
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.auth.identity import IdentityIn
@@ -68,3 +69,12 @@ async def test_admin_lists_tenants_with_balances_and_search(
     ]
     internal = (await client.get("/admin/tenants", params={"q": "Satushy"})).json()
     assert str(SATUSHY_TENANT_ID) not in {item["id"] for item in internal["items"]}
+
+
+async def test_tenant_list_is_closed_to_shop_sessions(owner_engine: AsyncEngine) -> None:
+    shop, *_ = await create_user(owner_engine, tenant_name=f"Лавка-{uuid.uuid4().hex}")
+    query = text("SELECT id FROM admin_list_tenants('', 100, 0)")
+    async with tenant_session(shop) as session:
+        assert (await session.execute(query)).all() == []
+    async with tenant_session(SATUSHY_TENANT_ID) as session:
+        assert shop in {row.id for row in await session.execute(query)}

@@ -33,7 +33,9 @@ def upgrade() -> None:
             FROM (
                 SELECT t.id, t.name, t.status, t.created_at
                 FROM public.tenants t
-                WHERE t.id <> '5a705e00-0000-4000-8000-000000000001'::uuid
+                WHERE current_setting('app.tenant_id', true)
+                      = '5a705e00-0000-4000-8000-000000000001'
+                  AND t.id <> '5a705e00-0000-4000-8000-000000000001'::uuid
                   AND strpos(lower(t.name), lower(search_name)) > 0
                 ORDER BY t.created_at DESC, t.id DESC
                 LIMIT page_limit OFFSET page_offset
