@@ -17,9 +17,13 @@ from app.catalog.mapping import header_match_score, known_field_matches, normali
 Row = list[Any]
 
 CSV_MAX_FIELD_BYTES = 10 * 1024 * 1024
+XLSX_MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
 HEADER_LOOKAHEAD = 30
 MAX_VERTICAL_MERGE = 500
 ZERO_PAD_FMT = re.compile(r"0{2,}")
+ARCHIVE_SHEET = re.compile(
+    r"(?:^|\s)(?:архив\w*|archiv\w*|стар(?:ый|ая|ое|ые)\d*|old\d*|копи[яи]\d*|copy\d*|backup\d*|бэкап\w*)(?:\s|$)"
+)
 BINARY_PREFIXES = (
     b"PK\x03\x04",
     b"PK\x05\x06",
@@ -231,11 +235,18 @@ def _buffer_header(
     return header_num, headers, width, rest
 
 
+def _is_archive_sheet(title: str) -> bool:
+    normalized = re.sub(r"[\W_]+", " ", title.lower()).strip()
+    return bool(ARCHIVE_SHEET.search(normalized))
+
+
 def _inspect_xlsx_xml(data: bytes) -> tuple[bool, bool]:
     has_formulas = False
     has_merges = False
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            if sum(info.file_size for info in zf.infolist()) > XLSX_MAX_UNCOMPRESSED_BYTES:
+                raise FileFormatError("bad_xlsx")
             for name in zf.namelist():
                 if name.startswith("xl/worksheets/sheet") and name.endswith(".xml"):
                     raw = zf.read(name)
@@ -348,8 +359,11 @@ def _open_xlsx_table(data: bytes) -> Table:
             f_wb = None
 
     try:
-        visible = [ws for ws in wb.worksheets if ws.sheet_state == "visible"]
-        sheets = visible or list(wb.worksheets)
+        sheets = [
+            ws
+            for ws in wb.worksheets
+            if ws.sheet_state == "visible" and not _is_archive_sheet(ws.title)
+        ]
         candidates: list[_SheetCandidate] = []
         for idx, ws in enumerate(sheets):
             f_ws = f_wb.worksheets[wb.worksheets.index(ws)] if f_wb is not None else None

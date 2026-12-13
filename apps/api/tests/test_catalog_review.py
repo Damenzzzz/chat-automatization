@@ -312,11 +312,7 @@ def test_banner_over_30_rows_raises_no_header() -> None:
         preview(data, "xlsx")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="reader._open_xlsx_table: склеивает лист 'Архив' с той же шапкой в активный каталог",
-)
-def test_xfail_archive_sheet_same_headers_merged() -> None:
+def test_archive_sheet_same_headers_not_merged() -> None:
     data = _multisheet(
         [
             ("Прайс", [["Артикул", "Наименование", "Цена"], ["A-1", "Пион", 5000]]),
@@ -327,11 +323,7 @@ def test_xfail_archive_sheet_same_headers_merged() -> None:
     assert rows == [["A-1", "Пион", 5000]]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="reader._open_xlsx_table: лист 'Архив' с лишней колонкой побеждает актуальный прайс",
-)
-def test_xfail_archive_sheet_extra_col_overrides_primary() -> None:
+def test_archive_sheet_extra_col_ignored() -> None:
     data = _multisheet(
         [
             ("Прайс", [["Артикул", "Наименование", "Цена"], ["A-1", "Пион", 5000]]),
@@ -343,6 +335,21 @@ def test_xfail_archive_sheet_extra_col_overrides_primary() -> None:
     )
     _, rows = preview(data, "xlsx")
     assert rows[0][2] == 5000
+
+    wb = Workbook()
+    ws_hidden = wb.active
+    assert ws_hidden is not None
+    ws_hidden.title = "Скрытый"
+    ws_hidden.sheet_state = "hidden"
+    ws_hidden.append(["Артикул", "Наименование", "Цена", "Причина"])
+    ws_hidden.append(["A-1", "Пион", 2000, "скрыт"])
+    ws_main = wb.create_sheet("Каталог")
+    ws_main.append(["Артикул", "Наименование", "Цена"])
+    ws_main.append(["A-1", "Пион", 5000])
+    buf = io.BytesIO()
+    wb.save(buf)
+    _, main_rows = preview(buf.getvalue(), "xlsx")
+    assert main_rows == [["A-1", "Пион", 5000]]
 
 
 def test_mapping_retail_beats_wholesale() -> None:
@@ -366,11 +373,7 @@ def test_mapping_kazakh_tauar_prefix_maps_attributes() -> None:
     assert fields["Тауар сипаттамасы"] == "description"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="reader._inspect_xlsx_xml: нет лимита распаковки zip-бомбы (55 КБ -> 50 МБ XML)",
-)
-def test_xfail_xlsx_zip_bomb_accepted() -> None:
+def test_xlsx_zip_bomb_rejected() -> None:
     base = xlsx_bytes([["Наименование", "Цена"], ["Пион", 5000]])
     bomb = io.BytesIO()
     with (
