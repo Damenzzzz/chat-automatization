@@ -348,7 +348,13 @@ async def test_trap_duplicates_and_summary_row_baseline(
         ["00123", "Дубль по артикулу", "10 000", "1"],
         [None, "Роза Эквадор", "5000", "в наличии"],
         [None, "роза   эквадор", "5000", "в наличии"],
+        ["-", "Пион с прочерком", "4000", "1"],
+        ["-", "Тюльпан с прочерком", "3000", "2"],
+        ["Артикул", "Наименование", "Цена", "Остаток"],
+        ["1.23E+5", "Сломанный артикул", "1000", "1"],
+        ["X" * 101, "Слишком длинный артикул", "1000", "1"],
         [None, "Всего", "17990", "5"],
+        [None, "Барлығы:", "17990", "5"],
     ]
     job_id, stats = await _ingest_file(
         client,
@@ -359,13 +365,62 @@ async def test_trap_duplicates_and_summary_row_baseline(
         XLSX,
         {k: v for k, v in STANDARD_MAPPING.items() if k in rows[0]},
     )
-    # Сейчас "Всего" попадает в каталог как товар:
-    assert stats["created"] == 3
-    assert stats["errors"] == 2
+    assert stats["created"] == 4
+    assert stats["errors"] == 7
     products = await _products_by_key(owner_engine, owner)
-    assert "00123" in products and products["00123"].sku == "00123"
-    assert "Всего" in products
+    assert set(products) == {"00123", "Роза Эквадор", "Пион с прочерком", "Тюльпан с прочерком"}
+    assert products["00123"].sku == "00123"
+    assert products["Пион с прочерком"].sku is None
 
     body = (await client.get(f"/ingest-jobs/{job_id}")).json()
-    assert len(body["errors"]) == 2
+    reasons = {e["row"]: e["reason"] for e in body["errors"]}
+    assert reasons[8] == "повтор строки заголовка пропущен"
+    assert "научной записи" in reasons[9]
+    assert "длиннее 100" in reasons[10]
+    assert reasons[11] == "итоговая строка пропущена"
+    assert reasons[12] == "итоговая строка пропущена"
     assert open_table(xlsx_bytes(rows), "xlsx").headers == rows[0]
+
+
+async def test_trap_second_table_and_header_only_ingest(
+    client: AsyncClient,
+    owner: uuid.UUID,
+    queue: RecordingQueue,
+    storage: MemoryStorage,
+    owner_engine: AsyncEngine,
+) -> None:
+    # Две таблицы на одном листе: вторая — с другими заголовками и контактами:
+    rows: list[list[Any]] = [
+        ["Артикул", "Наименование", "Цена", "Остаток"],
+        ["R-1", "Роза 50 см", "2500", ">10"],
+        [],
+        ["Менеджер", "Телефон", "Город", "Примечание"],
+        ["Айгерим", "87011234567", "Алматы", ""],
+    ]
+    job_id, stats = await _ingest_file(
+        client,
+        queue,
+        storage,
+        "two_tables.xlsx",
+        xlsx_bytes(rows),
+        XLSX,
+        {k: v for k, v in STANDARD_MAPPING.items() if k in rows[0]},
+    )
+    assert stats["created"] == 1
+    assert stats["errors"] == 2
+    body = (await client.get(f"/ingest-jobs/{job_id}")).json()
+    assert len(body["errors"]) == 2
+    products = await _products_by_key(owner_engine, owner)
+    assert list(products) == ["R1"]
+    assert products["R1"].stock is None
+
+    # Прямой запуск run_ingest на файле только с шапкой -> failed:
+    upload = await client.post(
+        "/catalog/uploads",
+        files={"file": ("only_hdr.csv", csv_bytes([["Наименование", "Цена"]]), "text/csv")},
+    )
+    hdr_job_id = upload.json()["id"]
+    await run_ingest(owner, uuid.UUID(hdr_job_id), storage)
+    hdr_body = (await client.get(f"/ingest-jobs/{hdr_job_id}")).json()
+    assert hdr_body["status"] == "failed"
+    assert "нет строк с товарами" in hdr_body["errors"][0]["reason"]

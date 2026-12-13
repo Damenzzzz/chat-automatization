@@ -1,3 +1,4 @@
+import re
 import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
@@ -29,6 +30,13 @@ log = structlog.get_logger()
 
 BATCH_SIZE = 500
 MAX_STORED_ERRORS = 1000
+MAX_SKU_LEN = 100
+MAX_CATEGORY_LEN = 200
+SUMMARY_ROW = re.compile(
+    r"^(?:всего|итого|итог|общий итог|подитог|барлығы|жиыны|total|subtotal|grand total)"
+    r"(?:\s*(?::|по\b|наименований\b|товаров\b|позиций\b|к оплате\b|\(шт\)|шт\b).*|\s*[:.\-–—]*)$",
+    re.IGNORECASE,
+)
 
 
 @dataclass
@@ -97,18 +105,35 @@ def parse_row(number: int, row: Row, index: dict[int, str]) -> ParsedRow:
     if name is None:
         raise NormalizeError("нет названия")
     sku = clean_sku(raw.get("sku"))
+    norm_sku = sku_norm(sku)
+    if norm_sku is None:
+        sku = None
+        if SUMMARY_ROW.fullmatch(name):
+            raise NormalizeError("итоговая строка пропущена")
+    elif sku is not None and len(sku) > MAX_SKU_LEN:
+        raise NormalizeError(f"артикул длиннее {MAX_SKU_LEN} символов")
+    category = clean_text(raw.get("category"))
+    if category is not None:
+        category = category[:MAX_CATEGORY_LEN]
     return ParsedRow(
         row=number,
         name=name[:500],
         sku=sku,
-        sku_norm=sku_norm(sku),
+        sku_norm=norm_sku,
         price=parse_price(raw.get("price")),
         stock=parse_stock(raw.get("stock")),
-        category=clean_text(raw.get("category")),
+        category=category,
         description=clean_text(raw.get("description")),
         images=parse_images(raw.get("image_url")),
         attributes=attributes,
     )
+
+
+def _is_repeated_header(row: Row, index: dict[int, str], headers: list[str]) -> bool:
+    mapped = [i for i in index if i < len(headers)]
+    if len(mapped) < 2:
+        return False
+    return all(clean_text(row[i]) == clean_text(headers[i]) for i in mapped)
 
 
 async def _existing(
@@ -245,30 +270,42 @@ async def run_ingest(tenant_id: uuid.UUID, job_id: uuid.UUID, storage: Storage) 
 
         seen: dict[tuple[str, str], int] = {}
         batch: list[ParsedRow] = []
-        for number, row in table.rows:
-            if is_empty(row):
-                progress.stats.skipped_empty += 1
-                continue
-            if progress.rows_done >= max_rows:
-                progress.error(number, f"превышен лимит {max_rows} строк, остальные пропущены")
-                break
-            progress.rows_done += 1
-            try:
-                parsed = parse_row(number, row, index)
-            except NormalizeError as exc:
-                progress.error(number, str(exc))
-                continue
-            if parsed.key in seen:
-                what = (
-                    f"артикула «{parsed.sku}»" if parsed.sku_norm else f"названия «{parsed.name}»"
-                )
-                progress.error(number, f"дубль {what}, уже был в строке {seen[parsed.key]}")
-                continue
-            seen[parsed.key] = number
-            batch.append(parsed)
-            if len(batch) >= BATCH_SIZE:
-                await _flush(tenant_id, job_id, source_id, batch, progress)
-                batch = []
+        try:
+            for number, row in table.rows:
+                if is_empty(row):
+                    progress.stats.skipped_empty += 1
+                    continue
+                if progress.rows_done >= max_rows:
+                    progress.error(number, f"превышен лимит {max_rows} строк, остальные пропущены")
+                    break
+                progress.rows_done += 1
+                if _is_repeated_header(row, index, table.headers):
+                    progress.error(number, "повтор строки заголовка пропущен")
+                    continue
+                try:
+                    parsed = parse_row(number, row, index)
+                except NormalizeError as exc:
+                    progress.error(number, str(exc))
+                    continue
+                if parsed.key in seen:
+                    what = (
+                        f"артикула «{parsed.sku}»"
+                        if parsed.sku_norm
+                        else f"названия «{parsed.name}»"
+                    )
+                    progress.error(number, f"дубль {what}, уже был в строке {seen[parsed.key]}")
+                    continue
+                seen[parsed.key] = number
+                batch.append(parsed)
+                if len(batch) >= BATCH_SIZE:
+                    await _flush(tenant_id, job_id, source_id, batch, progress)
+                    batch = []
+        finally:
+            close = getattr(table.rows, "close", None)
+            if callable(close):
+                close()
+        if progress.rows_done == 0 and progress.stats.errors == 0:
+            raise NormalizeError("в файле нет строк с товарами")
         await _flush(tenant_id, job_id, source_id, batch, progress)
     except Exception as exc:
         log.exception("catalog.ingest.failed", job_id=str(job_id))
