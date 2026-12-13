@@ -11,3 +11,4 @@
 - Новый тест с ответом бота на канале требует денег: `make_conversation` и `make_shop` пополняют магазин (`funds=0` — без денег).
 - Шрифт счёта — подмножество DejaVu в `app/billing/fonts` (кириллица, казахские буквы, ₸).
 - История операций: `GET /billing/ledger?limit=&before=` (владелец; дата, тип, сумма, номер счёта — без модели и себестоимости) и `GET /admin/tenants/{id}/ledger` (плюс способ оплаты и комментарий). Общий запрос — `ledger_page_query`, курсор `next_before` по `(created_at, id)` ([ADR 0019](../../../../docs/adr/0019-admin-console.md)).
+- Расход и маржа магазина для админа: `GET /admin/tenants/{id}/usage?days=` → `collect_usage` + `summarize_usage` (`app/billing/usage.py`). Выручка — списания из `ledger`, себестоимость — `messages.cost_usd` × текущий курс, округление вверх; дни — по `tenants.timezone`, иначе `ANALYTICS_TIMEZONE` (`shop_timezone`). Владельцу себестоимость и маржу не отдавать.
