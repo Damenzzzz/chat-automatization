@@ -112,7 +112,11 @@ def clip(value: str, limit: int = DETAILS_LIMIT) -> str:
 
 def product_details(description: str | None, attributes: dict[str, Any] | None) -> dict[str, str]:
     details: dict[str, str] = {}
-    pairs = [f"{k}: {v}" for k, v in (attributes or {}).items() if v not in (None, "")]
+    pairs = [
+        f"{k}: {v}"
+        for k, v in (attributes or {}).items()
+        if (v.strip() if isinstance(v, str) else v not in (None, [], {}))
+    ]
     if pairs:
         details["attributes"] = clip("; ".join(pairs))
     if description and description.strip():
@@ -165,7 +169,12 @@ def merge_context(
 
 
 def _public(item: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in item.items() if k not in ("type", "id", "sku_norm")}
+    return {
+        k: v
+        for k, v in item.items()
+        if k not in ("type", "id", "sku_norm")
+        and (k not in ("sku", "category") or (isinstance(v, str) and v.strip()))
+    }
 
 
 @dataclass

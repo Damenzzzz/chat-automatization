@@ -12,6 +12,8 @@ from app.llm import LLMResponse, Message, ToolCall
 
 LONG_DIALOG = 12
 HISTORY_LIMIT = 20
+PRODUCT_DETAILS = ("attributes", "description")
+PRODUCT_FACTS = ("sku", "name", "price", "stock", *PRODUCT_DETAILS)
 
 FALLBACK = {
     "ru": "Уточню этот вопрос у менеджера и вернусь с ответом.",
@@ -71,6 +73,42 @@ def _convert(message: AnyMessage) -> Message | None:
     return None
 
 
+def _tool_products(messages: list[AnyMessage]) -> list[dict[str, Any]]:
+    products: list[dict[str, Any]] = []
+    for message in messages:
+        if not isinstance(message, ToolMessage) or message.name not in (
+            "get_product",
+            "search_products",
+        ):
+            continue
+        try:
+            result = json.loads(str(message.content))
+        except ValueError:
+            continue
+        if isinstance(result, dict):
+            found = (
+                [result.get("product")] if message.name == "get_product" else result.get("products")
+            )
+            if isinstance(found, list):
+                products.extend(item for item in found if isinstance(item, dict))
+    return products
+
+
+def _prompt_context(
+    context: list[dict[str, Any]], messages: list[AnyMessage]
+) -> list[dict[str, Any]]:
+    products = _tool_products(messages)
+    if not products:
+        return context
+    return [
+        {k: v for k, v in item.items() if k not in PRODUCT_DETAILS}
+        if item.get("type") == "product"
+        and any(all(item.get(k) == p.get(k) for k in PRODUCT_FACTS) for p in products)
+        else item
+        for item in context
+    ]
+
+
 def build_messages(
     profile: ShopProfile,
     messages: list[AnyMessage],
@@ -90,10 +128,15 @@ def build_messages(
     ][-HISTORY_LIMIT:]
     out = [Message("system", system_prompt(profile))]
     out += [c for c in map(_convert, history) if c]
-    for index, message in enumerate(messages[start:]):
+    current = messages[start:]
+    for index, message in enumerate(current):
         if index == 0 and isinstance(message, HumanMessage):
             block = context_block(
-                lang=lang, intent=intent, slots=slots, context=context, notes=notes
+                lang=lang,
+                intent=intent,
+                slots=slots,
+                context=_prompt_context(context, current),
+                notes=notes,
             )
             out.append(Message("user", f"{block}\n\nСообщение покупателя:\n{message.content}"))
         elif converted := _convert(message):
