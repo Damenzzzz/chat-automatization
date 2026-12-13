@@ -1,7 +1,7 @@
 import asyncio
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from typing import Annotated, Any
 
 import structlog
@@ -77,8 +77,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         hub = ModelHub(settings)
         app.state.hub = hub
-        app.state.loader = asyncio.create_task(hub.load())
-        yield
+        loader = asyncio.create_task(hub.load())
+        app.state.loader = loader
+        try:
+            yield
+        finally:
+            if not loader.done():
+                loader.cancel()
+                with suppress(asyncio.CancelledError):
+                    await loader
+            await hub.aclose()
 
     app = FastAPI(title="Satushy ML", version="0.1.0", lifespan=lifespan)
 
