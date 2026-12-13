@@ -33,7 +33,7 @@ function Metric({ label, value, span }: { label: string; value: string; span?: b
 export function HowBotFound(props: TraceInput) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
-  const { model, latencyMs, tokensIn, tokensOut, cachedTokens, thoughtTokens, modelCalls } = props;
+  const { model, latencyMs, tokensIn, tokensOut, cachedTokens, modelCalls } = props;
   const summary = summarizeTrace(props);
 
   if (summary.isEmpty) {
@@ -62,7 +62,6 @@ export function HowBotFound(props: TraceInput) {
     tokensIn != null ||
     tokensOut != null ||
     (cachedTokens != null && cachedTokens > 0) ||
-    (thoughtTokens != null && thoughtTokens > 0) ||
     latencyMs != null ||
     Boolean(model);
 
@@ -113,9 +112,6 @@ export function HowBotFound(props: TraceInput) {
               {tokensOut != null && <Metric label="Токены выход" value={count(tokensOut)} />}
               {cachedTokens != null && cachedTokens > 0 && (
                 <Metric label="Из кэша" value={count(cachedTokens)} />
-              )}
-              {thoughtTokens != null && thoughtTokens > 0 && (
-                <Metric label="Размышления" value={count(thoughtTokens)} />
               )}
               {latencyMs != null && <Metric label="Время" value={formatSeconds(latencyMs)} />}
               {model && <Metric label="Модель" value={model} span />}

@@ -32,7 +32,6 @@ export type TraceInput = {
   tokensIn?: number | null;
   tokensOut?: number | null;
   cachedTokens?: number | null;
-  thoughtTokens?: number | null;
   modelCalls?: number | null;
   delivered?: boolean | null;
 };
@@ -556,7 +555,7 @@ export function summarizeTrace(input: TraceInput): TraceSummary {
     statusLabel = isWeak && !unanswered ? "неуверенно" : "не знал ответа";
   } else if (isShortcut) {
     status = "shortcut";
-    statusLabel = "без роутера";
+    statusLabel = "простой ход";
   }
 
   const lines = steps
