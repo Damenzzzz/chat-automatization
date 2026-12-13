@@ -116,7 +116,7 @@ async def test_turn_charges_all_model_calls(
     turn = await agent.run(
         tenant_id=tenant_id,
         conversation_id=conversation_id,
-        text="привет",
+        text="как дела",
         channel_id=uuid.uuid4(),
         customer_external_id="customer",
         external_id="message",

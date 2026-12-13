@@ -46,7 +46,7 @@ async def test_concurrent_replies_never_overdraw_the_shop(
             left.run(
                 tenant_id=tenant_id,
                 conversation_id=first,
-                text="привет",
+                text="как дела",
                 channel_id=uuid.uuid4(),
                 customer_external_id="first",
                 external_id="first",
@@ -54,7 +54,7 @@ async def test_concurrent_replies_never_overdraw_the_shop(
             right.run(
                 tenant_id=tenant_id,
                 conversation_id=second,
-                text="привет",
+                text="как дела",
                 channel_id=uuid.uuid4(),
                 customer_external_id="second",
                 external_id="second",

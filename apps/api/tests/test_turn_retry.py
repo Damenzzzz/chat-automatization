@@ -65,7 +65,9 @@ async def buffered_turn(owner_engine: AsyncEngine, redis: Redis) -> BufferedTurn
     outbound = Outbound({"telegram": adapter})
     agent, queue = await make_agent(llm, channels=outbound)
     processor = Processor(redis, queue, agent, outbound)
-    assert await Gateway(redis, queue).accept(channel, incoming(channel_id, "message-1"))
+    assert await Gateway(redis, queue).accept(
+        channel, incoming(channel_id, "message-1", "как дела")
+    )
     function, args = queue.jobs.pop()
     assert function == FLUSH
     tenant, channel_str, key, seq = args
@@ -223,13 +225,13 @@ async def test_recovery_keeps_new_arrivals_out_of_the_delivered_batch(
     channel = await load_channel(UUID(channel_id))
     assert channel is not None
     assert await Gateway(redis, buffered_turn.queue).accept(
-        channel, incoming(channel.id, "message-2", "добрый день")
+        channel, incoming(channel.id, "message-2", "что нового")
     )
     next_turn = (tenant, channel_id, key, seq + 1)
     assert await worker.flush_customer({"processor": buffered_turn.processor}, *next_turn) == "done"
     messages, charges = await buffered_turn.records()
     assert [(message.role, message.content) for message in messages] == [
-        ("customer", "привет"),
+        ("customer", "как дела"),
         ("bot", REPLY),
     ]
     assert len(charges) == 1
@@ -239,7 +241,7 @@ async def test_recovery_keeps_new_arrivals_out_of_the_delivered_batch(
 
     assert await worker.flush_customer({"processor": buffered_turn.processor}, *next_turn) == "done"
     messages, charges = await buffered_turn.records()
-    assert [message.content for message in messages] == ["привет", REPLY, "добрый день", REPLY]
+    assert [message.content for message in messages] == ["как дела", REPLY, "что нового", REPLY]
     assert len(charges) == 2
 
 
