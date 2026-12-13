@@ -70,7 +70,7 @@ async def test_model_still_calling_tools_after_limit_goes_to_check(
 
 @pytest.mark.parametrize(
     ("complexity", "model", "thinking"),
-    [("low", "gemini-3.5-flash-lite", "low"), ("high", "gemini-3.6-flash", None)],
+    [("low", "gemini-3.5-flash-lite", "minimal"), ("high", "gemini-3.6-flash", None)],
 )
 async def test_model_cascade_by_complexity(
     shop: tuple[uuid.UUID, uuid.UUID], complexity: str, model: str, thinking: str | None
@@ -78,7 +78,7 @@ async def test_model_cascade_by_complexity(
     llm = FakeLLM([understood("smalltalk", complexity=complexity), "Здравствуйте!"])
     agent, _ = await make_agent(llm)
     await agent.run(tenant_id=shop[0], conversation_id=shop[1], text="помогите с выбором")
-    assert llm.calls[0].thinking == "low"
+    assert llm.calls[0].thinking == "minimal"
     assert llm.calls[1].model == model
     assert llm.calls[1].thinking == thinking
 

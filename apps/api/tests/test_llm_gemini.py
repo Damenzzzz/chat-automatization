@@ -170,6 +170,10 @@ async def test_second_thinking_400_fails_without_another_retry() -> None:
     assert len(models.calls) == 2 and sleeps == []
     assert models.calls[1]["config"].thinking_config is None
 
+    models.outcomes.append(_response(gt.Part(text="ok")))
+    await llm.generate("test-invalid-thinking-request", USER, thinking="low")
+    assert models.calls[2]["config"].thinking_config.thinking_level == gt.ThinkingLevel.LOW
+
 
 async def test_gives_up_after_max_retries() -> None:
     models = FakeModels(*[errors.ServerError(500, {"error": {"message": "x"}})] * 3)

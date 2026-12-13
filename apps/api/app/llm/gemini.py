@@ -177,9 +177,10 @@ class GeminiLLM:
         config = self._config(system, tools, response_schema)
 
         attempt = 0
+        dropped = False
         while attempt <= self.max_retries:
             request_config = config
-            if thinking and model not in _thinking_unsupported:
+            if thinking and not dropped and model not in _thinking_unsupported:
                 try:
                     level = gt.ThinkingLevel(thinking)
                 except ValueError as exc:
@@ -201,9 +202,7 @@ class GeminiLLM:
                     and isinstance(exc, errors.APIError)
                     and exc.code == 400
                 ):
-                    if model not in _thinking_unsupported:
-                        _thinking_unsupported.add(model)
-                        log.warning("llm.thinking_unsupported", model=model)
+                    dropped = True
                     continue
                 if not _is_retryable(exc) or attempt == self.max_retries:
                     log.warning("llm.error", model=model, attempt=attempt, error=repr(exc))
@@ -214,6 +213,9 @@ class GeminiLLM:
                 attempt += 1
                 continue
 
+            if dropped and model not in _thinking_unsupported:
+                _thinking_unsupported.add(model)
+                log.warning("llm.thinking_unsupported", model=model)
             result = parse_response(model, raw, response_schema)
             log.info(
                 "llm.call",

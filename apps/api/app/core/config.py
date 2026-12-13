@@ -8,6 +8,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 DEV_SECRET_PREFIX = "dev-only"  # noqa: S105
 
 
+ThinkingLevel = Literal["", "minimal", "low", "medium", "high"]
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -31,9 +34,9 @@ class Settings(BaseSettings):
     llm_model_router: str = "gemini-3.1-flash-lite"
     llm_model_reply: str = "gemini-3.5-flash-lite"
     llm_model_complex: str = "gemini-3.6-flash"
-    llm_thinking_router: str = "low"
-    llm_thinking_reply: str = "low"
-    llm_thinking_complex: str = ""
+    llm_thinking_router: ThinkingLevel = "minimal"
+    llm_thinking_reply: ThinkingLevel = "minimal"
+    llm_thinking_complex: ThinkingLevel = ""
     llm_timeout: float = 30.0
     llm_max_retries: int = 3
 
