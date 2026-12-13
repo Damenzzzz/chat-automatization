@@ -15,6 +15,7 @@ export const config = {
     "/dialogs",
     "/leads",
     "/products",
+    "/knowledge",
     "/bot",
     "/services",
     "/channels",
