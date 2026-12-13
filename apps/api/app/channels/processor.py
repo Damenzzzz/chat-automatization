@@ -266,6 +266,13 @@ class Processor:
             return
         message = IncomingMessage.model_validate_json(raw[-1])
         async with tenant_session(channel.tenant_id) as session:
+            mode = await session.scalar(
+                select(Conversation.mode)
+                .where(Conversation.id == conversation_id)
+                .with_for_update(key_share=True)
+            )
+            if mode != "bot":
+                return
             trace = await session.scalar(
                 select(Message.trace).where(
                     Message.conversation_id == conversation_id,
@@ -273,18 +280,21 @@ class Processor:
                     Message.external_id == message.external_id,
                 )
             )
-        if trace and (trace.get("delivery") or trace.get("answered")):
-            return
-        await self.finish_batch(channel, key, len(raw))
-        delivered = True
-        try:
-            await self.outbound.send(
-                channel.id, message.customer_external_id, OutgoingMessage(text=GIVE_UP_REPLY)
-            )
-        except ChannelError as exc:
-            delivered = False
-            log.warning("channel.give_up_send_failed", channel_id=str(channel.id), error=str(exc))
-        async with tenant_session(channel.tenant_id) as session:
+            if trace and (
+                trace.get("delivery") or trace.get("answered") or trace.get("manager_takeover")
+            ):
+                return
+            await self.finish_batch(channel, key, len(raw))
+            delivered = True
+            try:
+                await self.outbound.send(
+                    channel.id, message.customer_external_id, OutgoingMessage(text=GIVE_UP_REPLY)
+                )
+            except ChannelError as exc:
+                delivered = False
+                log.warning(
+                    "channel.give_up_send_failed", channel_id=str(channel.id), error=str(exc)
+                )
             session.add(
                 Message(
                     tenant_id=channel.tenant_id,

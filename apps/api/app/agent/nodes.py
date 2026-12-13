@@ -120,7 +120,9 @@ class AgentNodes:
         recalled: list[dict[str, Any]] = []
         async with tenant_session(self.tenant(state)) as session:
             mode = await session.scalar(
-                select(Conversation.mode).where(Conversation.id == conversation_id)
+                select(Conversation.mode)
+                .where(Conversation.id == conversation_id)
+                .with_for_update(key_share=True)
             )
             shop_paused = not state.get("sandbox") and bool(
                 await session.scalar(
@@ -219,7 +221,7 @@ class AgentNodes:
             return "uncertain"
         if delivery == "sent":
             return "sent"
-        if delivery in ("done", "uncertain"):
+        if delivery in ("done", "uncertain") or stored.get("manager_takeover"):
             return "done"
         recorded = await session.scalar(
             select(Message.id)
@@ -706,7 +708,26 @@ class AgentNodes:
         message = OutgoingMessage(text=reply, cards=await self.cards(state, reply))
         await self.reserve_delivery(state)
         try:
-            await channels.send(uuid.UUID(channel_id), customer, message)
+            async with tenant_session(self.tenant(state)) as session:
+                mode = await session.scalar(
+                    select(Conversation.mode)
+                    .where(Conversation.id == uuid.UUID(state["conversation_id"]))
+                    .with_for_update(key_share=True)
+                )
+                incoming = await session.get(Message, uuid.UUID(state["customer_message_id"]))
+                stored = (incoming.trace or {}) if incoming is not None else {}
+                if stored.get("manager_takeover") or (
+                    mode == "human" and not state.get("human_mode")
+                ):
+                    if incoming is not None:
+                        incoming.trace = {**stored, "delivery": "done"}
+                    return {
+                        "reply": None,
+                        "human_mode": mode == "human",
+                        "messages": [RemoveMessage(id=state["messages"][-1].id or "")],
+                        "trace": step(state, "send", delivered=False, reason="manager_takeover"),
+                    }
+                await channels.send(uuid.UUID(channel_id), customer, message)
         except ChannelError as exc:
             log.warning("agent.send_failed", channel_id=channel_id, error=str(exc))
             trace = step(state, "send", delivered=False, error=str(exc))
@@ -809,6 +830,11 @@ class AgentNodes:
                 trace = [*trace[:-1], {**trace[-1], "charge": charged}]
                 message.trace = {**(message.trace or {}), "steps": trace}
                 alert = await balance_alert(session, self.tenant(state), charge)
+            await session.execute(
+                update(Conversation)
+                .where(Conversation.id == conversation_id)
+                .values(last_message_at=func.now())
+            )
             if customer_id := state.get("customer_message_id"):
                 await session.execute(
                     update(Message)
@@ -817,11 +843,6 @@ class AgentNodes:
                     )
                     .values(trace={"delivery": "done", "answered": not state.get("send_failed")})
                 )
-            await session.execute(
-                update(Conversation)
-                .where(Conversation.id == conversation_id)
-                .values(last_message_at=func.now())
-            )
             if unanswered:
                 session.add(
                     Unanswered(

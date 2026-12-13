@@ -101,6 +101,8 @@ def build_graph(
     g.add_edge("tools", "respond")
     g.add_conditional_edges("guard_out", after_check, ["send", "respond", "fallback"])
     g.add_edge("fallback", "send")
-    g.add_edge("send", "meter")
+    g.add_conditional_edges(
+        "send", lambda state: END if state.get("reply") is None else "meter", [END, "meter"]
+    )
     g.add_edge("meter", END)
     return g.compile(checkpointer=checkpointer)

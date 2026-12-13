@@ -514,11 +514,26 @@ def own_user(principal: Principal) -> uuid.UUID | None:
 async def set_mode(
     db: AsyncSession, conversation_id: uuid.UUID, mode: str, assignee: uuid.UUID | None
 ) -> None:
-    row = await load_row(db, conversation_id)
-    conversation: Conversation = row[0]
+    conversation = await db.scalar(
+        select(Conversation)
+        .where(Conversation.id == conversation_id)
+        .with_for_update(key_share=True)
+    )
+    if conversation is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "conversation_not_found")
     conversation.mode = mode
     conversation.paused_reason = None
     conversation.assignee_id = assignee
+    if mode == "human":
+        incoming = await db.scalar(
+            select(Message)
+            .where(Message.conversation_id == conversation_id, Message.role == "customer")
+            .order_by(Message.created_at.desc())
+            .limit(1)
+            .with_for_update()
+        )
+        if incoming is not None:
+            incoming.trace = {**(incoming.trace or {}), "manager_takeover": True}
     await db.flush()
     await poke(conversation.tenant_id)
 

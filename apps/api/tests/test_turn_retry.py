@@ -5,6 +5,7 @@ from uuid import UUID
 
 import pytest
 from arq import Retry
+from httpx import AsyncClient
 from redis.asyncio import Redis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -21,11 +22,12 @@ from app.channels.store import load_channel
 from app.channels.types import ChannelConfig, ProductCard
 from app.core.config import get_settings
 from app.db.session import tenant_session
+from app.llm import LLMResponse
 from app.llm.fake import FakeLLM
 from app.models import Conversation, LedgerEntry, Message
 from tests.agent_helpers import make_agent
 from tests.channel_helpers import RecordingAdapter, incoming, make_channel
-from tests.conftest import RecordingQueue
+from tests.conftest import FakeSender, RecordingQueue, create_user, login
 from tests.fake_ml import make_shop
 
 SMALLTALK = Understanding(lang="ru", intent="smalltalk", complexity="low")
@@ -281,3 +283,67 @@ async def test_lost_redis_lease_does_not_start_a_second_turn(
     assert [message.text for _, message in buffered_turn.adapter.sent] == [REPLY]
     assert len(charges) == 1
     assert len(buffered_turn.llm.calls) == 2
+
+
+@pytest.mark.parametrize(
+    ("reply", "fail_send", "release"),
+    [
+        (REPLY, False, False),
+        ("Уточню у менеджера.", False, False),
+        (REPLY, True, False),
+        (REPLY, False, True),
+    ],
+    ids=["reply", "bot-handoff", "last-retry", "manager-release"],
+)
+async def test_manager_takeover_stops_an_inflight_bot_reply(
+    buffered_turn: BufferedTurn,
+    client: AsyncClient,
+    sender: FakeSender,
+    owner_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+    reply: str,
+    fail_send: bool,
+    release: bool,
+) -> None:
+    tenant_id = UUID(buffered_turn.args[0])
+    _, manager, phone = await create_user(owner_engine, role="manager", tenant_id=tenant_id)
+    assert (await login(client, sender, phone)).status_code == 200
+    buffered_turn.llm.script[:] = [SMALLTALK, reply]
+    entered = asyncio.Event()
+    finish = asyncio.Event()
+    generate = buffered_turn.llm.generate
+
+    async def paused(*args: Any, **kwargs: Any) -> LLMResponse:
+        if kwargs.get("response_schema") is None:
+            entered.set()
+            await finish.wait()
+        return await generate(*args, **kwargs)
+
+    async def fail_before_send(self: AgentNodes, state: ChatState, reply: str) -> list[ProductCard]:
+        raise RuntimeError("воркер упал до отправки")
+
+    monkeypatch.setattr(buffered_turn.llm, "generate", paused)
+    if fail_send:
+        monkeypatch.setattr(AgentNodes, "cards", fail_before_send)
+    async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
+        attempt = worker.FLUSH_MAX_TRIES if fail_send else 1
+        turn = tasks.create_task(buffered_turn.flush(attempt=attempt))
+        await entered.wait()
+        messages, _ = await buffered_turn.records()
+        assert len(messages) == 1
+        conversation_id = messages[0].conversation_id
+        takeover = await client.post(f"/conversations/{conversation_id}/takeover")
+        assert takeover.status_code == 200
+        assert takeover.json()["mode"] == "human"
+        assert takeover.json()["assignee_id"] == str(manager)
+        if release:
+            assert (
+                await client.post(f"/conversations/{conversation_id}/release")
+            ).status_code == 200
+        finish.set()
+        assert await turn == ("failed" if fail_send else "done")
+
+    messages, charges = await buffered_turn.records()
+    assert [message.role for message in messages] == ["customer"]
+    assert buffered_turn.adapter.sent == []
+    assert charges == []
