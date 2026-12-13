@@ -1,12 +1,28 @@
 import csv
 import io
+import sys
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
+from itertools import islice
 from typing import Any
 
 from openpyxl import load_workbook
 
+from app.catalog.mapping import known_field_matches
+
 Row = list[Any]
+
+CSV_MAX_FIELD_BYTES = 10 * 1024 * 1024
+BINARY_PREFIXES = (
+    b"PK\x03\x04",
+    b"PK\x05\x06",
+    b"\xd0\xcf\x11\xe0",
+    b"%PDF",
+    b"\x89PNG",
+    b"\xff\xd8\xff",
+    b"GIF8",
+)
 
 
 class FileFormatError(Exception):
@@ -14,21 +30,70 @@ class FileFormatError(Exception):
 
 
 def _decode(data: bytes) -> str:
+    if data.startswith(BINARY_PREFIXES):
+        raise FileFormatError("bad_csv")
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        try:
+            text = data.decode("utf-16")
+        except UnicodeDecodeError as exc:
+            raise FileFormatError("unknown_encoding") from exc
+        if "\x00" in text:
+            raise FileFormatError("bad_csv")
+        return text
     for encoding in ("utf-8-sig", "cp1251"):
         try:
-            return data.decode(encoding)
+            text = data.decode(encoding)
         except UnicodeDecodeError:
             continue
+        if "\x00" in text:
+            raise FileFormatError("bad_csv")
+        return text
     raise FileFormatError("unknown_encoding")
 
 
+def _detect_delimiter(text: str) -> str:
+    sample = text[:65536]
+    best_score: tuple[int, int, int] = (0, 0, 0)
+    best_delim = ","
+    for delim in (";", "\t", ","):
+        try:
+            rows = [
+                r
+                for r in islice(
+                    csv.reader(
+                        io.StringIO(sample), delimiter=delim, quotechar='"', doublequote=True
+                    ),
+                    40,
+                )
+                if not is_empty(r)
+            ]
+        except csv.Error:
+            continue
+        widths = [len(r) for r in rows if len(r) >= 2]
+        if not widths:
+            continue
+        mode_w, mode_count = Counter(widths).most_common(1)[0]
+        header_hits = max((known_field_matches(r) for r in rows[:20]), default=0)
+        score = (header_hits, mode_count, mode_w)
+        if score > best_score:
+            best_score = score
+            best_delim = delim
+    return best_delim
+
+
 def _csv_rows(data: bytes) -> tuple[Iterator[Row], int]:
+    csv.field_size_limit(max(csv.field_size_limit(), min(sys.maxsize, CSV_MAX_FIELD_BYTES)))
     text = _decode(data)
-    try:
-        dialect: Any = csv.Sniffer().sniff(text[:4096], delimiters=",;\t")
-    except csv.Error:
-        dialect = csv.excel
-    return csv.reader(io.StringIO(text), dialect), text.count("\n") + 1
+    delimiter = _detect_delimiter(text)
+    reader = csv.reader(io.StringIO(text), delimiter=delimiter, quotechar='"', doublequote=True)
+
+    def rows() -> Iterator[Row]:
+        try:
+            yield from reader
+        except csv.Error as exc:
+            raise FileFormatError("bad_csv") from exc
+
+    return rows(), text.count("\n") + 1
 
 
 def _xlsx_rows(data: bytes) -> tuple[Iterator[Row], int | None]:
@@ -95,4 +160,6 @@ def preview(data: bytes, file_type: str, limit: int = 5) -> tuple[list[str], lis
         sample.append(row)
         if len(sample) >= limit:
             break
+    if not sample:
+        raise FileFormatError("no_data_rows")
     return table.headers, sample
