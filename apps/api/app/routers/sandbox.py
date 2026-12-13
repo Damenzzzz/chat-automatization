@@ -39,6 +39,10 @@ class AutotestIn(BaseModel):
     count: int = Field(20, ge=1, le=30)
 
 
+def _public_usage(entry: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in entry.items() if key != "thought_tokens"}
+
+
 @router.post("/chat")
 async def chat(body: ChatIn, principal: Member, agent: AgentDep, redis: RedisDep) -> ChatOut:
     per_hour = get_settings().sandbox_messages_per_hour
@@ -57,7 +61,7 @@ async def chat(body: ChatIn, principal: Member, agent: AgentDep, redis: RedisDep
         intent=turn.intent,
         lang=turn.lang,
         trace=turn.trace,
-        usage=turn.usage,
+        usage=[_public_usage(entry) for entry in turn.usage],
     )
 
 
@@ -74,6 +78,10 @@ async def run_autotest(
     per_hour = get_settings().sandbox_autotests_per_hour
     await limit(redis, f"sandbox:autotest:{principal.tenant_id}", per_hour, 3600)
     try:
-        return await autotest(agent, llm, principal.tenant_id, (body or AutotestIn()).count)
+        report = await autotest(agent, llm, principal.tenant_id, (body or AutotestIn()).count)
     except LLMError as exc:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "llm_failed") from exc
+    report["plan_usage"] = _public_usage(report["plan_usage"])
+    for item in report["items"]:
+        item["usage"] = [_public_usage(entry) for entry in item["usage"]]
+    return report

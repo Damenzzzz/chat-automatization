@@ -61,7 +61,9 @@ async def test_bot_reply_is_charged_with_cost_and_message(owner_engine: AsyncEng
     await topup(owner_engine, tenant_id, 1000)
     agent, _ = await make_agent(llm=_llm())
 
-    turn = await agent.run(tenant_id=tenant_id, conversation_id=conversation_id, text="привет")
+    turn = await agent.run(
+        tenant_id=tenant_id, conversation_id=conversation_id, text="привет, подскажите"
+    )
 
     row = await _ledger_row(owner_engine, tenant_id)
     assert row.message_role == "bot"
@@ -84,7 +86,10 @@ async def test_sandbox_never_charges(owner_engine: AsyncEngine) -> None:
     await topup(owner_engine, tenant_id, 1000)
     agent, _ = await make_agent(llm=_llm())
     await agent.run(
-        tenant_id=tenant_id, conversation_id=conversation_id, text="привет", sandbox=True
+        tenant_id=tenant_id,
+        conversation_id=conversation_id,
+        text="привет, подскажите",
+        sandbox=True,
     )
     assert await charges(owner_engine, tenant_id) == []
 
@@ -106,7 +111,7 @@ async def test_undelivered_reply_is_not_charged(owner_engine: AsyncEngine) -> No
     await agent.run(
         tenant_id=tenant_id,
         conversation_id=conversation_id,
-        text="привет",
+        text="привет, подскажите",
         channel_id=channel_id,
         customer_external_id="c1",
     )

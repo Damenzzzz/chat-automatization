@@ -104,6 +104,14 @@ async def _voice_turn(conversation: tuple[uuid.UUID, uuid.UUID, uuid.UUID], ml: 
     )
 
 
+async def test_voice_greeting_keeps_router(
+    conversation: tuple[uuid.UUID, uuid.UUID, uuid.UUID],
+) -> None:
+    turn = await _voice_turn(conversation, FakeML(transcript="Сәлем!"))
+    assert [entry["node"] for entry in turn.usage] == ["understand", "respond"]
+    assert next(s for s in turn.trace if s["node"] == "understand")["source"] == "llm"
+
+
 async def test_catalog_words_are_passed_to_recognition_as_hints(
     conversation: tuple[uuid.UUID, uuid.UUID, uuid.UUID], owner_engine: AsyncEngine
 ) -> None:
@@ -188,7 +196,7 @@ async def test_failure_flag_does_not_leak_into_next_turn(
     conversation: tuple[uuid.UUID, uuid.UUID, uuid.UUID],
 ) -> None:
     tenant_id, conversation_id, channel_id = conversation
-    llm = FakeLLM([UNDERSTOOD, "Напишите текстом.", UNDERSTOOD, "Здравствуйте!"])
+    llm = FakeLLM([UNDERSTOOD, "Напишите текстом.", "Здравствуйте!"])
     agent, _ = await make_agent(
         llm=llm, ml=FakeML(fail=True), channels=Outbound({"telegram": RecordingAdapter()})
     )
@@ -201,7 +209,7 @@ async def test_failure_flag_does_not_leak_into_next_turn(
     await agent.run(text="", media=[VOICE], **common)
     turn = await agent.run(text="привет", **common)
     assert "transcribe" not in nodes(turn.trace)
-    assert "не удалось разобрать" not in llm.calls[3].messages[-1].text
+    assert "не удалось разобрать" not in llm.calls[2].messages[-1].text
 
 
 async def test_human_mode_voice_is_transcribed_for_manager_without_reply(

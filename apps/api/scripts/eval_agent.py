@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from app.agent.checkpoint import get_checkpointer
-from app.agent.evaluation import judge, render, summarize
+from app.agent.evaluation import judge, render, summarize, summarize_llm_usage
 from app.agent.nodes import AgentDeps
 from app.agent.runtime import Agent
 from app.agent.sandbox import sandbox_conversation
@@ -30,6 +30,7 @@ class SilentQueue:
 async def run_scenario(agent: Agent, item: dict[str, Any], tag: str) -> dict[str, Any]:
     conversation_id = await sandbox_conversation(DEMO_TENANT_ID, f"eval-{tag}-{item['id']}")
     latency: list[float] = []
+    turn_traces: list[dict[str, Any]] = []
     result = None
     for text in item["turns"]:
         started = time.perf_counter()
@@ -37,6 +38,7 @@ async def run_scenario(agent: Agent, item: dict[str, Any], tag: str) -> dict[str
             tenant_id=DEMO_TENANT_ID, conversation_id=conversation_id, text=text, sandbox=True
         )
         latency.append((time.perf_counter() - started) * 1000)
+        turn_traces.append({"llm_calls": result.usage})
     if result is None:
         raise SystemExit(f"в сценарии {item['id']} нет сообщений")
     state = await agent.graph.aget_state({"configurable": {"thread_id": str(conversation_id)}})
@@ -55,6 +57,8 @@ async def run_scenario(agent: Agent, item: dict[str, Any], tag: str) -> dict[str
         "checks": judge(item.get("expect", {}), item["lang"], turn),
         "fallback": any(t.get("node") == "fallback" for t in result.trace),
         "latency_ms": latency,
+        "turn_traces": turn_traces,
+        "llm_usage": summarize_llm_usage(turn_traces),
     }
 
 

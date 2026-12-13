@@ -8,14 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.agent.nodes import AgentNodes
 from app.agent.state import ChatState
 from app.agent.tools import ToolBox
-from app.agent.understand import Understanding
 from app.channels.types import OutgoingMessage
 from app.llm.fake import FakeLLM
 from tests.agent_helpers import make_agent, make_conversation
 from tests.conftest import RecordingQueue
 from tests.fake_ml import FakeML, make_shop
-
-SMALLTALK = Understanding(lang="ru", intent="smalltalk", complexity="low")
 
 
 class Sent:
@@ -49,7 +46,7 @@ async def _charges(engine: AsyncEngine, tenant_id: uuid.UUID) -> int:
 
 async def test_repeated_turn_is_answered_once(owner_engine: AsyncEngine) -> None:
     tenant_id, conversation_id = await make_conversation(owner_engine)
-    agent, _ = await make_agent(FakeLLM([SMALLTALK, "Здравствуйте!"]))
+    agent, _ = await make_agent(FakeLLM(["Здравствуйте!"]))
     turn: dict[str, Any] = {
         "tenant_id": tenant_id,
         "conversation_id": conversation_id,
@@ -79,7 +76,7 @@ async def test_sent_reply_is_recorded_without_second_send(
     monkeypatch.setattr(AgentNodes, "meter", flaky)
     tenant_id, conversation_id = await make_conversation(owner_engine)
     sent = Sent()
-    agent, _ = await make_agent(FakeLLM([SMALLTALK, "Здравствуйте!"]), channels=sent)
+    agent, _ = await make_agent(FakeLLM(["Здравствуйте!"]), channels=sent)
     turn: dict[str, Any] = {
         "tenant_id": tenant_id,
         "conversation_id": conversation_id,

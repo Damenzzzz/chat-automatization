@@ -277,7 +277,7 @@ async def test_delivery_failure_keeps_reply_and_records_trace(
     tenant_id, channel_id = shop
     gateway, queue, channel = await _gateway(channel_id, redis)
     await gateway.accept(channel, incoming(channel_id, "m1", "привет"))
-    llm = FakeLLM([UNDERSTOOD, "Здравствуйте!"])
+    llm = FakeLLM(["Здравствуйте!"])
     processor, _, _ = await _processor(redis, llm=llm, adapter=RecordingAdapter(fail=True))
 
     assert await processor.flush(*_flush_args(queue)) == "done"

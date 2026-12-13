@@ -29,6 +29,7 @@ class ShopLLM:
         messages: Sequence[Message],
         tools: Sequence[Tool] | None = None,
         response_schema: type[BaseModel] | None = None,
+        thinking: str | None = None,
     ) -> LLMResponse:
         self.calls.append((model, response_schema))
         parsed: BaseModel | None = None
@@ -81,9 +82,9 @@ async def test_sandbox_chat_keeps_session(
         [
             Understanding(lang="ru", intent="product", complexity="low"),
             "Розовые пионы — 32 000 ₸.",
-            Understanding(lang="ru", intent="smalltalk", complexity="low"),
             "Пожалуйста!",
-        ]
+        ],
+        usage=Usage(100, 10, thought_tokens=5),
     )
     app.dependency_overrides[get_llm] = lambda: llm
     first = await client.post("/sandbox/chat", json={"message": "пионы?", "session_id": "s1"})
@@ -94,10 +95,12 @@ async def test_sandbox_chat_keeps_session(
     body = first.json()
     assert body["reply"] == "Розовые пионы — 32 000 ₸."
     assert body["intent"] == "product"
+    assert len(body["usage"]) == 2
+    assert all("thought_tokens" not in entry for entry in body["usage"])
     assert [s["node"] for s in body["trace"]][-1] == "meter"
     assert second.json()["conversation_id"] == body["conversation_id"]
     assert other.json()["conversation_id"] != body["conversation_id"]
-    assert len(llm.calls[3].messages) == 4
+    assert len(llm.calls[2].messages) == 4
 
     async with owner_engine.connect() as conn:
         sandbox = await conn.scalar(
@@ -131,6 +134,8 @@ async def test_autotest_judges_answers(
     body: dict[str, Any] = response.json()
     assert body["total"] == 2
     assert body["correct"] == 1
+    assert "thought_tokens" not in body["plan_usage"]
+    assert all("thought_tokens" not in entry for item in body["items"] for entry in item["usage"])
     verdicts = {item["question"]: item for item in body["items"]}
     assert verdicts["Сколько стоят розовые пионы?"]["correct"] is True
     assert verdicts["Жеткізу бар ма?"]["reason"] == "нет цены"

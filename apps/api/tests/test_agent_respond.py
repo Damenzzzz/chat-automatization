@@ -69,16 +69,18 @@ async def test_model_still_calling_tools_after_limit_goes_to_check(
 
 
 @pytest.mark.parametrize(
-    ("complexity", "model"),
-    [("low", "gemini-3.5-flash-lite"), ("high", "gemini-3.6-flash")],
+    ("complexity", "model", "thinking"),
+    [("low", "gemini-3.5-flash-lite", "minimal"), ("high", "gemini-3.6-flash", None)],
 )
 async def test_model_cascade_by_complexity(
-    shop: tuple[uuid.UUID, uuid.UUID], complexity: str, model: str
+    shop: tuple[uuid.UUID, uuid.UUID], complexity: str, model: str, thinking: str | None
 ) -> None:
     llm = FakeLLM([understood("smalltalk", complexity=complexity), "Здравствуйте!"])
     agent, _ = await make_agent(llm)
-    await agent.run(tenant_id=shop[0], conversation_id=shop[1], text="привет")
+    await agent.run(tenant_id=shop[0], conversation_id=shop[1], text="помогите с выбором")
+    assert llm.calls[0].thinking == "minimal"
     assert llm.calls[1].model == model
+    assert llm.calls[1].thinking == thinking
 
 
 async def test_long_dialog_switches_to_complex_model(shop: tuple[uuid.UUID, uuid.UUID]) -> None:
@@ -97,14 +99,17 @@ async def test_long_dialog_switches_to_complex_model(shop: tuple[uuid.UUID, uuid
     assert history.count("model") == 6
 
 
-@pytest.mark.parametrize(("lang", "phrase"), [("kk", "казахском"), ("ru", "русском")])
+@pytest.mark.parametrize(
+    ("lang", "phrase", "text", "reply"),
+    [("kk", "казахском", "салем", "Сәлеметсіз бе!"), ("ru", "русском", "привет", "Здравствуйте!")],
+)
 async def test_customer_language_is_in_prompt(
-    shop: tuple[uuid.UUID, uuid.UUID], lang: str, phrase: str
+    shop: tuple[uuid.UUID, uuid.UUID], lang: str, phrase: str, text: str, reply: str
 ) -> None:
-    llm = FakeLLM([understood("smalltalk", lang=lang), "Сәлеметсіз бе!"])
+    llm = FakeLLM([reply])
     agent, _ = await make_agent(llm)
-    await agent.run(tenant_id=shop[0], conversation_id=shop[1], text="сәлем")
-    messages = llm.calls[1].messages
+    await agent.run(tenant_id=shop[0], conversation_id=shop[1], text=text)
+    messages = llm.calls[0].messages
     assert messages[0].role == "system"
     assert f"Отвечай на {phrase} языке ({lang})." in messages[-1].text
 

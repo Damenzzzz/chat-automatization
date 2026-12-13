@@ -14,12 +14,19 @@ from app.agent.graph import MAX_RETRIES, MAX_TOOL_HOPS
 from app.agent.guard import NO_TERMS, check_reply, promises_manager
 from app.agent.llmcall import call_llm
 from app.agent.prompt import load_profile
-from app.agent.respond import FALLBACK, ai_message, build_messages, pick_model, tool_message
+from app.agent.respond import (
+    FALLBACK,
+    ai_message,
+    build_messages,
+    pick_model_and_thinking,
+    tool_message,
+)
 from app.agent.session import new_session
 from app.agent.state import ChatState, step
 from app.agent.tools import TOOLS, ToolBox, merge_context, product_item
 from app.agent.understand import (
     MAX_INPUT_CHARS,
+    SMALLTALK_SHORTCUT,
     Understanding,
     heuristic,
     is_injection,
@@ -165,6 +172,7 @@ class AgentNodes:
             **fresh,
             "recent_products": [c["id"] for c in recalled],
             "follow_up": False,
+            "smalltalk_shortcut": False,
             "kb_query": None,
             "search_notes": [],
             "duplicate": None,
@@ -346,16 +354,20 @@ class AgentNodes:
         if state.get("flagged"):
             result = heuristic(text).model_copy(update={"intent": "offtopic"})
             source = "guard"
+        elif not state.get("media") and SMALLTALK_SHORTCUT.fullmatch(text.strip()):
+            result, source = heuristic(text), "shortcut"
         elif self.deps.llm is None:
             result, source = heuristic(text), "heuristic"
         else:
+            settings = get_settings()
             try:
                 response, entry = await call_llm(
                     self.deps.llm,
                     "understand",
-                    get_settings().llm_model_router,
+                    settings.llm_model_router,
                     router_messages(state.get("messages", []), text),
                     schema=Understanding,
+                    thinking=settings.llm_thinking_router or None,
                 )
                 usage.append(entry)
                 if not isinstance(response.parsed, Understanding):
@@ -373,6 +385,7 @@ class AgentNodes:
             "search_query": result.search_query or text,
             "kb_query": result.kb_query if result.intent in ("product", "order") else None,
             "follow_up": result.follow_up,
+            "smalltalk_shortcut": source == "shortcut",
             "usage": usage,
             "trace": step(
                 state,
@@ -507,7 +520,7 @@ class AgentNodes:
         async with tenant_session(self.tenant(state)) as session:
             profile = await load_profile(session, self.tenant(state))
         history = state.get("messages", [])
-        model = pick_model(get_settings(), state.get("complexity"), history)
+        model, thinking = pick_model_and_thinking(get_settings(), state.get("complexity"), history)
         hops = state.get("tool_hops", 0)
         prompt = build_messages(
             profile,
@@ -525,7 +538,10 @@ class AgentNodes:
                 "respond",
                 model,
                 prompt,
-                tools=TOOLS if hops < MAX_TOOL_HOPS else None,
+                tools=TOOLS
+                if hops < MAX_TOOL_HOPS and not state.get("smalltalk_shortcut")
+                else None,
+                thinking=thinking,
             )
         except LLMError as exc:
             log.warning("agent.respond_failed", error=str(exc))

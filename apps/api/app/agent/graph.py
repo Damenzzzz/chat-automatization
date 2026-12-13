@@ -68,7 +68,10 @@ def after_lookup(state: ChatState) -> str:
 def after_respond(state: ChatState) -> str:
     last = state["messages"][-1]
     wants_tool = bool(getattr(last, "tool_calls", None))
-    return "tools" if wants_tool and state.get("tool_hops", 0) < MAX_TOOL_HOPS else "guard_out"
+    tools_allowed = state.get("tool_hops", 0) < MAX_TOOL_HOPS and not state.get(
+        "smalltalk_shortcut"
+    )
+    return "tools" if wants_tool and tools_allowed else "guard_out"
 
 
 def after_check(state: ChatState) -> str:

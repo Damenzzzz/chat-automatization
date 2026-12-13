@@ -134,7 +134,9 @@ async def test_reply_costing_more_than_balance_never_goes_negative(
     await topup(owner_engine, tenant_id, 2)
     agent, _ = await make_agent(llm=_expensive_llm())
 
-    first = await agent.run(tenant_id=tenant_id, conversation_id=conversation_id, text="привет")
+    first = await agent.run(
+        tenant_id=tenant_id, conversation_id=conversation_id, text="привет, подскажите"
+    )
 
     assert first.reply == "Здравствуйте!"
     assert await balance(owner_engine, tenant_id) == 0
@@ -149,7 +151,7 @@ async def test_reply_costing_more_than_balance_never_goes_negative(
 
 async def test_sandbox_works_with_empty_balance(owner_engine: AsyncEngine) -> None:
     tenant_id, conversation_id = await make_conversation(owner_engine, funds=0)
-    agent, _ = await make_agent(llm=FakeLLM([SMALLTALK, "Здравствуйте!"]))
+    agent, _ = await make_agent(llm=FakeLLM(["Здравствуйте!"]))
     turn = await agent.run(
         tenant_id=tenant_id, conversation_id=conversation_id, text="привет", sandbox=True
     )
@@ -239,7 +241,7 @@ async def test_meter_raises_alert_when_reply_crosses_threshold(owner_engine: Asy
     await topup(owner_engine, tenant_id, 2)
     agent, queue = await make_agent(llm=_expensive_llm())
 
-    await agent.run(tenant_id=tenant_id, conversation_id=conversation_id, text="привет")
+    await agent.run(tenant_id=tenant_id, conversation_id=conversation_id, text="привет, подскажите")
 
     owner_jobs = [args for name, args in queue.jobs if name == NOTIFY_OWNER]
     assert len(owner_jobs) == 1

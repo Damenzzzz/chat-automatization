@@ -7,7 +7,6 @@ from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.agent.understand import Understanding
 from app.channels.gateway import FLUSH
 from app.channels.outbound import Outbound
 from app.channels.processor import Processor
@@ -282,7 +281,7 @@ async def test_reply_reaches_stream_end_to_end(
     monkeypatch.setattr(widget, "SSE_MAX_SECONDS", 0.2)
     monkeypatch.setattr(widget, "SSE_BLOCK_MS", 50)
     await client.post(f"/widget/{key}/messages", json=_message(), headers=HEADERS)
-    llm = FakeLLM([Understanding(lang="ru", intent="smalltalk", complexity="low"), "Здравствуйте!"])
+    llm = FakeLLM(["Здравствуйте!"])
     outbound = Outbound({"web": WebAdapter()})
     agent, agent_queue = await make_agent(llm=llm, channels=outbound)
     processor = Processor(redis, agent_queue, agent, outbound)

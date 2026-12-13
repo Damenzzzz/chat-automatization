@@ -29,6 +29,7 @@ class ChatState(TypedDict, total=False):
     search_notes: list[str]
     recent_products: list[str]
     follow_up: bool
+    smalltalk_shortcut: bool
     tool_hops: int
     retries: int
     check_ok: bool

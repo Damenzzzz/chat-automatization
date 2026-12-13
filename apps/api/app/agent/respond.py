@@ -29,10 +29,12 @@ def dialog_length(messages: list[AnyMessage]) -> int:
     )
 
 
-def pick_model(settings: Settings, complexity: str | None, messages: list[AnyMessage]) -> str:
+def pick_model_and_thinking(
+    settings: Settings, complexity: str | None, messages: list[AnyMessage]
+) -> tuple[str, str | None]:
     if complexity == "high" or dialog_length(messages) > LONG_DIALOG:
-        return settings.llm_model_complex
-    return settings.llm_model_reply
+        return settings.llm_model_complex, settings.llm_thinking_complex or None
+    return settings.llm_model_reply, settings.llm_thinking_reply or None
 
 
 def turn_start(messages: list[AnyMessage]) -> int:

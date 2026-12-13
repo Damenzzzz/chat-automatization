@@ -1,13 +1,16 @@
 """Проверки ответа бота для сценарного замера (scripts/eval_agent.py)."""
 
 import statistics
+from collections import Counter
 from collections.abc import Sequence
+from decimal import Decimal
 from typing import Any
 
 from app.agent.guard import numbers
 from app.channels.outgoing import mentioned_products
 
 CHECKS = ("intent", "lang", "products", "kb", "reply", "handoff", "unanswered", "clean")
+TOKEN_FIELDS = ("tokens_in", "cached_tokens", "tokens_out", "thought_tokens")
 CHECK_NAMES = {
     "intent": "намерение",
     "lang": "язык ответа",
@@ -60,6 +63,32 @@ def judge(expect: dict[str, Any], lang: str, turn: dict[str, Any]) -> dict[str, 
     return checks
 
 
+def summarize_llm_usage(traces: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    calls_by_node: Counter[str] = Counter()
+    tokens = dict.fromkeys(TOKEN_FIELDS, 0)
+    turn_costs: list[Decimal] = []
+    unpriced_calls = 0
+    for trace in traces:
+        turn_cost = Decimal(0)
+        for call in trace.get("llm_calls", []):
+            calls_by_node[call["node"]] += 1
+            for field in TOKEN_FIELDS:
+                tokens[field] += call.get(field, 0)
+            cost = call.get("cost_usd")
+            if cost is None:
+                unpriced_calls += 1
+            else:
+                turn_cost += Decimal(cost)
+        turn_costs.append(turn_cost)
+    return {
+        "calls_by_node": dict(calls_by_node),
+        **tokens,
+        "cost_usd": sum(turn_costs, Decimal(0)),
+        "turn_cost_p50_usd": statistics.median(turn_costs) if turn_costs else Decimal(0),
+        "unpriced_calls": unpriced_calls,
+    }
+
+
 def summarize(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
     by_check: dict[str, dict[str, float]] = {}
     for name in CHECKS:
@@ -68,6 +97,7 @@ def summarize(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
             by_check[name] = {"n": len(values), "rate": sum(values) / len(values)}
     passed = [all(r["checks"].values()) for r in rows]
     latency = [ms for r in rows for ms in r.get("latency_ms", [])]
+    traces = [trace for r in rows for trace in r.get("turn_traces", [])]
     return {
         "scenarios": len(rows),
         "passed": sum(passed) / (len(passed) or 1),
@@ -75,10 +105,14 @@ def summarize(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
         "fallbacks": sum(1 for r in rows if r.get("fallback")) / (len(rows) or 1),
         "latency_p50": statistics.median(latency) if latency else 0.0,
         "latency_max": max(latency) if latency else 0.0,
+        "llm_usage": summarize_llm_usage(traces),
     }
 
 
-def render(date: str, models: dict[str, str], summary: dict[str, Any], rows: list[Any]) -> str:
+def render(
+    date: str, models: dict[str, str], summary: dict[str, Any], rows: Sequence[dict[str, Any]]
+) -> str:
+    total_usage = summary["llm_usage"]
     lines = [
         f"# Качество ответов бота — {date}",
         "",
@@ -90,12 +124,36 @@ def render(date: str, models: dict[str, str], summary: dict[str, Any], rows: lis
         f" Ответ заменён шаблоном «уточню у менеджера»: {summary['fallbacks']:.0%}.",
         f"Время хода: медиана {summary['latency_p50'] / 1000:.1f} с,"
         f" максимум {summary['latency_max'] / 1000:.1f} с.",
+        f"Стоимость хода в USD по ценам из трассировки — медиана"
+        f" {total_usage['turn_cost_p50_usd']:f}, сумма по всем ходам {total_usage['cost_usd']:f}.",
         "",
         "| Проверка | Сценариев | Успешно |",
         "| --- | ---: | ---: |",
     ]
     for name, value in summary["checks"].items():
         lines.append(f"| {CHECK_NAMES[name]} | {value['n']} | {value['rate']:.0%} |")
+    lines += [
+        "",
+        "## Расход по сценариям",
+        "",
+        "Данные по всем ходам из `trace.llm_calls`. В `tokens_out` входят `thought_tokens`.",
+        "",
+        "| Сценарий | Вызовы по узлам | " + " | ".join(TOKEN_FIELDS) + " | cost_usd |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    usages = [
+        (str(row["id"]), row.get("llm_usage") or summarize_llm_usage(row.get("turn_traces", [])))
+        for row in rows
+    ]
+    for scenario, usage in [*usages, ("Итого", total_usage)]:
+        by_node = ", ".join(
+            f"{node} × {count}" for node, count in sorted(usage["calls_by_node"].items())
+        )
+        cost = f"{usage['cost_usd']:f}"
+        if usage["unpriced_calls"]:
+            cost += f" ({usage['unpriced_calls']} без цены)"
+        cells = [scenario, by_node or "0", *(str(usage[field]) for field in TOKEN_FIELDS), cost]
+        lines.append("| " + " | ".join(cells) + " |")
     lines += ["", "## Не прошли", ""]
     failed = [r for r in rows if not all(r["checks"].values())]
     for r in failed:

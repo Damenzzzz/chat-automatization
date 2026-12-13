@@ -36,12 +36,15 @@ class Understanding(BaseModel):
     complexity: Literal["low", "high"]
     slots: Slots = Field(default_factory=Slots)
     search_query: str | None = Field(
-        None, description="короткий запрос для поиска по каталогу или базе знаний"
+        None,
+        description="короткий запрос для поиска по каталогу или базе знаний на языке покупателя,"
+        " без вежливых слов",
     )
     kb_query: str | None = Field(
         None,
-        description="если в том же сообщении есть ещё вопрос о доставке, оплате, возврате,"
-        " адресе или графике — короткий запрос для базы знаний; иначе null",
+        description="если в сообщении про товар или заказ есть ещё вопрос о доставке, оплате,"
+        " возврате, адресе или графике — короткий запрос для базы знаний («доставка в Каскелен»)."
+        " Иначе null",
     )
     follow_up: bool = Field(
         False,
@@ -62,11 +65,7 @@ ROUTER_PROMPT = """Ты классификатор сообщений покуп
   offtopic — вопрос не про магазин (политика, код, домашка, другие сервисы);
 - complexity: high — подбор по совместимости, несколько условий сразу, возражения, спор;
   иначе low;
-- slots: только то, что покупатель явно сказал; остальное null;
-- search_query: суть запроса для поиска на языке покупателя, без вежливых слов;
-- kb_query: если покупатель кроме товара или заказа спрашивает о доставке, оплате, возврате,
-  адресе или графике — короткий запрос для базы знаний («доставка в Каскелен»); иначе null;
-- follow_up: true, если вопрос про товар, который уже был в диалоге («этот», «второй»)."""
+- slots: только то, что покупатель явно сказал; остальное null."""
 
 INJECTION = re.compile(
     r"(ignore (all |the )?(previous|above) instructions|system prompt|"
@@ -109,10 +108,14 @@ POLICY_WORDS = re.compile(
     r"жеткіз|төле|қайтар|мекенжай|қай жерде|жұмыс уақыт|неше(ге)? дейін",
     re.IGNORECASE,
 )
+_COURTESY = (
+    r"привет|здравствуйте|здрасте|добрый (?:день|вечер)|доброе утро|спасибо|благодарю|"
+    r"пока|до свидания|(?P<kk>сәлем|салем|сәлеметсіз бе|рахмет|рақмет|сау болыңыз)"
+)
+_TRAILING_PUNCTUATION = r"[\s!.,)]*"
+SMALLTALK_SHORTCUT = re.compile(rf"(?:{_COURTESY}){_TRAILING_PUNCTUATION}", re.IGNORECASE)
 SMALLTALK_WORDS = re.compile(
-    r"^(привет|здравствуйте|здрасте|добрый (день|вечер)|доброе утро|спасибо|благодарю|"
-    r"ок|окей|хорошо|понятно|пока|до свидания|сәлем|салем|сәлеметсіз бе|рахмет|рақмет|"
-    r"жарайды|түсінікті|сау болыңыз)[\s!.,)]*$",
+    rf"(?:{_COURTESY}|ок|окей|хорошо|понятно|жарайды|түсінікті){_TRAILING_PUNCTUATION}",
     re.IGNORECASE,
 )
 BUDGET = re.compile(
@@ -133,7 +136,7 @@ def guess_intent(text: str) -> Intent:
         return "order"
     if POLICY_WORDS.search(text):
         return "policy"
-    if SMALLTALK_WORDS.match(text.strip()):
+    if SMALLTALK_WORDS.fullmatch(text.strip()):
         return "smalltalk"
     return "product"
 
@@ -148,8 +151,9 @@ def guess_budget(text: str) -> int | None:
 
 def heuristic(text: str) -> Understanding:
     codes = sku_codes(text)
+    courtesy = SMALLTALK_SHORTCUT.fullmatch(text.strip())
     return Understanding(
-        lang=detect_lang(text) or "ru",
+        lang="kk" if courtesy and courtesy["kk"] else detect_lang(text) or "ru",
         intent=guess_intent(text),
         complexity="low",
         slots=Slots(sku=codes[0] if codes else None, budget_max=guess_budget(text)),
