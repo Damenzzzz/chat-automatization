@@ -261,13 +261,7 @@ def test_stock_1c_nonzero_fractional_rejected() -> None:
         parse_stock("12,500")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "reader._find_header_index: на 2-строчной шапке выбирает строку 1 и цену Опт вместо Розница"
-    ),
-)
-def test_xfail_two_row_merged_header_picks_wholesale() -> None:
+def test_two_row_merged_header_combines_and_picks_retail() -> None:
     data = _merged_xlsx(
         [
             ["Артикул", "Наименование", "Цена", None, "Остаток", None],
@@ -277,15 +271,22 @@ def test_xfail_two_row_merged_header_picks_wholesale() -> None:
         merges=["A1:A2", "B1:B2", "C1:D1", "E1:F1"],
     )
     headers, rows = preview(data, "xlsx")
-    assert "Розница" in headers
-    assert rows[-1][headers.index("Розница")] == 5000
+    assert headers == [
+        "Артикул",
+        "Наименование",
+        "Цена Опт",
+        "Цена Розница",
+        "Остаток Алматы",
+        "Остаток Астана",
+    ]
+    assert rows == [["A-1", "Пион", 3000, 5000, 2, 10]]
+    fields = {c.column: c.field for c in heuristic_mapping(headers, rows).columns}
+    assert fields["Цена Розница"] == "price"
+    assert fields["Цена Опт"] == "attributes.цена опт"
+    assert fields["Остаток Алматы"] == "stock"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="reader._find_header_index: строка данных со словами-синонимами перехватывает шапку",
-)
-def test_xfail_data_row_hijacks_header() -> None:
+def test_data_row_does_not_hijack_header() -> None:
     data = xlsx_bytes(
         [
             ["Наименование", "Цена", "Цвет"],
@@ -298,11 +299,7 @@ def test_xfail_data_row_hijacks_header() -> None:
     assert len(rows) == 2
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="reader._buffer_header: при баннере >30 строк 1-я строка баннера принимается за шапку",
-)
-def test_xfail_banner_over_30_rows_accepted_as_header() -> None:
+def test_banner_over_30_rows_raises_no_header() -> None:
     banner = [[f"Реквизиты {i}", f"Инфо {i}"] for i in range(1, 32)]
     data = xlsx_bytes(
         [
@@ -311,8 +308,8 @@ def test_xfail_banner_over_30_rows_accepted_as_header() -> None:
             ["A-1", "Пион", 5000, 3],
         ]
     )
-    headers, _ = preview(data, "xlsx")
-    assert headers == ["Артикул", "Наименование", "Цена", "Остаток"]
+    with pytest.raises(FileFormatError, match="no_header"):
+        preview(data, "xlsx")
 
 
 @pytest.mark.xfail(

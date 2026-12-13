@@ -12,7 +12,7 @@ from typing import Any
 from openpyxl import load_workbook
 from openpyxl.worksheet.worksheet import Worksheet
 
-from app.catalog.mapping import known_field_matches, normalize_header
+from app.catalog.mapping import header_match_score, known_field_matches, normalize_header
 
 Row = list[Any]
 
@@ -125,29 +125,75 @@ def unique_headers(raw: Row) -> list[str]:
 
 
 def _find_header_index(buffered: list[Row]) -> int | None:
-    scored: list[tuple[int, int, int]] = []
+    scored: list[tuple[int, int, int, int]] = []
     for idx, row in enumerate(buffered):
         if is_empty(row):
             continue
-        matches = known_field_matches(row)
+        exact, total = header_match_score(row)
         non_empty = sum(1 for v in row if v is not None and (not isinstance(v, str) or v.strip()))
-        scored.append((idx, matches, non_empty))
-    if not scored:
+        scored.append((idx, exact, total, non_empty))
+    if not scored or max(total for _, _, total, _ in scored) < 1:
         return None
-    max_matches = max(m for _, m, _ in scored)
-    if max_matches >= 2:
-        best = max(scored, key=lambda item: (item[1], item[2], -item[0]))
-        return best[0]
-    max_ne = max(ne for _, _, ne in scored)
-    if max_ne >= 2:
-        for idx, _, ne in scored:
-            if ne >= 2:
-                return idx
-    return scored[0][0]
+    best = max(scored, key=lambda item: (item[1], item[2], item[3], -item[0]))
+    return best[0]
+
+
+def _cell_text(val: Any) -> str | None:
+    if not isinstance(val, str):
+        return None
+    text = val.strip()
+    return text or None
+
+
+def _merge_two_row_header(
+    header_raw: Row, sub_raw: Row, spans: list[tuple[int, int]]
+) -> Row | None:
+    if is_empty(sub_raw):
+        return None
+    for val in sub_raw:
+        if val is not None and (not isinstance(val, str) or val.lstrip().startswith("=")):
+            return None
+    span_parent: dict[int, str] = {}
+    has_split_span = False
+    for start, end in spans:
+        parent = _cell_text(header_raw[start - 1]) if start - 1 < len(header_raw) else None
+        if not parent:
+            continue
+        sub_vals = [
+            _cell_text(sub_raw[c - 1]) if c - 1 < len(sub_raw) else None
+            for c in range(start, end + 1)
+        ]
+        if sum(1 for v in sub_vals if v is not None) < 2:
+            continue
+        has_split_span = True
+        for c in range(start, end + 1):
+            span_parent[c] = parent
+    if not has_split_span:
+        return None
+    width = max(len(header_raw), len(sub_raw))
+    for c in range(1, width + 1):
+        if c in span_parent:
+            continue
+        top = _cell_text(header_raw[c - 1]) if c - 1 < len(header_raw) else None
+        sub = _cell_text(sub_raw[c - 1]) if c - 1 < len(sub_raw) else None
+        if sub is not None and sub != top:
+            return None
+    combined: Row = []
+    for c in range(1, width + 1):
+        top = span_parent.get(c) or (
+            _cell_text(header_raw[c - 1]) if c - 1 < len(header_raw) else None
+        )
+        sub = _cell_text(sub_raw[c - 1]) if c - 1 < len(sub_raw) else None
+        if top and sub and sub != top:
+            combined.append(f"{top} {sub}")
+        else:
+            combined.append(top or sub)
+    return combined
 
 
 def _buffer_header(
     source: Iterator[Row],
+    h_merges: dict[int, list[tuple[int, int]]] | None = None,
 ) -> tuple[int, list[str], int, Iterator[tuple[int, Row]]] | None:
     buffered: list[Row] = []
     non_empty_seen = 0
@@ -162,13 +208,25 @@ def _buffer_header(
         return None
     header_raw = buffered[header_idx]
     tail_rows = buffered[header_idx + 1 :]
+    header_num = header_idx + 1
+    spans = h_merges.get(header_num) if h_merges else None
+    if spans:
+        if not tail_rows:
+            nxt = next(source, None)
+            if nxt is not None:
+                tail_rows.append(nxt)
+        if tail_rows:
+            merged = _merge_two_row_header(header_raw, tail_rows[0], spans)
+            if merged is not None:
+                header_raw = merged
+                tail_rows = tail_rows[1:]
+                header_num += 1
     width = max(
         1,
         _last_non_empty(header_raw),
         *(_last_non_empty(r) for r in tail_rows[:20]),
     )
     headers = unique_headers(header_raw[:width])
-    header_num = header_idx + 1
     rest = enumerate(chain(tail_rows, source), start=header_num + 1)
     return header_num, headers, width, rest
 
@@ -201,6 +259,20 @@ def _vertical_merges(ws: Worksheet) -> dict[int, dict[int, int]]:
             and 0 < rng.max_row - rng.min_row <= MAX_VERTICAL_MERGE
         ):
             merges.setdefault(rng.min_col, {})[rng.min_row] = rng.max_row
+    return merges
+
+
+def _horizontal_merges(ws: Worksheet) -> dict[int, list[tuple[int, int]]]:
+    merges: dict[int, list[tuple[int, int]]] = {}
+    for rng in ws.merged_cells.ranges:
+        if (
+            rng.min_row == rng.max_row
+            and rng.min_row is not None
+            and rng.min_col is not None
+            and rng.max_col is not None
+            and rng.min_col < rng.max_col
+        ):
+            merges.setdefault(rng.min_row, []).append((rng.min_col, rng.max_col))
     return merges
 
 
@@ -282,8 +354,9 @@ def _open_xlsx_table(data: bytes) -> Table:
         for idx, ws in enumerate(sheets):
             f_ws = f_wb.worksheets[wb.worksheets.index(ws)] if f_wb is not None else None
             merges = _vertical_merges(ws) if has_merges else None
+            h_merges = _horizontal_merges(ws) if has_merges else None
             sheet_iter = _iter_sheet_rows(ws, f_ws, merges)
-            parsed = _buffer_header(sheet_iter)
+            parsed = _buffer_header(sheet_iter, h_merges)
             if parsed is None:
                 continue
             header_num, headers, width, rest = parsed

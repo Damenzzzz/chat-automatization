@@ -208,16 +208,30 @@ def _guess(header: str, has_samples: bool = True) -> tuple[str | None, float]:
     return field, confidence
 
 
-def known_field_matches(row: list[Any]) -> int:
-    """Count distinct catalog base fields recognized in a candidate header row."""
-    matched: set[str] = set()
+_DATA_LIKE_CELL = re.compile(r"\d|:\s*\S")
+
+
+def header_match_score(row: list[Any]) -> tuple[int, int]:
+    """Count exact and total distinct catalog base fields in a candidate header row."""
+    exact: set[str] = set()
+    total: set[str] = set()
     for cell in row:
         if not isinstance(cell, str):
             continue
         field, confidence = _guess(cell)
-        if field in BASE_FIELDS and confidence >= 0.7:
-            matched.add(field)
-    return len(matched)
+        if field not in BASE_FIELDS or confidence < 0.7:
+            continue
+        if confidence < 0.9 and (_DATA_LIKE_CELL.search(cell) or len(cell.split()) > 4):
+            continue
+        total.add(field)
+        if confidence >= 0.9:
+            exact.add(field)
+    return len(exact), len(total)
+
+
+def known_field_matches(row: list[Any]) -> int:
+    """Count distinct catalog base fields recognized in a candidate header row."""
+    return header_match_score(row)[1]
 
 
 def _samples(rows: list[list[Any]], index: int) -> list[str]:
