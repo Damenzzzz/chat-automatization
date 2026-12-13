@@ -394,22 +394,20 @@ def test_xfail_xlsx_zip_bomb_accepted() -> None:
         preview(bomb.getvalue(), "xlsx")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="normalize.sku_norm: длинное тире '—' не сбрасывается в None и даёт ложный дубль SKU",
-)
-async def test_xfail_em_dash_sku_causes_duplicate_errors(
+async def test_dash_only_sku_normalized_to_none(
     client: AsyncClient,
     owner: uuid.UUID,
     queue: RecordingQueue,
     storage: MemoryStorage,
 ) -> None:
-    assert sku_norm("—") is None
+    for dash in ("—", "–", "-"):
+        assert sku_norm(dash) is None
     data = xlsx_bytes(
         [
             ["Артикул", "Наименование", "Цена", "Остаток"],
             ["—", "Пион", "5000", "3"],
-            ["—", "Тюльпан", "3000", "5"],
+            ["–", "Тюльпан", "3000", "5"],
+            ["-", "Роза", "4000", "2"],
         ]
     )
     _, _, stats = await _run_upload(
@@ -421,7 +419,7 @@ async def test_xfail_em_dash_sku_causes_duplicate_errors(
         XLSX,
         {"Артикул": "sku", "Наименование": "name", "Цена": "price", "Остаток": "stock"},
     )
-    assert stats["created"] == 2 and stats["errors"] == 0
+    assert stats["created"] == 3 and stats["errors"] == 0
 
 
 @pytest.mark.xfail(

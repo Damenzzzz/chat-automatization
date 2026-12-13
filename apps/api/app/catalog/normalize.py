@@ -21,6 +21,7 @@ MORE_STOCK = re.compile(
 )
 FRACTIONAL_STOCK = re.compile(r"-?\d+[.,]\d+\s*(?:шт\.?|штук|ед\.?|дана)?")
 SCIENTIFIC_SKU = re.compile(r"^[+-]?\d+(?:[.,]\d+[eE][+-]?\d+|[eE][+-]\d+)$")
+DASH_ONLY_SKU = re.compile(r"[\s\-\u2010-\u2015\u2212]+")
 MAX_PRICE = 9_223_372_036_854_775_807
 MAX_STOCK = 2_147_483_647
 
@@ -58,7 +59,10 @@ def clean_sku(value: Any) -> str | None:
 def sku_norm(sku: str | None) -> str | None:
     if sku is None:
         return None
-    return re.sub(r"[ \t\n\r\f\v-]+", "", INVISIBLE.sub("", sku)).upper() or None
+    cleaned = INVISIBLE.sub("", sku)
+    if not cleaned or DASH_ONLY_SKU.fullmatch(cleaned):
+        return None
+    return re.sub(r"[ \t\n\r\f\v-]+", "", cleaned).upper() or None
 
 
 def name_hash(name: str) -> str:
