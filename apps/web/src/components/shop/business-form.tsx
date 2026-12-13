@@ -32,11 +32,18 @@ export function BusinessForm({
     kaspi: shop.links.kaspi ?? "",
   });
   const [busy, setBusy] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [saved, setSaved] = useState(false);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    const cleanName = name.trim();
+    if (cleanName.length < 2) {
+      setNameError("Введите название магазина (от 2 символов).");
+      return;
+    }
+    setNameError(null);
     setBusy(true);
     setError(null);
     setSaved(false);
@@ -44,7 +51,7 @@ export function BusinessForm({
       const result = await unwrap(
         api.PATCH("/shop", {
           body: {
-            name: name.trim(),
+            name: cleanName,
             niche: niche || null,
             city: city.trim() || null,
             links: {
@@ -79,7 +86,11 @@ export function BusinessForm({
           minLength={2}
           maxLength={200}
           value={name}
-          onChange={(event) => setName(event.target.value)}
+          error={nameError}
+          onChange={(event) => {
+            setName(event.target.value);
+            if (nameError) setNameError(null);
+          }}
         />
         <SelectField
           label="Что продаёте"

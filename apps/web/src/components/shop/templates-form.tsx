@@ -1,7 +1,7 @@
 "use client";
 
 import { Plus, Trash2 } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { TextArea, TextField } from "@/components/ui/field";
@@ -24,6 +24,7 @@ export function TemplatesForm({
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
 
   function change(index: number, patch: Partial<Template>) {
     setSaved(false);
@@ -75,6 +76,7 @@ export function TemplatesForm({
               onClick={() => {
                 setSaved(false);
                 setItems(items.filter((_, at) => at !== index));
+                addButton.current?.focus();
               }}
             >
               <Trash2 aria-hidden />
@@ -93,6 +95,7 @@ export function TemplatesForm({
       <FormError error={error} />
       <div className="flex flex-wrap items-center gap-3">
         <Button
+          ref={addButton}
           variant="secondary"
           disabled={items.length >= MAX_TEMPLATES}
           onClick={() => {

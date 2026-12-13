@@ -30,13 +30,16 @@ function PreviewBox({ preview }: { preview: Preview }) {
       {preview.items && preview.items.length > 0 && (
         <ul className="mt-3 divide-y divide-line text-sm">
           {preview.items.map((item, index) => (
-            <li key={index} className="flex flex-wrap justify-between gap-x-4 py-1.5">
+            <li key={index} className="flex flex-wrap items-center justify-between gap-x-4 py-1.5">
               {item.href ? (
-                <Link href={item.href} className="text-sky-deep underline underline-offset-4">
+                <Link
+                  href={item.href}
+                  className="inline-flex min-h-11 items-center break-words text-sky-deep underline underline-offset-4 sm:min-h-0"
+                >
                   {item.title}
                 </Link>
               ) : (
-                <span>{item.title}</span>
+                <span className="min-w-0 break-words">{item.title}</span>
               )}
               {item.detail && <span className="text-steel tnum">{item.detail}</span>}
             </li>

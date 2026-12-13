@@ -23,22 +23,29 @@ function StepFooter({
   nextLabel = "Продолжить",
   onSkip,
   disabled,
+  loading,
+  error,
 }: {
   onNext: () => void;
   nextLabel?: string;
   onSkip?: () => void;
   disabled?: boolean;
+  loading?: boolean;
+  error?: unknown;
 }) {
   return (
-    <div className="mt-6 flex flex-wrap gap-2 border-t border-line pt-5">
-      <Button onClick={onNext} disabled={disabled}>
-        {nextLabel}
-      </Button>
-      {onSkip && (
-        <Button variant="ghost" onClick={onSkip}>
-          Пропустить пока
+    <div className="mt-6 flex flex-col gap-3 border-t border-line pt-5">
+      <FormError error={error} />
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={onNext} disabled={disabled} loading={loading}>
+          {nextLabel}
         </Button>
-      )}
+        {onSkip && (
+          <Button variant="ghost" disabled={loading} onClick={onSkip}>
+            Пропустить пока
+          </Button>
+        )}
+      </div>
     </div>
   );
 }
@@ -49,6 +56,7 @@ export function SetupWizard() {
   const { shop, isOwner } = useSession();
   const { mutate } = useSWRConfig();
   const [finishing, setFinishing] = useState(false);
+  const [advancing, setAdvancing] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [uploaded, setUploaded] = useState(false);
 
@@ -59,9 +67,18 @@ export function SetupWizard() {
   const step = requested >= 1 && requested <= reached ? requested : Math.min(reached, STEPS.length);
 
   async function go(next: number) {
+    setError(null);
     if (isOwner && next > shop!.onboarding_step) {
-      const saved = await unwrap(api.PATCH("/shop", { body: { onboarding_step: next } }));
-      await mutate("/shop", saved, { revalidate: false });
+      setAdvancing(true);
+      try {
+        const saved = await unwrap(api.PATCH("/shop", { body: { onboarding_step: next } }));
+        await mutate("/shop", saved, { revalidate: false });
+      } catch (failure) {
+        setError(failure);
+        setAdvancing(false);
+        return;
+      }
+      setAdvancing(false);
     }
     router.push(`/setup?step=${next}`);
     document.getElementById("content")?.focus();
@@ -91,7 +108,11 @@ export function SetupWizard() {
         steps={STEPS}
         current={step}
         reached={reached}
-        onSelect={(next) => router.push(`/setup?step=${next}`)}
+        onSelect={(next) => {
+          setError(null);
+          router.push(`/setup?step=${next}`);
+          document.getElementById("content")?.focus();
+        }}
       />
       <div className="mt-8">
         {step === 1 && (
@@ -116,6 +137,8 @@ export function SetupWizard() {
               onNext={() => void go(3)}
               onSkip={uploaded ? undefined : () => void go(3)}
               disabled={!uploaded}
+              loading={advancing}
+              error={error}
             />
           </>
         )}
@@ -123,6 +146,9 @@ export function SetupWizard() {
           <div className="max-w-2xl">
             <h2 className="mb-5 text-lg">Как бот разговаривает с покупателями</h2>
             <ProfileForm saveLabel="Сохранить и продолжить" onSaved={() => void go(4)} />
+            <div className="mt-3 empty:hidden">
+              <FormError error={error} />
+            </div>
           </div>
         )}
         {step === 4 && (
@@ -143,7 +169,7 @@ export function SetupWizard() {
                 <Autotest />
               </div>
             </div>
-            <StepFooter onNext={() => void go(5)} />
+            <StepFooter onNext={() => void go(5)} loading={advancing} error={error} />
           </>
         )}
         {step === 5 && (
