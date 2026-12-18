@@ -228,7 +228,7 @@ export function createDomeScene(canvas: HTMLCanvasElement, options: DomeOptions)
       fog: false,
     }),
   );
-  const ground = new Mesh(keep(new CircleGeometry(WALL_RADIUS * 1.9, 48)), groundMaterial);
+  const ground = new Mesh(keep(new CircleGeometry(WALL_RADIUS * 1.5, 48)), groundMaterial);
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -0.02;
   dome.add(ground);

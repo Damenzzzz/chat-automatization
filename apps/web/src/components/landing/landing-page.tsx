@@ -15,6 +15,7 @@ import {
 } from "@/components/landing/effects";
 import { LiveChat } from "@/components/landing/live-chat";
 import { NightShift } from "@/components/landing/night-shift";
+import { ShopPreview } from "@/components/landing/shop-preview";
 import { Wordmark } from "@/components/shell/wordmark";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -314,6 +315,21 @@ function SectionTitle({ title, text }: { title: string; text?: string }) {
   );
 }
 
+function Shop() {
+  return (
+    <section
+      id="shop"
+      className="mx-auto grid w-full max-w-6xl scroll-mt-20 grid-cols-1 items-center gap-x-10 gap-y-8 px-4 pt-24 sm:px-8 lg:grid-cols-[minmax(0,4fr)_minmax(0,6fr)] lg:pt-32"
+    >
+      <SectionTitle
+        title="Весь магазин под одним шаңырақом"
+        text="В кабинете каждый покупатель — точка. Бот ведёт её от вопроса к заказу, а когда нужен человек, точка загорается солнцем. Потяните юрту и нажмите на точку."
+      />
+      <ShopPreview className="min-w-0" />
+    </section>
+  );
+}
+
 function Skills() {
   return (
     <section id="skills" className="relative scroll-mt-20 overflow-hidden py-24 lg:py-32">
@@ -552,6 +568,7 @@ export function LandingPage({
       <main id="main">
         <Questions />
         <NightShift />
+        <Shop />
         <Skills />
         {standalone && <Team />}
         <Start />
