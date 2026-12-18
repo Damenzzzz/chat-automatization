@@ -71,7 +71,7 @@ describe("buildDome", () => {
     expect(dome.beads.some((bead) => bead.id === "sandbox")).toBe(false);
   });
 
-  it("первые диалоги канала ставит на разные жерди своей четверти", () => {
+  it("диалоги канала ставит на разные жерди своей четверти", () => {
     const rows = Array.from({ length: POLES_PER_SECTOR }, (_, index) =>
       row(`id-${index}`, { channel: "instagram" }),
     );
@@ -80,6 +80,14 @@ describe("buildDome", () => {
     expect(new Set(poles).size).toBe(POLES_PER_SECTOR);
     expect(Math.min(...poles)).toBe(POLES_PER_SECTOR);
     expect(Math.max(...poles)).toBe(POLES_PER_SECTOR * 2 - 1);
+  });
+
+  it("не двигает точки, когда список пришёл в другом порядке", () => {
+    const rows = Array.from({ length: 9 }, (_, index) => row(`id-${index}`));
+    const place = (list: typeof rows) =>
+      Object.fromEntries(buildDome(list, NOW).beads.map((bead) => [bead.id, bead.pole]));
+
+    expect(place([...rows].reverse())).toEqual(place(rows));
   });
 
   it("у менеджера без ожидания — отдельный цвет, имя берётся из телефона", () => {

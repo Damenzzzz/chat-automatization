@@ -8,7 +8,6 @@ export const POLES = SECTORS.length * POLES_PER_SECTOR;
 export const MAX_BEADS = 60;
 
 const DAY_MS = 86_400_000;
-const CENTER_OUT = [6, 5, 7, 4, 8, 3, 9, 2, 10, 1, 11, 0];
 
 export type Tone = "waiting" | "human" | "bot" | "done";
 
@@ -81,6 +80,19 @@ function isRecent(row: Row, now: number): boolean {
   return now - new Date(row.last_message_at).getTime() <= DAY_MS;
 }
 
+function placeOnPoles(beads: Bead[]) {
+  const taken = SECTORS.map(() => new Set<number>());
+  for (const bead of [...beads].sort((a, b) => (a.id < b.id ? -1 : 1))) {
+    const wanted = Math.floor(unit(`pole:${bead.id}`) * POLES_PER_SECTOR);
+    let slot = wanted;
+    for (let step = 1; taken[bead.sector].has(slot) && step < POLES_PER_SECTOR; step += 1) {
+      slot = (wanted + step) % POLES_PER_SECTOR;
+    }
+    taken[bead.sector].add(slot);
+    bead.pole = bead.sector * POLES_PER_SECTOR + slot;
+  }
+}
+
 export function buildDome(rows: Row[], now = Date.now()): Dome {
   const sectors: Sector[] = SECTORS.map((key) => ({
     key,
@@ -96,14 +108,13 @@ export function buildDome(rows: Row[], now = Date.now()): Dome {
     const sector = SECTORS.indexOf(row.channel as (typeof SECTORS)[number]);
     if (sector < 0 || !isRecent(row, now)) continue;
     const tone = toneOf(row);
-    const slot = CENTER_OUT[sectors[sector].count % POLES_PER_SECTOR];
     sectors[sector].count += 1;
     if (tone === "waiting") sectors[sector].waiting += 1;
     totals[tone] += 1;
     beads.push({
       id: row.id,
       sector,
-      pole: sector * POLES_PER_SECTOR + slot,
+      pole: 0,
       height: heightOf(row),
       tone,
       name: customerName(row),
@@ -112,5 +123,6 @@ export function buildDome(rows: Row[], now = Date.now()): Dome {
       status: statusOf(row, tone, now),
     });
   }
+  placeOnPoles(beads);
   return { beads, sectors, totals };
 }
