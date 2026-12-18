@@ -1,10 +1,10 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import useSWR from "swr";
 
-import { LedgerHistory } from "@/components/billing/ledger-history";
 import { useSession } from "@/components/shell/session";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
@@ -16,8 +16,16 @@ import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { money } from "@/lib/format";
 
-import { TenantAction, type TenantActionKind } from "./tenant-action";
-import { TenantUsage } from "./tenant-usage";
+import type { TenantActionKind } from "./tenant-action";
+
+const LedgerHistory = dynamic(
+  () => import("@/components/billing/ledger-history").then((mod) => mod.LedgerHistory),
+  { loading: () => <Loading label="Загружаем журнал" /> },
+);
+const TenantAction = dynamic(() => import("./tenant-action").then((mod) => mod.TenantAction));
+const TenantUsage = dynamic(() => import("./tenant-usage").then((mod) => mod.TenantUsage), {
+  loading: () => <Loading label="Загружаем расход и маржу" />,
+});
 
 const PAGE_SIZE = 25;
 const date = new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium" });
