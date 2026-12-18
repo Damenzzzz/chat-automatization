@@ -1,0 +1,153 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { SWRConfig } from "swr";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { api } from "@/lib/api/client";
+
+import { AppShell } from "./app-shell";
+
+const { role } = vi.hoisted(() => ({ role: { current: "owner" } }));
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/overview",
+  useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({ push: vi.fn() }),
+}));
+
+vi.mock("@/lib/api/client", () => ({ api: { GET: vi.fn() } }));
+vi.mock("./inbox-stream", () => ({ InboxStream: () => null }));
+
+function renderShell() {
+  return render(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <AppShell>Содержимое страницы</AppShell>
+    </SWRConfig>,
+  );
+}
+
+describe("AppShell", () => {
+  let newLeads: number;
+
+  beforeEach(() => {
+    role.current = "owner";
+    newLeads = 0;
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false;
+    };
+    vi.mocked(api.GET).mockImplementation(async (path) => {
+      const data = {
+        "/me": { role: role.current },
+        "/shop": { name: "Мой магазин", bot_paused: false },
+        "/leads": { items: [], counts: { new: newLeads } },
+        "/conversations": { items: [], counts: { waiting: 0 } },
+      }[path as string];
+      return { data, response: new Response(null, { status: 200 }) } as never;
+    });
+  });
+
+  it("группирует разделы для владельца и отмечает текущую страницу", async () => {
+    renderShell();
+    const nav = screen.getByRole("navigation", { name: "Разделы кабинета" });
+    const daily = within(nav).getByRole("list", { name: "Каждый день" });
+    const knowledge = within(nav).getByRole("list", { name: "Что знает бот" });
+    const shop = within(nav).getByRole("list", { name: "Магазин" });
+
+    expect(
+      within(daily)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["Сегодня", "Диалоги", "Заявки"]);
+    expect(
+      within(daily).getByRole("link", { name: "Сегодня", current: "page" }),
+    ).toBeInTheDocument();
+    expect(
+      within(knowledge)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["Товары", "База знаний", "Бот и песочница"]);
+    await within(shop).findByRole("link", { name: "Каналы" });
+    expect(
+      within(shop)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["Каналы", "Автоматизации", "Баланс", "Настройки"]);
+    expect(within(nav).queryByRole("list", { name: "Команда Satushy" })).toBeNull();
+  });
+
+  it("скрывает закрытые разделы от менеджера", async () => {
+    role.current = "manager";
+    renderShell();
+    const nav = screen.getByRole("navigation", { name: "Разделы кабинета" });
+    await screen.findAllByText("Мой магазин");
+
+    expect(within(nav).queryByRole("link", { name: "Каналы" })).toBeNull();
+    expect(within(nav).queryByRole("link", { name: "Баланс" })).toBeNull();
+    expect(within(nav).queryByRole("list", { name: "Команда Satushy" })).toBeNull();
+  });
+
+  it("берёт число новых заявок из счётчика API в обоих меню", async () => {
+    newLeads = 73;
+    renderShell();
+    const sidebar = screen.getByRole("navigation", { name: "Разделы кабинета" });
+    const tabs = screen.getByRole("navigation", { name: "Быстрые разделы" });
+    const name = /заявки.*новые заявки.*73/i;
+
+    expect(await within(sidebar).findByRole("link", { name })).toBeInTheDocument();
+    expect(within(tabs).getByRole("link", { name })).toBeInTheDocument();
+    expect(api.GET).toHaveBeenCalledWith("/leads", {
+      params: { query: { status: "new", limit: 1 } },
+    });
+  });
+
+  it("показывает те же группы в мобильном меню и отдельную группу для администратора", async () => {
+    role.current = "admin";
+    renderShell();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "Ещё" }));
+    const menu = screen.getByRole("dialog", { name: "Меню" });
+    const nav = within(menu).getByRole("navigation", { name: "Разделы кабинета" });
+    const admin = await within(nav).findByRole("list", { name: "Команда Satushy" });
+
+    expect(
+      within(nav)
+        .getAllByRole("list")
+        .map(
+          (list) =>
+            document.getElementById(list.getAttribute("aria-labelledby") ?? "")?.textContent,
+        ),
+    ).toEqual(["Каждый день", "Что знает бот", "Магазин", "Команда Satushy"]);
+    expect(within(admin).getByRole("link", { name: "Администрирование" })).toHaveAttribute(
+      "href",
+      "/admin",
+    );
+  });
+
+  it.each(["owner", "manager", "admin"])(
+    "показывает в палитре те же разделы для роли %s",
+    async (current) => {
+      role.current = current;
+      renderShell();
+      await screen.findAllByText("Мой магазин");
+
+      const nav = screen.getByRole("navigation", { name: "Разделы кабинета" });
+      const labels = within(nav)
+        .getAllByRole("link")
+        .map((link) => link.textContent);
+      await userEvent.setup().keyboard("{Meta>}k{/Meta}");
+
+      const palette = screen.getByRole("dialog", { name: "Поиск по кабинету" });
+      const options = within(palette)
+        .getAllByRole("option")
+        .map((option) => option.textContent);
+      const firstAction = current === "manager" ? "Загрузить новый прайс" : "Пополнить баланс";
+
+      expect(options.slice(0, options.indexOf(firstAction))).toEqual(labels);
+      expect(options.includes("Пополнить баланс")).toBe(current !== "manager");
+    },
+  );
+});

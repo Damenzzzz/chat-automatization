@@ -1,0 +1,69 @@
+import {
+  BookOpen,
+  Bot,
+  ClipboardList,
+  MessagesSquare,
+  Package,
+  Plug,
+  Settings,
+  Shield,
+  Sun,
+  Wallet,
+  Workflow,
+  type LucideIcon,
+} from "lucide-react";
+
+type Access = { isOwner: boolean; isAdmin: boolean };
+
+type NavItem = {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  ownerOnly?: boolean;
+  adminOnly?: boolean;
+};
+
+type NavGroup = { id: string; label: string; items: NavItem[] };
+
+export const DAILY_TABS: NavItem[] = [
+  { href: "/overview", label: "Сегодня", icon: Sun },
+  { href: "/dialogs", label: "Диалоги", icon: MessagesSquare },
+  { href: "/leads", label: "Заявки", icon: ClipboardList },
+];
+
+const NAV_GROUPS: NavGroup[] = [
+  { id: "daily", label: "Каждый день", items: DAILY_TABS },
+  {
+    id: "knowledge",
+    label: "Что знает бот",
+    items: [
+      { href: "/products", label: "Товары", icon: Package },
+      { href: "/knowledge", label: "База знаний", icon: BookOpen },
+      { href: "/bot", label: "Бот и песочница", icon: Bot },
+    ],
+  },
+  {
+    id: "shop",
+    label: "Магазин",
+    items: [
+      { href: "/channels", label: "Каналы", icon: Plug, ownerOnly: true },
+      { href: "/services", label: "Автоматизации", icon: Workflow },
+      { href: "/balance", label: "Баланс", icon: Wallet, ownerOnly: true },
+      { href: "/settings", label: "Настройки", icon: Settings },
+    ],
+  },
+  {
+    id: "admin",
+    label: "Команда Satushy",
+    items: [{ href: "/admin", label: "Администрирование", icon: Shield, adminOnly: true }],
+  },
+];
+
+export function visibleNavGroups({ isOwner, isAdmin }: Access): NavGroup[] {
+  return NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter(
+      (item) => (!item.ownerOnly || isOwner) && (!item.adminOnly || isAdmin),
+    ),
+  })).filter((group) => group.items.length > 0);
+}

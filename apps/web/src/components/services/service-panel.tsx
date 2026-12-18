@@ -149,7 +149,7 @@ export function ServicePanel({ item }: { item: Automation }) {
         />
         {!isOwner && (
           <p className="mt-4 text-sm text-steel">
-            Настройки меняет владелец магазина. Проверить, что сделает сервис, можно и вам.
+            Настройки меняет владелец магазина. Проверить, что сделает автоматизация, можно и вам.
           </p>
         )}
         <div className="mt-5 flex flex-wrap gap-2">
@@ -174,7 +174,7 @@ export function ServicePanel({ item }: { item: Automation }) {
               onClick={run}
               title={
                 !item.enabled
-                  ? "Сначала включите сервис"
+                  ? "Сначала включите автоматизацию"
                   : dirty
                     ? "Сначала сохраните настройки"
                     : undefined
@@ -195,7 +195,7 @@ export function ServicePanel({ item }: { item: Automation }) {
         <Section
           id="queue"
           title="Ждут вашего решения"
-          description="Сообщения, которые сервис подготовил покупателям. Текст можно поправить перед отправкой."
+          description="Сообщения, которые автоматизация подготовила покупателям. Текст можно поправить перед отправкой."
         >
           <FollowupQueue />
         </Section>

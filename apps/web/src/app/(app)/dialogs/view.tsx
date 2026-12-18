@@ -2,12 +2,13 @@
 
 import { MessagesSquare, Search } from "lucide-react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import useSWR from "swr";
 
 import { CHANNEL_NAMES, customerName, LEAD_STATUS } from "@/components/dialogs/labels";
 import { Thread } from "@/components/dialogs/thread";
+import { useWaitingSummary } from "@/components/shell/waiting-summary";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Empty, LoadError, Loading } from "@/components/ui/page";
@@ -316,6 +317,80 @@ function List({
   );
 }
 
+async function findOldestWaiting(signal: AbortSignal): Promise<Row | undefined> {
+  let before: string | undefined;
+  let oldest: Row | undefined;
+  do {
+    const page: Schemas["ConversationList"] = await unwrap(
+      api.GET("/conversations", {
+        params: { query: { filter: "human", limit: 100, before } },
+        signal,
+      }),
+    );
+    for (const row of page.items) {
+      if (row.waiting) oldest = row;
+    }
+    before = page.next_before ?? undefined;
+  } while (before && !signal.aborted);
+  return oldest;
+}
+
+function WaitingPanel() {
+  const { data, mutate } = useWaitingSummary();
+  const waiting = data?.counts.waiting ?? 0;
+  const router = useRouter();
+  const request = useRef<AbortController>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [missing, setMissing] = useState(false);
+
+  useEffect(() => () => request.current?.abort(), []);
+
+  async function openOldest() {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setLoading(true);
+    setError(null);
+    setMissing(false);
+    try {
+      const oldest = await findOldestWaiting(controller.signal);
+      if (controller.signal.aborted) return;
+      if (oldest) {
+        router.push(dialogsHref("human", null, oldest.id));
+      } else {
+        setMissing(true);
+        void mutate();
+      }
+    } catch (failure) {
+      if (!controller.signal.aborted) setError(failure);
+    } finally {
+      if (!controller.signal.aborted) {
+        request.current = null;
+        setLoading(false);
+      }
+    }
+  }
+
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-2 bg-mist p-8 text-center text-steel">
+      <MessagesSquare className="size-6" aria-hidden />
+      {waiting > 0 ? (
+        <>
+          <p className="font-medium text-ink">Ждут ответа: {waiting}</p>
+          <Button loading={loading} onClick={() => void openOldest()}>
+            Открыть самый давний
+          </Button>
+          {missing && <p role="status">Очередь обновилась. Попробуйте ещё раз.</p>}
+          {error ? <LoadError error={error} /> : null}
+        </>
+      ) : (
+        <p>Выберите диалог слева.</p>
+      )}
+    </div>
+  );
+}
+
 export function DialogsView() {
   const params = useSearchParams();
   const id = params.get("id");
@@ -340,14 +415,7 @@ export function DialogsView() {
         <List filter={filter} tag={tag} activeId={id} />
       </div>
       <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", !id && "max-lg:hidden")}>
-        {id ? (
-          <Thread key={id} id={id} />
-        ) : (
-          <div className="flex flex-1 flex-col items-center justify-center gap-2 bg-mist p-8 text-center text-steel">
-            <MessagesSquare className="size-6" aria-hidden />
-            <p>Выберите диалог слева.</p>
-          </div>
-        )}
+        {id ? <Thread key={id} id={id} /> : <WaitingPanel />}
       </div>
     </div>
   );

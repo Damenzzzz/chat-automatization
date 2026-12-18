@@ -4,7 +4,36 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/api/errors";
 
-import { Empty, FormError, LoadError, Loading } from "./page";
+import { Empty, FormError, LoadError, Loading, Page, PageHeader } from "./page";
+
+describe("Page", () => {
+  it("сохраняет левый отступ при разной максимальной ширине страниц", () => {
+    render(
+      <>
+        <Page>
+          <PageHeader title="Сегодня" />
+        </Page>
+        <Page className="max-w-6xl">
+          <PageHeader title="Бот и песочница" />
+        </Page>
+      </>,
+    );
+
+    const standard = screen
+      .getByRole("heading", { name: "Сегодня" })
+      .closest("header")?.parentElement;
+    const wide = screen
+      .getByRole("heading", { name: "Бот и песочница" })
+      .closest("header")?.parentElement;
+
+    expect(standard).toHaveClass("max-w-5xl");
+    expect(wide).toHaveClass("max-w-6xl");
+    for (const page of [standard, wide]) {
+      expect(page).toHaveClass("px-4", "sm:px-8");
+      expect(page).not.toHaveClass("mx-auto");
+    }
+  });
+});
 
 describe("Loading", () => {
   it("объявляет загрузку через роль status", () => {

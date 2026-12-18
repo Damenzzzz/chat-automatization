@@ -1,28 +1,9 @@
 "use client";
 
-import {
-  BookOpen,
-  Bot,
-  ClipboardList,
-  Ellipsis,
-  LogOut,
-  MessagesSquare,
-  Package,
-  Pause,
-  Play,
-  Plug,
-  Search,
-  Settings,
-  Shield,
-  Sun,
-  Wallet,
-  Workflow,
-  X,
-  type LucideIcon,
-} from "lucide-react";
+import { Ellipsis, LogOut, Pause, Play, Search, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import useSWR, { SWRConfig } from "swr";
 
 import { LoadError } from "@/components/ui/page";
@@ -33,37 +14,13 @@ import { cn } from "@/lib/utils";
 import { useAttention } from "./attention";
 import { CommandPalette, openPalette } from "./command-palette";
 import { InboxStream } from "./inbox-stream";
+import { DAILY_TABS, visibleNavGroups } from "./nav";
 import { SessionProvider, useSession } from "./session";
+import { useWaitingSummary } from "./waiting-summary";
 import { Wordmark } from "./wordmark";
 
-type Item = {
-  href: string;
-  label: string;
-  icon: LucideIcon;
-  ownerOnly?: boolean;
-  adminOnly?: boolean;
-};
-
-const NAV: Item[] = [
-  { href: "/overview", label: "Сегодня", icon: Sun },
-  { href: "/dialogs", label: "Диалоги", icon: MessagesSquare },
-  { href: "/leads", label: "Заявки", icon: ClipboardList },
-  { href: "/products", label: "Товары", icon: Package },
-  { href: "/knowledge", label: "База знаний", icon: BookOpen },
-  { href: "/bot", label: "Бот и песочница", icon: Bot },
-  { href: "/services", label: "Сервисы", icon: Workflow },
-  { href: "/channels", label: "Каналы", icon: Plug, ownerOnly: true },
-  { href: "/balance", label: "Баланс", icon: Wallet, ownerOnly: true },
-  { href: "/settings", label: "Настройки", icon: Settings },
-  { href: "/admin", label: "Администрирование", icon: Shield, adminOnly: true },
-];
-
 function useWaitingCount(): number | undefined {
-  const { data } = useSWR(
-    "/conversations?counts",
-    () => unwrap(api.GET("/conversations", { params: { query: { limit: 1 } } })),
-    { refreshInterval: 60_000 },
-  );
+  const { data } = useWaitingSummary();
   return data?.counts.waiting;
 }
 
@@ -73,11 +30,11 @@ function useWaiting(): number {
 
 function useNewLeads(): number {
   const { data } = useSWR(
-    "/leads?status=new&badge",
-    () => unwrap(api.GET("/leads", { params: { query: { status: "new" } } })),
+    "/leads?status=new&limit=1",
+    () => unwrap(api.GET("/leads", { params: { query: { status: "new", limit: 1 } } })),
     { refreshInterval: 60_000 },
   );
-  return data?.items.length ?? 0;
+  return data?.counts.new ?? 0;
 }
 
 function Badge({ value, label }: { value: number; label: string }) {
@@ -170,46 +127,60 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   const waiting = useWaiting();
   const newLeads = useNewLeads();
   const { me, shop, isOwner, isAdmin } = useSession();
-  const items = NAV.filter((item) => (!item.ownerOnly || isOwner) && (!item.adminOnly || isAdmin));
+  const groups = visibleNavGroups({ isOwner, isAdmin });
+  const navId = useId();
   return (
     <>
       <div className="relative px-3 pb-3">
         <button
           type="button"
           onClick={openPalette}
-          className="flex min-h-10 w-full items-center gap-3 rounded-md border border-paper/10 bg-white/[0.04] px-3 text-sm text-paper/60 hover:border-paper/25 hover:text-paper"
+          className="flex min-h-11 w-full items-center gap-3 rounded-md border border-paper/10 bg-white/[0.04] px-3 text-sm text-paper/60 hover:border-paper/25 hover:text-paper sm:min-h-10"
         >
           <Search className="size-4 shrink-0" aria-hidden />
           <span className="flex-1 text-left">Поиск</span>
           <kbd className="rounded border border-paper/15 px-1.5 text-[11px] max-lg:hidden">⌘K</kbd>
         </button>
       </div>
-      <nav aria-label="Разделы кабинета" className="relative flex-1 overflow-y-auto px-3">
-        <ul className="flex flex-col gap-0.5">
-          {items.map(({ href, label, icon: Icon }) => {
-            const active = pathname === href || pathname.startsWith(`${href}/`);
-            return (
-              <li key={href}>
-                <Link
-                  href={href}
-                  onClick={onNavigate}
-                  aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "flex min-h-11 items-center gap-3 rounded-md px-3 text-sm transition-colors sm:min-h-10",
-                    active
-                      ? "bg-gradient-to-r from-glow to-sky font-semibold text-ink shadow-[0_0_24px_-4px_rgb(61_224_245/0.6)]"
-                      : "text-paper/70 hover:bg-white/[0.07] hover:text-paper",
-                  )}
-                >
-                  <Icon className="size-4 shrink-0" aria-hidden />
-                  <span className="flex-1">{label}</span>
-                  {href === "/dialogs" && <Badge value={waiting} label="Ждут ответа" />}
-                  {href === "/leads" && <Badge value={newLeads} label="Новые заявки" />}
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+      <nav
+        aria-label="Разделы кабинета"
+        className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pb-3"
+      >
+        {groups.map(({ id, label, items }) => {
+          const labelId = `${navId}-${id}`;
+          return (
+            <div key={id}>
+              <p id={labelId} className="mb-1 px-3 text-xs font-medium text-paper/60">
+                {label}
+              </p>
+              <ul aria-labelledby={labelId} className="flex flex-col gap-0.5">
+                {items.map(({ href, label, icon: Icon }) => {
+                  const active = pathname === href || pathname.startsWith(`${href}/`);
+                  return (
+                    <li key={href}>
+                      <Link
+                        href={href}
+                        onClick={onNavigate}
+                        aria-current={active ? "page" : undefined}
+                        className={cn(
+                          "flex min-h-11 items-center gap-3 rounded-md px-3 text-sm transition-colors sm:min-h-10",
+                          active
+                            ? "bg-gradient-to-r from-glow to-sky font-semibold text-ink shadow-[0_0_24px_-4px_rgb(61_224_245/0.6)]"
+                            : "text-paper/70 hover:bg-white/[0.07] hover:text-paper",
+                        )}
+                      >
+                        <Icon className="size-4 shrink-0" aria-hidden />
+                        <span className="flex-1">{label}</span>
+                        {href === "/dialogs" && <Badge value={waiting} label="Ждут ответа" />}
+                        {href === "/leads" && <Badge value={newLeads} label="Новые заявки" />}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          );
+        })}
       </nav>
       <BotSwitch />
       <div className="relative border-t border-paper/10 px-3 py-3">
@@ -229,12 +200,6 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-const TABS: Item[] = [
-  { href: "/overview", label: "Сегодня", icon: Sun },
-  { href: "/dialogs", label: "Диалоги", icon: MessagesSquare },
-  { href: "/leads", label: "Заявки", icon: ClipboardList },
-];
-
 function MobileTabs() {
   const dialog = useRef<HTMLDialogElement>(null);
   const pathname = usePathname();
@@ -242,7 +207,7 @@ function MobileTabs() {
   const waiting = useWaiting();
   const newLeads = useNewLeads();
   const inThread = pathname === "/dialogs" && params.has("id");
-  const more = !TABS.some((tab) => pathname === tab.href);
+  const more = !DAILY_TABS.some((tab) => pathname === tab.href);
 
   useEffect(() => {
     dialog.current?.close();
@@ -259,7 +224,7 @@ function MobileTabs() {
           inThread && "hidden",
         )}
       >
-        {TABS.map(({ href, label, icon: Icon }) => {
+        {DAILY_TABS.map(({ href, label, icon: Icon }) => {
           const active = pathname === href;
           const count = href === "/dialogs" ? waiting : href === "/leads" ? newLeads : 0;
           return (
@@ -273,7 +238,9 @@ function MobileTabs() {
               {label}
               {count > 0 && (
                 <span className="absolute top-1.5 left-1/2 ml-2 rounded-full bg-sun px-1.5 text-[10px] font-semibold text-ink tnum">
-                  <span className="sr-only">Ждут: </span>
+                  <span className="sr-only">
+                    {href === "/dialogs" ? "Ждут ответа: " : "Новые заявки: "}
+                  </span>
                   {count}
                 </span>
               )}
@@ -298,7 +265,7 @@ function MobileTabs() {
         }}
       >
         <div className="flex h-full flex-col">
-          <div className="flex h-14 items-center justify-between px-6">
+          <div className="flex h-14 shrink-0 items-center justify-between px-6">
             <Wordmark tone="paper" />
             <button
               type="button"
