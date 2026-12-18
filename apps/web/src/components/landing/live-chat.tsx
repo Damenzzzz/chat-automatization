@@ -3,8 +3,7 @@
 import { ArrowUp, Flower2 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
-import { api, type Schemas } from "@/lib/api/client";
-import { errorText, unwrap } from "@/lib/api/errors";
+import type { Schemas } from "@/lib/api/client";
 import { money } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -142,18 +141,29 @@ export function LiveChat({
         else push({ from: "note", text: CANNED_FALLBACK });
         return;
       }
-      const reply = await unwrap(
-        api.POST("/demo/chat", { body: { message: clean, session_id: session.current } }),
-      );
-      push({
-        from: "bot",
-        text: keepNumbers(reply.reply ?? "Передал вопрос менеджеру, он скоро ответит."),
-        cards: reply.cards,
-      });
-    } catch (failure) {
+      const [{ api }, { errorText, unwrap }] = await Promise.all([
+        import("@/lib/api/client"),
+        import("@/lib/api/errors"),
+      ]);
+      try {
+        const reply = await unwrap(
+          api.POST("/demo/chat", { body: { message: clean, session_id: session.current } }),
+        );
+        push({
+          from: "bot",
+          text: keepNumbers(reply.reply ?? "Передал вопрос менеджеру, он скоро ответит."),
+          cards: reply.cards,
+        });
+      } catch (failure) {
+        push({
+          from: "note",
+          text: errorText(failure) ?? "Бот сейчас недоступен. Попробуйте через минуту.",
+        });
+      }
+    } catch {
       push({
         from: "note",
-        text: errorText(failure) ?? "Бот сейчас недоступен. Попробуйте через минуту.",
+        text: "Бот сейчас недоступен. Попробуйте через минуту.",
       });
     } finally {
       clearTimeout(slowTimer);
