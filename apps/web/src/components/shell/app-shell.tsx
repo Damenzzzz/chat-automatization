@@ -33,11 +33,11 @@ function useWaiting(): number {
 
 function useNewLeads(): number {
   const { data } = useSWR(
-    "/leads?status=new&badge",
-    () => unwrap(api.GET("/leads", { params: { query: { status: "new" } } })),
+    "/leads?status=new&limit=1",
+    () => unwrap(api.GET("/leads", { params: { query: { status: "new", limit: 1 } } })),
     { refreshInterval: 60_000 },
   );
-  return data?.items.length ?? 0;
+  return data?.counts.new ?? 0;
 }
 
 function Badge({ value, label }: { value: number; label: string }) {
@@ -241,7 +241,9 @@ function MobileTabs() {
               {label}
               {count > 0 && (
                 <span className="absolute top-1.5 left-1/2 ml-2 rounded-full bg-sun px-1.5 text-[10px] font-semibold text-ink tnum">
-                  <span className="sr-only">Ждут: </span>
+                  <span className="sr-only">
+                    {href === "/dialogs" ? "Ждут ответа: " : "Новые заявки: "}
+                  </span>
                   {count}
                 </span>
               )}

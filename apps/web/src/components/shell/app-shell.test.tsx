@@ -27,8 +27,11 @@ function renderShell() {
 }
 
 describe("AppShell", () => {
+  let newLeads: number;
+
   beforeEach(() => {
     role.current = "owner";
+    newLeads = 0;
     HTMLDialogElement.prototype.showModal = function () {
       this.open = true;
     };
@@ -39,7 +42,7 @@ describe("AppShell", () => {
       const data = {
         "/me": { role: role.current },
         "/shop": { name: "Мой магазин", bot_paused: false },
-        "/leads": { items: [], counts: { new: 0 } },
+        "/leads": { items: [], counts: { new: newLeads } },
         "/conversations": { items: [], counts: { waiting: 0 } },
       }[path as string];
       return { data, response: new Response(null, { status: 200 }) } as never;
@@ -84,6 +87,20 @@ describe("AppShell", () => {
     expect(within(nav).queryByRole("link", { name: "Каналы" })).toBeNull();
     expect(within(nav).queryByRole("link", { name: "Баланс" })).toBeNull();
     expect(within(nav).queryByRole("list", { name: "Администрирование" })).toBeNull();
+  });
+
+  it("берёт число новых заявок из счётчика API в обоих меню", async () => {
+    newLeads = 73;
+    renderShell();
+    const sidebar = screen.getByRole("navigation", { name: "Разделы кабинета" });
+    const tabs = screen.getByRole("navigation", { name: "Быстрые разделы" });
+    const name = /заявки.*новые заявки.*73/i;
+
+    expect(await within(sidebar).findByRole("link", { name })).toBeInTheDocument();
+    expect(within(tabs).getByRole("link", { name })).toBeInTheDocument();
+    expect(api.GET).toHaveBeenCalledWith("/leads", {
+      params: { query: { status: "new", limit: 1 } },
+    });
   });
 
   it("показывает те же группы в мобильном меню и отдельную группу для администратора", async () => {
