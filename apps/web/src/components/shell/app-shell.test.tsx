@@ -75,7 +75,7 @@ describe("AppShell", () => {
         .getAllByRole("link")
         .map((link) => link.textContent),
     ).toEqual(["Каналы", "Автоматизации", "Баланс", "Настройки"]);
-    expect(within(nav).queryByRole("list", { name: "Администрирование" })).toBeNull();
+    expect(within(nav).queryByRole("list", { name: "Команда Satushy" })).toBeNull();
   });
 
   it("скрывает закрытые разделы от менеджера", async () => {
@@ -86,7 +86,7 @@ describe("AppShell", () => {
 
     expect(within(nav).queryByRole("link", { name: "Каналы" })).toBeNull();
     expect(within(nav).queryByRole("link", { name: "Баланс" })).toBeNull();
-    expect(within(nav).queryByRole("list", { name: "Администрирование" })).toBeNull();
+    expect(within(nav).queryByRole("list", { name: "Команда Satushy" })).toBeNull();
   });
 
   it("берёт число новых заявок из счётчика API в обоих меню", async () => {
@@ -111,7 +111,7 @@ describe("AppShell", () => {
     await user.click(screen.getByRole("button", { name: "Ещё" }));
     const menu = screen.getByRole("dialog", { name: "Меню" });
     const nav = within(menu).getByRole("navigation", { name: "Разделы кабинета" });
-    const admin = await within(nav).findByRole("list", { name: "Администрирование" });
+    const admin = await within(nav).findByRole("list", { name: "Команда Satushy" });
 
     expect(
       within(nav)
@@ -120,7 +120,7 @@ describe("AppShell", () => {
           (list) =>
             document.getElementById(list.getAttribute("aria-labelledby") ?? "")?.textContent,
         ),
-    ).toEqual(["Каждый день", "Что знает бот", "Магазин", "Администрирование"]);
+    ).toEqual(["Каждый день", "Что знает бот", "Магазин", "Команда Satushy"]);
     expect(within(admin).getByRole("link", { name: "Администрирование" })).toHaveAttribute(
       "href",
       "/admin",

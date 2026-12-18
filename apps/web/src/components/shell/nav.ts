@@ -54,7 +54,7 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     id: "admin",
-    label: "Администрирование",
+    label: "Команда Satushy",
     items: [{ href: "/admin", label: "Администрирование", icon: Shield, adminOnly: true }],
   },
 ];
