@@ -1,11 +1,11 @@
 "use client";
 
 import { Pencil, Search } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import useSWR from "swr";
 
-import { CatalogImport } from "@/components/catalog/catalog-import";
 import { ProductEditor } from "@/components/catalog/product-editor";
 import { useSession } from "@/components/shell/session";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,11 @@ import { Empty, LoadError, Loading, Page, PageHeader } from "@/components/ui/pag
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { count, money, plural } from "@/lib/format";
+
+const CatalogImport = dynamic(
+  () => import("@/components/catalog/catalog-import").then((mod) => mod.CatalogImport),
+  { loading: () => <Loading label="Загружаем импорт каталога" /> },
+);
 
 const PAGE_SIZE = 30;
 

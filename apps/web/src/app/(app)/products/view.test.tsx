@@ -84,4 +84,32 @@ describe("ProductsView", () => {
       screen.getByRole("button", { name: "Изменить цену и остаток: Раушан гүлі" }),
     ).toHaveFocus();
   });
+
+  it("подгружает форму импорта каталога только по нажатию кнопки", async () => {
+    const user = userEvent.setup();
+    getMock.mockResolvedValueOnce({
+      data: {
+        total: 1,
+        items: [
+          {
+            id: "p-1",
+            name: "Раушан гүлі",
+            sku: "R-1",
+            category: "Гүлдер",
+            price: 12000,
+            stock: 4,
+            indexed: true,
+          },
+        ],
+      },
+      response: new Response(null, { status: 200 }),
+    } as never);
+
+    renderProducts();
+    expect(await screen.findByText("Раушан гүлі")).toBeInTheDocument();
+    expect(screen.queryByText("Файл Excel или CSV")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Загрузить файл" }));
+    expect(await screen.findByText("Файл Excel или CSV")).toBeInTheDocument();
+  });
 });
