@@ -77,16 +77,15 @@ export function ServicesView() {
 
   return (
     <Page>
-      <PageHeader title="Сервисы">
-        Автоматизации, которые работают рядом с ботом. Каждую можно включить, настроить и проверить
-        до того, как она что-нибудь отправит.
+      <PageHeader title="Автоматизации">
+        Включайте, настраивайте и проверяйте автоматизации перед запуском.
       </PageHeader>
       {error && <LoadError error={error} retry={() => void mutate()} />}
       {!data && !error && <Loading />}
-      {data && data.length === 0 && <Empty title="Сервисов пока нет" />}
+      {data && data.length === 0 && <Empty title="Автоматизаций пока нет" />}
       {data && selected && (
         <div className="grid items-start gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
-          <nav aria-label="Сервисы" className="panel p-2 lg:sticky lg:top-6">
+          <nav aria-label="Автоматизации" className="panel p-2 lg:sticky lg:top-6">
             <ul className="flex flex-col gap-0.5">
               <BotRow />
               {data.map((item) => (
@@ -96,7 +95,7 @@ export function ServicesView() {
             <p className="px-3 pt-2 pb-1.5 text-xs text-steel">
               {isKind(wanted) || !wanted
                 ? `«${selected.title}» срабатывает ${schedule(selected)}.`
-                : "Такого сервиса нет — показываем первый."}
+                : "Эта автоматизация недоступна. Открыта первая из списка."}
             </p>
           </nav>
           <div className="min-w-0">

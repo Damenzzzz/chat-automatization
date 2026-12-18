@@ -47,7 +47,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: "Магазин",
     items: [
       { href: "/channels", label: "Каналы", icon: Plug, ownerOnly: true },
-      { href: "/services", label: "Сервисы", icon: Workflow },
+      { href: "/services", label: "Автоматизации", icon: Workflow },
       { href: "/balance", label: "Баланс", icon: Wallet, ownerOnly: true },
       { href: "/settings", label: "Настройки", icon: Settings },
     ],

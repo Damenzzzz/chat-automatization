@@ -71,7 +71,7 @@ describe("AppShell", () => {
       within(shop)
         .getAllByRole("link")
         .map((link) => link.textContent),
-    ).toEqual(["Каналы", "Сервисы", "Баланс", "Настройки"]);
+    ).toEqual(["Каналы", "Автоматизации", "Баланс", "Настройки"]);
     expect(within(nav).queryByRole("list", { name: "Администрирование" })).toBeNull();
   });
 

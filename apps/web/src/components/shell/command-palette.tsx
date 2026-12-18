@@ -25,7 +25,7 @@ const PAGES: (Entry & { ownerOnly?: boolean; adminOnly?: boolean })[] = [
   { group: "Разделы", label: "Товары", href: "/products" },
   { group: "Разделы", label: "База знаний", href: "/knowledge" },
   { group: "Разделы", label: "Бот и песочница", href: "/bot" },
-  { group: "Разделы", label: "Сервисы", href: "/services" },
+  { group: "Разделы", label: "Автоматизации", href: "/services" },
   { group: "Разделы", label: "Каналы", href: "/channels", ownerOnly: true },
   { group: "Разделы", label: "Настройки", href: "/settings" },
   { group: "Разделы", label: "Администрирование", href: "/admin", adminOnly: true },
