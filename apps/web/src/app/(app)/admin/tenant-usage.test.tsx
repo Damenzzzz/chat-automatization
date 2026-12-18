@@ -105,9 +105,11 @@ it("открывает маржу выбранного магазина и по�
   await user.click(await screen.findByRole("button", { name: "Расход и маржа" }));
 
   const modal = within(screen.getByRole("dialog", { name: "Расход и маржа · Цветы" }));
-  expect(get).toHaveBeenLastCalledWith("/admin/tenants/{tenant_id}/usage", {
-    params: { path: { tenant_id: shop.id }, query: { days: 30 } },
-  });
+  await waitFor(() =>
+    expect(get).toHaveBeenLastCalledWith("/admin/tenants/{tenant_id}/usage", {
+      params: { path: { tenant_id: shop.id }, query: { days: 30 } },
+    }),
+  );
   expect(await modal.findByText(money(78))).toBeVisible();
   expect(modal.getByText("78,78 %")).toBeVisible();
   expect(modal.getByText(money(21))).toBeVisible();

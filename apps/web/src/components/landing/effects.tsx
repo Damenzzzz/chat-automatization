@@ -15,6 +15,43 @@ function reducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
+let revealObserver: IntersectionObserver | null = null;
+let revealObserved = 0;
+const revealCallbacks = new WeakMap<Element, () => void>();
+
+function observeReveal(element: HTMLElement, onShow: () => void): () => void {
+  if (typeof IntersectionObserver === "undefined") {
+    onShow();
+    return () => {};
+  }
+  if (!revealObserver) {
+    revealObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          revealObserver?.unobserve(entry.target);
+          revealCallbacks.get(entry.target)?.();
+          revealCallbacks.delete(entry.target);
+        }
+      },
+      { rootMargin: "0px 0px -10% 0px" },
+    );
+  }
+  revealCallbacks.set(element, onShow);
+  revealObserver.observe(element);
+  revealObserved += 1;
+  return () => {
+    revealCallbacks.delete(element);
+    revealObserver?.unobserve(element);
+    revealObserved -= 1;
+    if (revealObserved <= 0) {
+      revealObserver?.disconnect();
+      revealObserver = null;
+      revealObserved = 0;
+    }
+  };
+}
+
 type Star = { x: number; y: number; r: number; base: number; speed: number; phase: number };
 type Meteor = { x: number; y: number; life: number };
 
@@ -31,28 +68,22 @@ export function Starfield({ className }: { className?: string }) {
     let frame = 0;
     let pointerX = 0;
     let pointerY = 0;
-    let width = 0;
-    let height = 0;
+    let width = -1;
+    let height = -1;
+    let visible = true;
 
-    const resize = () => {
-      const ratio = Math.min(window.devicePixelRatio || 1, 2);
-      width = element.clientWidth;
-      height = element.clientHeight;
-      element.width = width * ratio;
-      element.height = height * ratio;
-      context.setTransform(ratio, 0, 0, ratio, 0, 0);
-      const count = Math.round((width * height) / 3200);
-      stars = Array.from({ length: count }, () => ({
-        x: Math.random() * width,
-        y: Math.random() * height,
-        r: Math.random() * 1.3 + 0.2,
-        base: Math.random() * 0.6 + 0.2,
-        speed: Math.random() * 0.002 + 0.0005,
-        phase: Math.random() * Math.PI * 2,
-      }));
+    const active = () => visible && !document.hidden && !still;
+
+    const stopLoop = () => {
+      if (frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
     };
 
     const draw = (time: number) => {
+      frame = 0;
+      if (!still && (!visible || document.hidden)) return;
       context.clearRect(0, 0, width, height);
       const shiftX = (pointerX - 0.5) * 14;
       const shiftY = (pointerY - 0.5) * 10;
@@ -95,24 +126,80 @@ export function Starfield({ className }: { className?: string }) {
           meteor.life -= 0.02;
           if (meteor.life <= 0) meteor = null;
         }
-        frame = requestAnimationFrame(draw);
+        if (active()) frame = requestAnimationFrame(draw);
       }
       context.globalAlpha = 1;
     };
 
+    const startLoop = () => {
+      if (!frame && active()) {
+        frame = requestAnimationFrame(draw);
+      }
+    };
+
+    const resize = () => {
+      const nextWidth = element.clientWidth;
+      const nextHeight = element.clientHeight;
+      if (nextWidth === width && nextHeight === height) return;
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      width = nextWidth;
+      height = nextHeight;
+      element.width = width * ratio;
+      element.height = height * ratio;
+      context.setTransform(ratio, 0, 0, ratio, 0, 0);
+      const count = Math.round((width * height) / 3200);
+      stars = Array.from({ length: count }, () => ({
+        x: Math.random() * width,
+        y: Math.random() * height,
+        r: Math.random() * 1.3 + 0.2,
+        base: Math.random() * 0.6 + 0.2,
+        speed: Math.random() * 0.002 + 0.0005,
+        phase: Math.random() * Math.PI * 2,
+      }));
+      if (still) draw(0);
+    };
+
     const onPointer = (event: globalThis.PointerEvent) => {
+      if (!visible || document.hidden) return;
       pointerX = event.clientX / window.innerWidth;
       pointerY = event.clientY / window.innerHeight;
       if (still) draw(0);
     };
 
+    const onVisibility = () => {
+      if (document.hidden) stopLoop();
+      else startLoop();
+    };
+
     resize();
-    frame = requestAnimationFrame(draw);
-    window.addEventListener("resize", resize);
+    if (!still) startLoop();
+
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      resizeObserver = new ResizeObserver(resize);
+      resizeObserver.observe(element);
+    } else {
+      window.addEventListener("resize", resize);
+    }
+
+    let intersectionObserver: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== "undefined") {
+      intersectionObserver = new IntersectionObserver(([entry]) => {
+        visible = Boolean(entry?.isIntersecting);
+        if (visible) startLoop();
+        else stopLoop();
+      });
+      intersectionObserver.observe(element);
+    }
+
+    document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pointermove", onPointer, { passive: true });
     return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener("resize", resize);
+      stopLoop();
+      resizeObserver?.disconnect();
+      if (!resizeObserver) window.removeEventListener("resize", resize);
+      intersectionObserver?.disconnect();
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pointermove", onPointer);
     };
   }, []);
@@ -135,17 +222,9 @@ export function Reveal({
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) {
-          element.dataset.reveal = "shown";
-          observer.disconnect();
-        }
-      },
-      { rootMargin: "0px 0px -10% 0px" },
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
+    return observeReveal(element, () => {
+      element.dataset.reveal = "shown";
+    });
   }, []);
   return (
     <Tag
@@ -166,15 +245,36 @@ export function SpotlightGroup({
   children: ReactNode;
   className?: string;
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const frame = useRef(0);
+  const pointer = useRef({ x: 0, y: 0 });
+
+  useEffect(() => {
+    return () => {
+      if (frame.current) cancelAnimationFrame(frame.current);
+    };
+  }, []);
+
   function move(event: PointerEvent<HTMLDivElement>) {
-    for (const card of event.currentTarget.querySelectorAll<HTMLElement>("[data-spotlight]")) {
-      const box = card.getBoundingClientRect();
-      card.style.setProperty("--x", `${event.clientX - box.left}px`);
-      card.style.setProperty("--y", `${event.clientY - box.top}px`);
-    }
+    pointer.current.x = event.clientX;
+    pointer.current.y = event.clientY;
+    if (frame.current) return;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = 0;
+      const root = ref.current;
+      if (!root) return;
+      const cards = root.querySelectorAll<HTMLElement>("[data-spotlight]");
+      const boxes = Array.from(cards, (card) => ({ card, box: card.getBoundingClientRect() }));
+      const { x, y } = pointer.current;
+      for (const { card, box } of boxes) {
+        card.style.setProperty("--x", `${x - box.left}px`);
+        card.style.setProperty("--y", `${y - box.top}px`);
+      }
+    });
   }
+
   return (
-    <div onPointerMove={move} className={className}>
+    <div ref={ref} onPointerMove={move} className={className}>
       {children}
     </div>
   );
@@ -182,15 +282,36 @@ export function SpotlightGroup({
 
 export function Tilt({ children, className }: { children: ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
+  const frame = useRef(0);
+  const pointer = useRef({ x: 0, y: 0 });
+
+  useEffect(() => {
+    return () => {
+      if (frame.current) cancelAnimationFrame(frame.current);
+    };
+  }, []);
+
   function move(event: PointerEvent<HTMLDivElement>) {
     const element = ref.current;
     if (!element || event.pointerType !== "mouse" || reducedMotion()) return;
-    const box = element.getBoundingClientRect();
-    const x = (event.clientX - box.left) / box.width - 0.5;
-    const y = (event.clientY - box.top) / box.height - 0.5;
-    element.style.transform = `perspective(1200px) rotateY(${x * 6}deg) rotateX(${-y * 6}deg)`;
+    pointer.current.x = event.clientX;
+    pointer.current.y = event.clientY;
+    if (frame.current) return;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = 0;
+      const node = ref.current;
+      if (!node) return;
+      const box = node.getBoundingClientRect();
+      const x = (pointer.current.x - box.left) / box.width - 0.5;
+      const y = (pointer.current.y - box.top) / box.height - 0.5;
+      node.style.transform = `perspective(1200px) rotateY(${x * 6}deg) rotateX(${-y * 6}deg)`;
+    });
   }
   function leave() {
+    if (frame.current) {
+      cancelAnimationFrame(frame.current);
+      frame.current = 0;
+    }
     if (ref.current) ref.current.style.transform = "";
   }
   return (
@@ -214,14 +335,42 @@ export function RotatingWords({
   className?: string;
   boxClassName?: string;
 }) {
+  const ref = useRef<HTMLSpanElement>(null);
   const [index, setIndex] = useState(0);
   useEffect(() => {
     if (reducedMotion()) return;
-    const timer = setInterval(() => setIndex((value) => (value + 1) % words.length), 2600);
-    return () => clearInterval(timer);
+    let visible = true;
+    let timer: ReturnType<typeof setInterval> | undefined;
+
+    const sync = () => {
+      const active = visible && !document.hidden;
+      if (active && !timer) {
+        timer = setInterval(() => setIndex((value) => (value + 1) % words.length), 2600);
+      } else if (!active && timer) {
+        clearInterval(timer);
+        timer = undefined;
+      }
+    };
+
+    let observer: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== "undefined" && ref.current) {
+      observer = new IntersectionObserver(([entry]) => {
+        visible = Boolean(entry?.isIntersecting);
+        sync();
+      });
+      observer.observe(ref.current);
+    }
+
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      if (timer) clearInterval(timer);
+      observer?.disconnect();
+      document.removeEventListener("visibilitychange", sync);
+    };
   }, [words.length]);
   return (
-    <span className={cn("relative inline-block", boxClassName)}>
+    <span ref={ref} className={cn("relative inline-block", boxClassName)}>
       <span className="sr-only">{words.join(", ")}</span>
       <span key={index} aria-hidden className={cn("inline-block animate-word", className)}>
         {words[index]}
