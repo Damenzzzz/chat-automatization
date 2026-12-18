@@ -1,13 +1,10 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useSWRConfig } from "swr";
 
-import { Autotest, SandboxChat } from "@/components/bot/sandbox";
-import { ProfileForm } from "@/components/bot/profile-form";
-import { CatalogImport } from "@/components/catalog/catalog-import";
-import { ChannelsPanel } from "@/components/channels/channels-panel";
 import { useSession } from "@/components/shell/session";
 import { BusinessForm } from "@/components/shop/business-form";
 import { Button } from "@/components/ui/button";
@@ -15,6 +12,26 @@ import { FormError, Loading, Page } from "@/components/ui/page";
 import { Stepper } from "@/components/ui/stepper";
 import { api } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
+
+const CatalogImport = dynamic(
+  () => import("@/components/catalog/catalog-import").then((mod) => mod.CatalogImport),
+  { loading: () => <Loading label="Загружаем импорт каталога" /> },
+);
+const ProfileForm = dynamic(
+  () => import("@/components/bot/profile-form").then((mod) => mod.ProfileForm),
+  { loading: () => <Loading label="Загружаем настройки бота" /> },
+);
+const SandboxChat = dynamic(
+  () => import("@/components/bot/sandbox").then((mod) => mod.SandboxChat),
+  { loading: () => <Loading label="Загружаем песочницу" /> },
+);
+const Autotest = dynamic(() => import("@/components/bot/sandbox").then((mod) => mod.Autotest), {
+  loading: () => <Loading label="Загружаем автопроверку" />,
+});
+const ChannelsPanel = dynamic(
+  () => import("@/components/channels/channels-panel").then((mod) => mod.ChannelsPanel),
+  { loading: () => <Loading label="Загружаем каналы" /> },
+);
 
 const STEPS = ["Бизнес", "Товары", "Характер бота", "Песочница", "Каналы"];
 
