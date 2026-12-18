@@ -11,6 +11,7 @@ import { unwrap } from "@/lib/api/errors";
 import { money } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
+import { visibleNavGroups } from "./nav";
 import { useSession } from "./session";
 
 const EVENT = "satushy:palette";
@@ -18,17 +19,7 @@ const MIN_QUERY = 2;
 
 type Entry = { group: string; label: string; hint?: string; href: string };
 
-const PAGES: (Entry & { ownerOnly?: boolean; adminOnly?: boolean })[] = [
-  { group: "Разделы", label: "Сегодня", href: "/overview" },
-  { group: "Разделы", label: "Диалоги", href: "/dialogs" },
-  { group: "Разделы", label: "Заявки", href: "/leads" },
-  { group: "Разделы", label: "Товары", href: "/products" },
-  { group: "Разделы", label: "База знаний", href: "/knowledge" },
-  { group: "Разделы", label: "Бот и песочница", href: "/bot" },
-  { group: "Разделы", label: "Автоматизации", href: "/services" },
-  { group: "Разделы", label: "Каналы", href: "/channels", ownerOnly: true },
-  { group: "Разделы", label: "Настройки", href: "/settings" },
-  { group: "Разделы", label: "Администрирование", href: "/admin", adminOnly: true },
+const ACTIONS: (Entry & { ownerOnly?: boolean })[] = [
   { group: "Действия", label: "Пополнить баланс", href: "/balance", ownerOnly: true },
   { group: "Действия", label: "Загрузить новый прайс", href: "/products?import=1" },
   { group: "Действия", label: "Добавить статью в базу знаний", href: "/knowledge?new=1" },
@@ -99,11 +90,12 @@ export function CommandPalette() {
 
   const entries = useMemo(() => {
     const needle = q.toLowerCase();
-    const pages = PAGES.filter(
-      (page) =>
-        (!page.ownerOnly || isOwner) &&
-        (!page.adminOnly || isAdmin) &&
-        page.label.toLowerCase().includes(needle),
+    const sections = visibleNavGroups({ isOwner, isAdmin }).flatMap<Entry>(({ items }) =>
+      items.map(({ href, label }) => ({ href, label, group: "Разделы" })),
+    );
+    const actions = ACTIONS.filter((action) => !action.ownerOnly || isOwner);
+    const pages = [...sections, ...actions].filter((page) =>
+      page.label.toLowerCase().includes(needle),
     );
     if (!searching) return pages;
     const found: Entry[] = [

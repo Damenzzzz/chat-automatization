@@ -109,4 +109,28 @@ describe("AppShell", () => {
       "/admin",
     );
   });
+
+  it.each(["owner", "manager", "admin"])(
+    "показывает в палитре те же разделы для роли %s",
+    async (current) => {
+      role.current = current;
+      renderShell();
+      await screen.findAllByText("Мой магазин");
+
+      const nav = screen.getByRole("navigation", { name: "Разделы кабинета" });
+      const labels = within(nav)
+        .getAllByRole("link")
+        .map((link) => link.textContent);
+      await userEvent.setup().keyboard("{Meta>}k{/Meta}");
+
+      const palette = screen.getByRole("dialog", { name: "Поиск по кабинету" });
+      const options = within(palette)
+        .getAllByRole("option")
+        .map((option) => option.textContent);
+      const firstAction = current === "manager" ? "Загрузить новый прайс" : "Пополнить баланс";
+
+      expect(options.slice(0, options.indexOf(firstAction))).toEqual(labels);
+      expect(options.includes("Пополнить баланс")).toBe(current !== "manager");
+    },
+  );
 });
