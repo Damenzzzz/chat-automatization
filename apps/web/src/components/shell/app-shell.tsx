@@ -16,14 +16,11 @@ import { CommandPalette, openPalette } from "./command-palette";
 import { InboxStream } from "./inbox-stream";
 import { DAILY_TABS, visibleNavGroups } from "./nav";
 import { SessionProvider, useSession } from "./session";
+import { useWaitingSummary } from "./waiting-summary";
 import { Wordmark } from "./wordmark";
 
 function useWaitingCount(): number | undefined {
-  const { data } = useSWR(
-    "/conversations?counts",
-    () => unwrap(api.GET("/conversations", { params: { query: { limit: 1 } } })),
-    { refreshInterval: 60_000 },
-  );
+  const { data } = useWaitingSummary();
   return data?.counts.waiting;
 }
 
