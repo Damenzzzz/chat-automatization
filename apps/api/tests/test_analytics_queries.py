@@ -9,6 +9,7 @@ from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.analytics import period
 from app.analytics.grouping import Question, group_by_text, group_by_vectors, group_questions
 from app.db.session import tenant_session
 from app.mlclient import MLError, get_ml_client
@@ -215,7 +216,7 @@ async def test_top_queries_found_with_real_search_and_ml_down(
         await search_products(session, "красных роз", ml=FakeML(fail=True))
         await search_products(session, "несуществующий", ml=FakeML(fail=True))
 
-    today = datetime.now(UTC).date().isoformat()
+    today = period.today().isoformat()
     response = await client.get(
         "/analytics/top_queries", params={"date_from": today, "date_to": today}
     )
