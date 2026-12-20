@@ -18,6 +18,10 @@ SYNONYMS: dict[str | None, tuple[str, ...]] = {
         "title",
         "атауы",
         "тауар",
+        "тауар атауы",
+        "тауардың атауы",
+        "өнім",
+        "өнім атауы",
     ),
     "sku": (
         "артикул",
@@ -31,6 +35,10 @@ SYNONYMS: dict[str | None, tuple[str, ...]] = {
         "part number",
         "штрихкод",
         "баркод",
+        "артикулы",
+        "коды",
+        "тауар коды",
+        "штрих коды",
     ),
     "price": (
         "цена",
@@ -44,6 +52,10 @@ SYNONYMS: dict[str | None, tuple[str, ...]] = {
         "price",
         "баға",
         "бағасы",
+        "бағасы тг",
+        "бағасы ₸",
+        "бағасы теңге",
+        "құны",
     ),
     "stock": (
         "остаток",
@@ -57,9 +69,31 @@ SYNONYMS: dict[str | None, tuple[str, ...]] = {
         "qty",
         "quantity",
         "қалдық",
+        "қалдығы",
+        "қалдықтар",
+        "саны",
+        "қоймада",
+        "бар жоғы",
     ),
-    "category": ("категория", "группа", "раздел", "вид", "category", "санат"),
-    "description": ("описание", "описание товара", "description", "сипаттама"),
+    "category": (
+        "категория",
+        "группа",
+        "раздел",
+        "вид",
+        "category",
+        "санат",
+        "санаты",
+        "тобы",
+        "бөлім",
+    ),
+    "description": (
+        "описание",
+        "описание товара",
+        "description",
+        "сипаттама",
+        "сипаттамасы",
+        "толығырақ",
+    ),
     "image_url": (
         "фото",
         "изображение",
@@ -71,8 +105,10 @@ SYNONYMS: dict[str | None, tuple[str, ...]] = {
         "image url",
         "picture",
         "сурет",
+        "суреті",
+        "фотосурет",
     ),
-    None: ("№", "#", "n", "п п", "no", "номер"),
+    None: ("№", "#", "n", "п п", "№ п п", "no", "номер"),
 }
 
 
@@ -103,9 +139,14 @@ class MappingProposal(BaseModel):
     method: Literal["heuristic", "llm", "saved"]
 
 
-def _guess(header: str) -> tuple[str | None, float]:
+BLANK_HEADER = re.compile(r"^колонка \d+(?: \d+)?$")
+
+
+def _guess(header: str, has_samples: bool = True) -> tuple[str | None, float]:
     norm = normalize_header(header)
     if not norm:
+        return None, 0.0
+    if not has_samples and BLANK_HEADER.fullmatch(norm):
         return None, 0.0
     if norm in _LOOKUP:
         return _LOOKUP[norm], 0.95
@@ -114,6 +155,18 @@ def _guess(header: str) -> tuple[str | None, float]:
         if field and len(synonym) > 2 and (tokens[0] == synonym or norm.startswith(synonym + " ")):
             return field, 0.7
     return ATTRIBUTE_PREFIX + norm, 0.4
+
+
+def known_field_matches(row: list[Any]) -> int:
+    """Count distinct catalog base fields recognized in a candidate header row."""
+    matched: set[str] = set()
+    for cell in row:
+        if not isinstance(cell, str):
+            continue
+        field, confidence = _guess(cell)
+        if field in BASE_FIELDS and confidence >= 0.7:
+            matched.add(field)
+    return len(matched)
 
 
 def _samples(rows: list[list[Any]], index: int) -> list[str]:
@@ -128,9 +181,9 @@ def enforce_unique(columns: list[ColumnMapping]) -> list[ColumnMapping]:
     result = []
     for i, col in enumerate(columns):
         if col.field in BASE_FIELDS and best[col.field][1] != i:
-            col = col.model_copy(
-                update={"field": ATTRIBUTE_PREFIX + normalize_header(col.column), "confidence": 0.3}
-            )
+            norm = normalize_header(col.column)
+            fallback = ATTRIBUTE_PREFIX + norm if norm else None
+            col = col.model_copy(update={"field": fallback, "confidence": 0.3})
         result.append(col)
     return result
 
@@ -141,17 +194,15 @@ def heuristic_mapping(
     saved = saved or {}
     guesses = []
     for i, header in enumerate(headers):
+        samples = _samples(rows, i)
         if header in saved and is_valid_field(saved[header]):
-            guesses.append((header, saved[header], 1.0, i))
+            guesses.append((header, saved[header], 1.0, samples))
         else:
-            field, confidence = _guess(header)
-            guesses.append((header, field, confidence, i))
+            field, confidence = _guess(header, has_samples=bool(samples) or not rows)
+            guesses.append((header, field, confidence, samples))
 
     columns = enforce_unique(
-        [
-            ColumnMapping(column=h, field=f, confidence=c, samples=_samples(rows, i))
-            for h, f, c, i in guesses
-        ]
+        [ColumnMapping(column=h, field=f, confidence=c, samples=s) for h, f, c, s in guesses]
     )
     method: Literal["heuristic", "saved"] = (
         "saved" if saved and all(h in saved for h in headers) else "heuristic"
