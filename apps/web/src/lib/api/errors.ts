@@ -17,6 +17,8 @@ const MESSAGES: Record<string, string> = {
   channel_not_found: "Канал не найден. Обновите страницу.",
   channel_missing: "Этот диалог не связан с каналом, ответить в него нельзя.",
   conversation_not_found: "Диалог не найден.",
+  customer_not_found: "Покупатель не найден. Обновите страницу.",
+  phone_invalid: "Укажите казахстанский номер в формате +7 700 123 45 67.",
   billing_requisites_not_configured:
     "Реквизиты Satushy ещё не заполнены, счёт выставить нельзя. Напишите в поддержку.",
   tenant_not_found: "Магазин не найден. Обновите список.",
