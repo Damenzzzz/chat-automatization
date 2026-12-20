@@ -74,13 +74,13 @@ export function CustomerCard({
       />
       <CustomerLeadsList leads={customer.leads} />
       <CustomerTagsField
-        key={`tags-${customer.id}-${customer.tags.join("|")}`}
+        key={`tags-${customer.id}`}
         customerId={customer.id}
         initialTags={customer.tags}
         onSave={saveTags}
       />
       <CustomerNoteField
-        key={`note-${customer.id}-${customer.note ?? ""}`}
+        key={`note-${customer.id}`}
         customerId={customer.id}
         initialNote={customer.note}
         onSave={saveNote}

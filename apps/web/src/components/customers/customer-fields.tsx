@@ -19,10 +19,11 @@ export const LANGS: Record<string, string> = {
   mixed: "на русском и казахском",
 };
 
-export function invalidateCustomerQueries(mutate: ScopedMutator) {
+export function invalidateCustomerQueries(mutate: ScopedMutator, excludeKey?: string) {
   void mutate(
     (key) =>
       typeof key === "string" &&
+      key !== excludeKey &&
       (key.startsWith("/customers") ||
         key.startsWith("/conversations?") ||
         key === "/conversations/tags" ||

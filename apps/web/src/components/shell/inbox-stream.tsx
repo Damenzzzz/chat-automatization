@@ -54,10 +54,18 @@ export function InboxStream() {
           const changed = new Set(conversations.map((id) => `/conversations/${id}`));
           void mutate(
             (key) =>
-              typeof key === "string" && (key.startsWith("/conversations?") || changed.has(key)),
+              typeof key === "string" &&
+              (key.startsWith("/conversations?") ||
+                changed.has(key) ||
+                key.startsWith("/customers")),
           );
         }
-        if (leads) void mutate((key) => typeof key === "string" && key.startsWith("/leads"));
+        if (leads) {
+          void mutate(
+            (key) =>
+              typeof key === "string" && (key.startsWith("/leads") || key.startsWith("/customers")),
+          );
+        }
       });
       source.onerror = () => {
         source?.close();
