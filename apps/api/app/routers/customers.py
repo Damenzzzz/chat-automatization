@@ -1,0 +1,243 @@
+import uuid
+from datetime import datetime
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel
+from sqlalchemy import case, func, or_, select, true
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import Select
+
+from app.auth.deps import Principal, TenantDb, require_role
+from app.customers import TAG_LENGTH, CustomerPatch, LeadBrief, apply_customer_patch
+from app.models import Channel, Conversation, Customer, Lead
+from app.routers.leads import like_pattern
+
+router = APIRouter(prefix="/customers", tags=["customers"])
+
+Member = Annotated[Principal, Depends(require_role("owner", "manager"))]
+DETAIL_LIMIT = 20
+
+
+class CustomerRow(BaseModel):
+    id: uuid.UUID
+    name: str | None
+    phone: str | None
+    channel: str
+    lang: str | None
+    tags: list[str]
+    note: str | None
+    dialogs: int
+    last_message_at: datetime | None
+    last_conversation_id: uuid.UUID | None
+    leads_count: int
+    leads_total_kzt: int
+
+
+class CustomerList(BaseModel):
+    total: int
+    items: list[CustomerRow]
+
+
+class CustomerConversationBrief(BaseModel):
+    id: uuid.UUID
+    channel: str
+    mode: str
+    status: str
+    last_message_at: datetime | None
+
+
+class CustomerDetail(CustomerRow):
+    first_seen_at: datetime
+    conversations: list[CustomerConversationBrief]
+    leads: list[LeadBrief]
+
+
+def customer_base_query(q: str | None = None, tag: str | None = None) -> Select[Any]:
+    conv_stats = (
+        select(
+            Conversation.customer_id.label("customer_id"),
+            func.count(Conversation.id).label("dialogs"),
+            func.max(Conversation.last_message_at).label("last_message_at"),
+        )
+        .where(Conversation.sandbox.is_(False))
+        .group_by(Conversation.customer_id)
+        .subquery()
+    )
+    lead_stats = (
+        select(
+            Conversation.customer_id.label("customer_id"),
+            func.count(Lead.id).label("leads_count"),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (Lead.status != "cancelled", func.coalesce(Lead.total_kzt, 0)),
+                        else_=0,
+                    )
+                ),
+                0,
+            ).label("leads_total_kzt"),
+        )
+        .select_from(Lead)
+        .join(Conversation, Conversation.id == Lead.conversation_id)
+        .where(Conversation.sandbox.is_(False))
+        .group_by(Conversation.customer_id)
+        .subquery()
+    )
+    last_conv = (
+        select(Conversation.id.label("id"))
+        .where(Conversation.customer_id == Customer.id, Conversation.sandbox.is_(False))
+        .order_by(Conversation.last_message_at.desc().nulls_last(), Conversation.created_at.desc())
+        .limit(1)
+        .lateral("last_conv")
+    )
+    query = (
+        select(
+            Customer,
+            conv_stats.c.dialogs,
+            conv_stats.c.last_message_at,
+            last_conv.c.id,
+            func.coalesce(lead_stats.c.leads_count, 0),
+            func.coalesce(lead_stats.c.leads_total_kzt, 0),
+        )
+        .join(conv_stats, conv_stats.c.customer_id == Customer.id)
+        .outerjoin(lead_stats, lead_stats.c.customer_id == Customer.id)
+        .outerjoin(last_conv, true())
+    )
+    if q and q.strip():
+        text = q.strip()
+        like = like_pattern(text)
+        digits = "".join(ch for ch in text if ch.isdigit())
+        found = [Customer.name.ilike(like)]
+        if len(digits) >= 3:
+            found.append(Customer.phone.like(f"%{digits}%"))
+        query = query.where(or_(*found))
+    if tag:
+        query = query.where(Customer.tags.contains([tag]))
+    return query.order_by(
+        conv_stats.c.last_message_at.desc().nulls_last(),
+        Customer.created_at.desc(),
+        Customer.id.desc(),
+    )
+
+
+def customer_row(row: Any) -> CustomerRow:
+    customer, dialogs, last_message_at, last_conversation_id, leads_count, leads_total_kzt = row[:6]
+    return CustomerRow(
+        id=customer.id,
+        name=customer.name,
+        phone=customer.phone,
+        channel=customer.channel,
+        lang=customer.lang,
+        tags=customer.tags or [],
+        note=customer.note,
+        dialogs=int(dialogs or 0),
+        last_message_at=last_message_at,
+        last_conversation_id=last_conversation_id,
+        leads_count=int(leads_count or 0),
+        leads_total_kzt=int(leads_total_kzt or 0),
+    )
+
+
+@router.get("")
+async def list_customers(
+    principal: Member,
+    db: TenantDb,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+    tag: Annotated[str | None, Query(max_length=TAG_LENGTH)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> CustomerList:
+    base = customer_base_query(q=q, tag=tag)
+    rows = (
+        await db.execute(
+            base.add_columns(func.count().over().label("total")).limit(limit).offset(offset)
+        )
+    ).all()
+    if rows:
+        total = int(rows[0][-1])
+    elif offset > 0:
+        total = int(await db.scalar(select(func.count()).select_from(base.subquery())) or 0)
+    else:
+        total = 0
+    return CustomerList(total=total, items=[customer_row(row) for row in rows])
+
+
+async def load_customer(db: AsyncSession, customer_id: uuid.UUID) -> Customer:
+    non_sandbox = (
+        select(Conversation.id)
+        .where(Conversation.customer_id == Customer.id, Conversation.sandbox.is_(False))
+        .exists()
+    )
+    customer = await db.scalar(select(Customer).where(Customer.id == customer_id, non_sandbox))
+    if customer is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "customer_not_found")
+    return customer
+
+
+async def customer_detail(db: AsyncSession, customer_id: uuid.UUID) -> CustomerDetail:
+    row = (await db.execute(customer_base_query().where(Customer.id == customer_id))).first()
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "customer_not_found")
+    customer: Customer = row[0]
+    own_conversations = select(Conversation.id).where(
+        Conversation.customer_id == customer_id, Conversation.sandbox.is_(False)
+    )
+    conv_rows = await db.execute(
+        select(
+            Conversation.id,
+            func.coalesce(Channel.type, Customer.channel),
+            Conversation.mode,
+            Conversation.status,
+            Conversation.last_message_at,
+        )
+        .join(Customer, Customer.id == Conversation.customer_id)
+        .outerjoin(Channel, Channel.id == Conversation.channel_id)
+        .where(Conversation.customer_id == customer_id, Conversation.sandbox.is_(False))
+        .order_by(Conversation.last_message_at.desc().nulls_last(), Conversation.created_at.desc())
+        .limit(DETAIL_LIMIT)
+    )
+    leads = await db.scalars(
+        select(Lead)
+        .where(Lead.conversation_id.in_(own_conversations))
+        .order_by(Lead.created_at.desc())
+        .limit(DETAIL_LIMIT)
+    )
+    return CustomerDetail(
+        **customer_row(row).model_dump(),
+        first_seen_at=customer.created_at,
+        conversations=[
+            CustomerConversationBrief(
+                id=conv_id,
+                channel=channel,
+                mode=mode,
+                status=conv_status,
+                last_message_at=last_message_at,
+            )
+            for conv_id, channel, mode, conv_status, last_message_at in conv_rows
+        ],
+        leads=[
+            LeadBrief(
+                id=lead.id,
+                status=lead.status,
+                total_kzt=lead.total_kzt,
+                created_at=lead.created_at,
+            )
+            for lead in leads
+        ],
+    )
+
+
+@router.get("/{customer_id}")
+async def get_customer(customer_id: uuid.UUID, principal: Member, db: TenantDb) -> CustomerDetail:
+    return await customer_detail(db, customer_id)
+
+
+@router.patch("/{customer_id}")
+async def update_customer(
+    customer_id: uuid.UUID, body: CustomerPatch, principal: Member, db: TenantDb
+) -> CustomerDetail:
+    customer = await load_customer(db, customer_id)
+    apply_customer_patch(customer, body)
+    await db.flush()
+    return await customer_detail(db, customer.id)
