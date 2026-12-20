@@ -3,11 +3,14 @@ import io
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import pytest
+from fastapi import HTTPException
 from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.routers.conversations import clean_tags
+from app.customers import CustomerPatch, apply_customer_patch, clean_tags
+from app.models import Customer
 from app.routers.leads import csv_cell
 from tests.agent_helpers import make_conversation
 from tests.conftest import FakeSender, create_user, login
@@ -251,3 +254,28 @@ async def test_customer_tags_filter_dialogs_and_keep_note(
 def test_tags_are_trimmed_deduplicated_and_capped() -> None:
     assert clean_tags(["a" * 50]) == ["a" * 30]
     assert len(clean_tags([f"тег {n}" for n in range(30)])) == 10
+
+
+def test_apply_customer_patch_normalizes_fields() -> None:
+    customer = Customer(tenant_id=uuid.uuid4(), channel="whatsapp", external_id="1")
+    apply_customer_patch(
+        customer,
+        CustomerPatch(
+            name="  Айгерим  ",
+            phone="8 (701) 555-01-01",
+            note="  Постоянный  ",
+            tags=[" Опт ", "опт"],
+        ),
+    )
+    assert customer.name == "Айгерим"
+    assert customer.phone == "+77015550101"
+    assert customer.note == "Постоянный"
+    assert customer.tags == ["Опт"]
+
+    apply_customer_patch(customer, CustomerPatch(name="  ", phone=""))
+    assert customer.name is None
+    assert customer.phone is None
+
+    with pytest.raises(HTTPException) as exc:
+        apply_customer_patch(customer, CustomerPatch(phone="123"))
+    assert (exc.value.status_code, exc.value.detail) == (422, "phone_invalid")
