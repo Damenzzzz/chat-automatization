@@ -1259,7 +1259,8 @@ export interface paths {
         /** List Products */
         get: operations["list_products_products_get"];
         put?: never;
-        post?: never;
+        /** Create Product */
+        post: operations["create_product_products_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2827,6 +2828,21 @@ export interface components {
                 [key: string]: components["schemas"]["ModelPriceIn-Output"];
             };
         };
+        /** ProductCreate */
+        ProductCreate: {
+            /** Name */
+            name: string;
+            /** Sku */
+            sku?: string | null;
+            /** Category */
+            category?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Price */
+            price?: number | null;
+            /** Stock */
+            stock?: number | null;
+        };
         /** ProductList */
         ProductList: {
             /** Total */
@@ -2864,6 +2880,14 @@ export interface components {
         };
         /** ProductPatch */
         ProductPatch: {
+            /** Name */
+            name?: string | null;
+            /** Sku */
+            sku?: string | null;
+            /** Category */
+            category?: string | null;
+            /** Description */
+            description?: string | null;
             /** Price */
             price?: number | null;
             /** Stock */
@@ -5915,6 +5939,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProductList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_product_products_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogProduct"];
                 };
             };
             /** @description Validation Error */

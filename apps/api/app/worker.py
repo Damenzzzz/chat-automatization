@@ -27,7 +27,7 @@ from app.channels.store import load_channel
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.core.monitoring import init_monitoring
-from app.core.queue import get_queue
+from app.core.queue import REINDEX, ArqQueue, enqueue_reindex, get_queue
 from app.core.redis import get_redis
 from app.core.storage import get_storage
 from app.llm import get_llm
@@ -38,13 +38,8 @@ configure_logging(_settings.log_level, json=_settings.env == "prod")
 init_monitoring(_settings, "worker")
 log = structlog.get_logger()
 
-REINDEX = "reindex_embeddings"
 FLUSH_MAX_TRIES = 3
 STALE_BUFFER_SECONDS = 90
-
-
-async def enqueue_reindex(redis: Any, tenant_id: uuid.UUID | str) -> None:
-    await redis.enqueue_job(REINDEX, str(tenant_id), _job_id=f"reindex:{tenant_id}")
 
 
 async def ping(ctx: dict[str, Any]) -> str:
@@ -54,7 +49,7 @@ async def ping(ctx: dict[str, Any]) -> str:
 async def ingest_catalog(ctx: dict[str, Any], tenant_id: str, job_id: str) -> dict[str, int]:
     stats = await run_ingest(uuid.UUID(tenant_id), uuid.UUID(job_id), get_storage())
     if stats.created or stats.updated:
-        await enqueue_reindex(ctx["redis"], tenant_id)
+        await enqueue_reindex(ArqQueue(_settings.redis_url, pool=ctx["redis"]), tenant_id)
     return vars(stats)
 
 
@@ -65,8 +60,9 @@ async def reindex_embeddings(ctx: dict[str, Any], tenant_id: str) -> dict[str, i
 
 async def reindex_all(ctx: dict[str, Any]) -> int:
     tenants = await tenants_needing_reindex()
+    queue = ArqQueue(_settings.redis_url, pool=ctx["redis"])
     for tenant_id in tenants:
-        await enqueue_reindex(ctx["redis"], tenant_id)
+        await enqueue_reindex(queue, tenant_id)
     return len(tenants)
 
 

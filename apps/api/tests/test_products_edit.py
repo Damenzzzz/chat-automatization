@@ -6,7 +6,12 @@ from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from tests.conftest import FakeSender, create_user, login
+from app.catalog.normalize import content_hash, name_hash
+from app.catalog.reindex import reindex_tenant
+from app.db.session import tenant_session
+from app.models import Product
+from tests.conftest import FakeSender, RecordingQueue, create_user, login
+from tests.fake_ml import FakeML
 
 
 async def _product(
@@ -38,7 +43,7 @@ async def _row(engine: AsyncEngine, product_id: uuid.UUID) -> dict[str, Any]:
 
 
 async def test_owner_changes_price_and_stock(
-    client: AsyncClient, owner: uuid.UUID, owner_engine: AsyncEngine
+    client: AsyncClient, owner: uuid.UUID, owner_engine: AsyncEngine, queue: RecordingQueue
 ) -> None:
     product_id = await _product(owner_engine, owner)
     before = await _row(owner_engine, product_id)
@@ -53,6 +58,7 @@ async def test_owner_changes_price_and_stock(
     assert after["embedding_stale"] is False
     assert after["content_hash"] == before["content_hash"]
     assert after["updated_at"] > before["updated_at"]
+    assert queue.jobs == []
 
 
 async def test_only_passed_fields_change_and_null_means_unknown(
@@ -83,7 +89,17 @@ async def test_removed_product_leaves_catalog(
 
 @pytest.mark.parametrize(
     "body",
-    [{}, {"price": -1}, {"stock": -5}, {"price": "дорого"}, {"is_active": None}, {"name": "x"}],
+    [
+        {},
+        {"price": -1},
+        {"stock": -5},
+        {"price": "дорого"},
+        {"is_active": None},
+        {"name": None},
+        {"name": "  "},
+        {"name": "я" * 301},
+        {"attributes": {}},
+    ],
 )
 async def test_invalid_changes_are_rejected(
     client: AsyncClient, owner: uuid.UUID, owner_engine: AsyncEngine, body: dict[str, object]
@@ -121,3 +137,55 @@ async def test_manager_cannot_change_products(
 
     assert response.status_code == 403
     assert (await _row(owner_engine, product_id))["price"] == 25000
+
+
+async def test_owner_edits_product_text_and_reindexes(
+    client: AsyncClient, owner: uuid.UUID, owner_engine: AsyncEngine, queue: RecordingQueue
+) -> None:
+    product_id = await _product(owner_engine, owner)
+    await reindex_tenant(owner, FakeML())
+    path = f"/products/{product_id}"
+    body = {"name": "  Розы белые ", "category": "Цветы", "description": "Букет", "sku": "R-2"}
+
+    unchanged = await client.patch(path, json={"sku": " P-1 "})
+    assert unchanged.json()["indexed"] is True
+    assert queue.jobs == []
+
+    response = await client.patch(path, json=body)
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["name"] == "Розы белые"
+    assert result["sku"] == "R-2"
+    assert result["indexed"] is False
+    assert (result["price"], result["stock"]) == (25000, 4)
+    assert queue.jobs == [("reindex_embeddings", (str(owner),))]
+    async with tenant_session(owner) as db:
+        product = await db.get_one(Product, product_id)
+        assert product.sku_norm == "R2"
+        assert product.name_hash == name_hash("Розы белые")
+        assert product.content_hash == content_hash("Розы белые", "Букет", "Цветы", {})
+
+    cleared = await client.patch(path, json={"sku": None, "description": None, "category": None})
+    assert cleared.status_code == 200, cleared.text
+    assert all(cleared.json()[field] is None for field in ("sku", "description", "category"))
+    assert len(queue.jobs) == 2
+
+
+async def test_edit_conflicting_sku_rolls_back(
+    client: AsyncClient, owner: uuid.UUID, owner_engine: AsyncEngine, queue: RecordingQueue
+) -> None:
+    product_id = await _product(owner_engine, owner)
+    other = await client.post("/products", json={"name": "Розы", "sku": "R-2"})
+    assert other.status_code == 201
+    queue.jobs.clear()
+
+    rejected = await client.patch(
+        f"/products/{product_id}", json={"sku": "r 2", "name": "Другое название"}
+    )
+
+    assert rejected.status_code == 409
+    assert rejected.json() == {"detail": "sku_taken"}
+    assert queue.jobs == []
+    async with tenant_session(owner) as db:
+        product = await db.get_one(Product, product_id)
+        assert (product.sku, product.name, product.embedding_stale) == ("P-1", "Пионы белые", False)
