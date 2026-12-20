@@ -1,3 +1,5 @@
+import csv
+import io
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -353,3 +355,47 @@ async def test_customers_require_login_and_respect_demo_read_only(
     customer_id = listed.json()["items"][0]["id"]
     patched = await client.patch(f"/customers/{customer_id}", json={"note": "тест"})
     assert (patched.status_code, patched.json()["detail"]) == (403, "demo_read_only")
+
+
+async def test_export_customers_csv_is_owner_only_and_defuses_formulas(
+    client: AsyncClient, sender: FakeSender, owner: uuid.UUID, owner_engine: AsyncEngine
+) -> None:
+    now = datetime.now(UTC)
+    customer_id = await _customer(
+        owner_engine,
+        owner,
+        name="=HYPERLINK(1)",
+        phone="+77001112233",
+        channel="web",
+        lang="ru",
+        note="@SUM(A1); срочно",
+        tags=["-опасный", "Опт"],
+    )
+    conv_id = await _conversation(owner_engine, owner, customer_id, last_message_at=now)
+    await _lead(owner_engine, owner, conv_id, status="done", total_kzt=25000)
+
+    sandbox_id = await _customer(owner_engine, owner, name="Песочница", external_id="sandbox:exp")
+    await _conversation(owner_engine, owner, sandbox_id, sandbox=True, last_message_at=now)
+
+    other_tenant, _, _ = await create_user(owner_engine)
+    foreign_id = await _customer(owner_engine, other_tenant, name="Чужой")
+    await _conversation(owner_engine, other_tenant, foreign_id, last_message_at=now)
+
+    answer = await client.get("/customers/export")
+    assert answer.status_code == 200
+    assert answer.headers["content-type"].startswith("text/csv")
+    assert 'filename="customers.csv"' in answer.headers["content-disposition"]
+    rows = list(csv.reader(io.StringIO(answer.content.decode("utf-8-sig")), delimiter=";"))
+    assert len(rows) == 2
+    line = dict(zip(rows[0], rows[1], strict=True))
+    assert line["Имя"] == "'=HYPERLINK(1)"
+    assert line["Телефон"] == "'+77001112233"
+    assert line["Канал"] == "Сайт"
+    assert line["Язык"] == "Русский"
+    assert line["Метки"] == "'-опасный, Опт"
+    assert line["Заметка"] == "'@SUM(A1); срочно"
+    assert line["Сумма заявок, ₸"] == "25000"
+
+    _, _, phone = await create_user(owner_engine, role="manager", tenant_id=owner)
+    await login(client, sender, phone)
+    assert (await client.get("/customers/export")).status_code == 403

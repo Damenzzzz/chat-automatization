@@ -1,8 +1,11 @@
+import csv
+import io
 import uuid
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+import structlog
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel
 from sqlalchemy import case, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,13 +13,27 @@ from sqlalchemy.sql import Select
 
 from app.auth.deps import Principal, TenantDb, require_role
 from app.customers import TAG_LENGTH, CustomerPatch, LeadBrief, apply_customer_patch
-from app.models import Channel, Conversation, Customer, Lead
-from app.routers.leads import like_pattern
+from app.models import AuditLog, Channel, Conversation, Customer, Lead
+from app.routers.leads import EXPORT_LIMIT, csv_cell, like_pattern, when
 
 router = APIRouter(prefix="/customers", tags=["customers"])
+log = structlog.get_logger()
 
 Member = Annotated[Principal, Depends(require_role("owner", "manager"))]
+Owner = Annotated[Principal, Depends(require_role("owner"))]
 DETAIL_LIMIT = 20
+
+CHANNEL_RU = {
+    "whatsapp": "WhatsApp",
+    "instagram": "Instagram",
+    "telegram": "Telegram",
+    "web": "Сайт",
+}
+LANG_RU = {
+    "ru": "Русский",
+    "kk": "Казахский",
+    "mixed": "Русский и казахский",
+}
 
 
 class CustomerRow(BaseModel):
@@ -161,6 +178,70 @@ async def list_customers(
     else:
         total = 0
     return CustomerList(total=total, items=[customer_row(row) for row in rows])
+
+
+@router.get("/export")
+async def export_customers(
+    principal: Owner,
+    db: TenantDb,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+    tag: Annotated[str | None, Query(max_length=TAG_LENGTH)] = None,
+) -> Response:
+    rows = (await db.execute(customer_base_query(q=q, tag=tag).limit(EXPORT_LIMIT))).all()
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, delimiter=";")
+    writer.writerow(
+        [
+            "Имя",
+            "Телефон",
+            "Канал",
+            "Язык",
+            "Метки",
+            "Диалогов",
+            "Заявок",
+            "Сумма заявок, ₸",
+            "Последнее сообщение (UTC)",
+            "Заметка",
+        ]
+    )
+    for row in rows:
+        item = customer_row(row)
+        cells = [
+            item.name,
+            item.phone,
+            CHANNEL_RU.get(item.channel, item.channel),
+            LANG_RU.get(item.lang or "", item.lang or ""),
+            ", ".join(item.tags),
+            item.dialogs,
+            item.leads_count,
+            item.leads_total_kzt,
+            when(item.last_message_at),
+            item.note,
+        ]
+        writer.writerow([csv_cell(cell) for cell in cells])
+    if principal.actor_id:
+        db.add(
+            AuditLog(
+                tenant_id=principal.tenant_id,
+                actor_id=principal.actor_id,
+                action="GET /customers/export",
+                details={"impersonation": True, "rows": len(rows)},
+            )
+        )
+    log.info(
+        "customers.exported",
+        tenant_id=str(principal.tenant_id),
+        user_id=str(principal.actor_id or principal.user_id),
+        rows=len(rows),
+    )
+    return Response(
+        content=buffer.getvalue().encode("utf-8-sig"),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": 'attachment; filename="customers.csv"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 async def load_customer(db: AsyncSession, customer_id: uuid.UUID) -> Customer:
