@@ -9,6 +9,7 @@ from sqlalchemy import CursorResult, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.admin.attention import AdminAttentionOut, collect_attention
 from app.admin.summary import AdminSummaryOut, collect_admin_summary
 from app.analytics.period import Period, shop_timezone, timezone, today
 from app.auth.cookies import ACCESS_COOKIE, set_access_cookie
@@ -72,6 +73,12 @@ async def summary(
     period = Period(last - timedelta(days=days - 1), last, zone)
     async with tenant_session(admin.tenant_id) as session:
         return await collect_admin_summary(session, period)
+
+
+@router.get("/attention")
+async def attention(admin: Admin) -> AdminAttentionOut:
+    async with tenant_session(admin.tenant_id) as session:
+        return await collect_attention(session)
 
 
 @router.get("/tenants")
