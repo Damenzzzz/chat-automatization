@@ -192,4 +192,5 @@ class WorkerSettings:
         cron(housekeeping, hour={22}, minute={30}),
     ]
     job_timeout = 1800
+    health_check_interval = 30
     redis_settings = RedisSettings.from_dsn(_settings.redis_url)

@@ -89,3 +89,7 @@ async def test_sweeper_requeues_stranded_buffer(
     assert await worker.sweep_inbox({}, stale_seconds=10_000) == 0
     assert await worker.sweep_inbox({}, stale_seconds=0) == 1
     assert queue.jobs[-1] == ("flush_customer", (str(tenant_id), str(channel_id), "abc", 4))
+
+
+def test_worker_reports_health_often_enough_for_admin() -> None:
+    assert WorkerSettings.health_check_interval <= 60
