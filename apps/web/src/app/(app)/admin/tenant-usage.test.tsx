@@ -6,10 +6,13 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import { useSession } from "@/components/shell/session";
 import { api, type Schemas } from "@/lib/api/client";
-import { money } from "@/lib/format";
+import { money as format } from "@/lib/format";
 
 import { TenantUsage } from "./tenant-usage";
 import { AdminView } from "./view";
+
+// Testing Library сводит неразрывные пробелы к обычным.
+const money = (value: number) => format(value).replace(/\s/g, " ");
 
 const { replace } = vi.hoisted(() => ({ replace: vi.fn() }));
 
@@ -117,7 +120,7 @@ it("открывает маржу выбранного магазина и по�
   expect(modal.getByText("33,33 %")).toBeVisible();
   const table = within(modal.getByRole("table", { name: "Расход и списания по дням" }));
   expect(table.getByRole("rowheader")).toHaveTextContent("13 дек.");
-  expect(table.getByRole("cell", { name: money(99) })).toBeVisible();
+  expect(table.getByRole("cell", { name: format(99) })).toBeVisible();
   expect(table.getByRole("cell", { name: "0,041200" })).toBeVisible();
 });
 
