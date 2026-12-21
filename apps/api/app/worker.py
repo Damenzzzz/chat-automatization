@@ -30,6 +30,7 @@ from app.core.monitoring import init_monitoring
 from app.core.queue import REINDEX, ArqQueue, enqueue_reindex, get_queue
 from app.core.redis import get_redis
 from app.core.storage import get_storage
+from app.integrations.delivery import DELIVER_WEBHOOK, MAX_ATTEMPTS, deliver_lead_webhook
 from app.llm import get_llm
 from app.mlclient import get_ml_client
 
@@ -178,6 +179,7 @@ class WorkerSettings:
         ingest_catalog,
         notify_manager,
         func(notify_owner, name=NOTIFY_OWNER),
+        func(deliver_lead_webhook, name=DELIVER_WEBHOOK, keep_result=0, max_tries=MAX_ATTEMPTS),
         func(flush_customer, name=FLUSH, keep_result=0, max_tries=FLUSH_MAX_TRIES),
         func(meter_delivered_turn, name=METER_DELIVERED, keep_result=0),
         func(reindex_embeddings, name=REINDEX, keep_result=0),
