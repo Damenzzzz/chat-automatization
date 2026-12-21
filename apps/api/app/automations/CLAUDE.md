@@ -12,3 +12,4 @@
 - Категории бизнеса — `app/niches.py`: `GET /niches` (без входа), `POST /bot-profile/preset {niche}`. В заготовке нет фактов о магазине; `delivery`, `payment`, `discounts` при применении сохраняются.
 - Заявка: `assignee_id`, `cancel_reason` (только у `cancelled`), `remind_at`, `note`; диалог: `assignee_id`; покупатель: `tags`. `PATCH /leads/{id}` меняет только переданные поля, `POST /leads/bulk`, `GET /leads/export` (CSV, owner; ячейки-формулы экранируются `csv_cell`).
 - Ответственным может быть только активный сотрудник своего магазина (`ensure_member`). Админ под чужим магазином в ответственные не попадает (`own_user`).
+- База покупателей — `app/routers/customers.py`; правка покупателя (имя, телефон, заметка, метки) одна на две ручки — `apply_customer_patch` в `app/customers.py` (`PATCH /conversations/{id}/customer` и `PATCH /customers/{id}`). Список считает агрегаты одним запросом и не показывает диалоги песочницы; текст сообщений карточка не отдаёт.
