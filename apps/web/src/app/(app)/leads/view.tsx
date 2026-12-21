@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import useSWR, { useSWRConfig } from "swr";
 
 import { CHANNEL_NAMES, LEAD_STATUS } from "@/components/dialogs/labels";
-import { control } from "@/components/leads/lead-fields";
+import { control, selectControl } from "@/components/leads/lead-fields";
 import { LeadCards } from "@/components/leads/lead-cards";
 import { LeadTable } from "@/components/leads/lead-table";
 import type { LeadRow, LeadStatus } from "@/components/leads/use-lead";
@@ -141,7 +141,7 @@ function BulkBar({
           <select
             value={assignee}
             onChange={(event) => setAssignee(event.target.value)}
-            className={control}
+            className={selectControl}
           >
             <option value="">Не менять</option>
             <option value="none">Снять ответственного</option>
@@ -157,7 +157,7 @@ function BulkBar({
           <select
             value={status}
             onChange={(event) => setStatus(event.target.value)}
-            className={control}
+            className={selectControl}
           >
             <option value="">Не менять</option>
             {STATUSES.map((value) => (
@@ -338,7 +338,7 @@ export function LeadsView() {
   }
 
   return (
-    <Page className="max-w-[100rem]">
+    <Page className="max-w-6xl">
       <PageHeader
         title="Заявки"
         actions={
@@ -354,8 +354,7 @@ export function LeadsView() {
           )
         }
       >
-        Бот оформляет заявку, когда покупатель готов купить. Дальше её ведёт менеджер: назначьте
-        ответственного, поставьте напоминание и доведите до оплаты.
+        Бот оформляет заявку, когда покупатель готов купить. Дальше её ведёт менеджер.
       </PageHeader>
       <div role="group" aria-label="Фильтр по статусу" className="-ml-1 flex flex-wrap gap-1">
         <Pill active={!filters.status} onClick={() => go({ ...filters, status: undefined })}>
@@ -407,7 +406,7 @@ export function LeadsView() {
             onChange={(event) =>
               go({ ...filters, channel: (event.target.value || undefined) as Channel | undefined })
             }
-            className={control}
+            className={selectControl}
           >
             <option value="">Все каналы</option>
             {CHANNELS.map((value) => (

@@ -5,6 +5,7 @@ import { useId, useRef, useState, type ReactNode } from "react";
 
 import { CANCEL_REASONS, LEAD_STATUS } from "@/components/dialogs/labels";
 import { memberLabel, type Member } from "@/components/shop/team";
+import { control as fieldControl } from "@/components/ui/field";
 import { cn } from "@/lib/utils";
 
 import {
@@ -17,8 +18,18 @@ import {
   type LeadStatus,
 } from "./use-lead";
 
-export const control =
-  "min-h-11 w-full min-w-0 rounded-md border border-control/70 bg-paper px-2.5 text-base text-ink transition-colors hover:border-ink focus-visible:border-sky-deep disabled:bg-mist disabled:text-steel sm:min-h-10";
+export const control = cn(fieldControl, "min-h-11 px-2.5 sm:min-h-10");
+export const selectControl = cn(control, "caret pr-8");
+
+const STATUS_TONE: Record<string, string> = {
+  new: "bg-sun-soft",
+  in_progress: "bg-sky-soft",
+  done: "bg-teal/15",
+  cancelled: "bg-haze",
+};
+
+/** В таблице поле выглядит как текст строки, рамка появляется при наведении. */
+const quiet = "border-transparent bg-transparent text-sm hover:border-control";
 
 type FieldProps = {
   lead: LeadRow;
@@ -51,7 +62,11 @@ export function StatusField({ lead, save, labelled }: FieldProps) {
         <select
           value={lead.status}
           onChange={(event) => void save({ status: event.target.value as LeadStatus })}
-          className={control}
+          className={cn(
+            selectControl,
+            !labelled && "border-transparent text-sm font-medium",
+            !labelled && STATUS_TONE[lead.status],
+          )}
         >
           {Object.entries(LEAD_STATUS).map(([value, label]) => (
             <option key={value} value={value}>
@@ -69,7 +84,7 @@ export function StatusField({ lead, save, labelled }: FieldProps) {
                 cancel_reason: (event.target.value || null) as LeadPatch["cancel_reason"],
               })
             }
-            className={control}
+            className={cn(selectControl, !labelled && quiet)}
           >
             <option value="">Причина отказа</option>
             {Object.entries(CANCEL_REASONS).map(([value, label]) => (
@@ -91,7 +106,7 @@ export function AssigneeField({ lead, save, labelled, team }: FieldProps & { tea
       <select
         value={lead.assignee_id ?? ""}
         onChange={(event) => void save({ assignee_id: event.target.value || null })}
-        className={control}
+        className={cn(selectControl, !labelled && quiet, !lead.assignee_id && "text-steel")}
       >
         <option value="">Не назначен</option>
         {!known && lead.assignee_id && (
