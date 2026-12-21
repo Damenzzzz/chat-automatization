@@ -6,8 +6,9 @@ from html import escape
 from typing import Annotated, Any
 from urllib.parse import urlsplit
 
+import structlog
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,10 +19,11 @@ from app.channels.store import load_channel
 from app.channels.telegram import TOKEN, TelegramAdapter
 from app.channels.types import ChannelAdapter, ChannelError
 from app.core.config import get_settings
-from app.core.crypto import encrypt_json
+from app.core.crypto import CryptoError, decrypt_json, encrypt_json
 from app.models import Channel
 
 router = APIRouter(prefix="/channels", tags=["channels"])
+log = structlog.get_logger()
 
 Owner = Annotated[Principal, Depends(require_role("owner"))]
 AdaptersDep = Annotated[dict[str, ChannelAdapter], Depends(get_adapters)]
@@ -33,12 +35,30 @@ class ChannelOut(BaseModel):
     type: str
     name: str | None
     status: str
+    paused: bool
     last_error: str | None
     webhook_url: str | None = None
     verify_token: str | None = None
     public_key: str | None = None
     domain: str | None = None
     snippet: str | None = None
+
+
+class ChannelUpdateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, max_length=200)
+    paused: bool | None = None
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("название не может быть пустым")
+        return cleaned
 
 
 class WebIn(BaseModel):
@@ -96,6 +116,7 @@ def channel_out(channel: Channel) -> ChannelOut:
         type=channel.type,
         name=channel.name,
         status=channel.status,
+        paused=channel.paused,
         last_error=channel.last_error,
         webhook_url=webhook_url(channel),
         verify_token=channel.webhook_secret if channel.type == "whatsapp" else None,
@@ -109,7 +130,9 @@ async def upsert_channel(
     db: AsyncSession, principal: Principal, type_: str, external_id: str, **values: Any
 ) -> Channel:
     channel = await db.scalar(
-        select(Channel).where(Channel.type == type_, Channel.external_id == external_id)
+        select(Channel).where(
+            Channel.type == type_, Channel.external_id == external_id, Channel.status != "disabled"
+        )
     )
     if channel is None:
         channel = Channel(tenant_id=principal.tenant_id, type=type_, external_id=external_id)
@@ -125,7 +148,9 @@ async def upsert_channel(
 
 @router.get("")
 async def list_channels(principal: Owner, db: TenantDb) -> list[ChannelOut]:
-    rows = await db.scalars(select(Channel).order_by(Channel.created_at))
+    rows = await db.scalars(
+        select(Channel).where(Channel.status != "disabled").order_by(Channel.created_at)
+    )
     return [channel_out(c) for c in rows]
 
 
@@ -194,7 +219,9 @@ async def connect_web(body: WebIn, principal: Owner, db: TenantDb) -> ChannelOut
     if domain is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "domain_invalid")
     channel = await db.scalar(
-        select(Channel).where(Channel.type == "web", Channel.domain == domain)
+        select(Channel).where(
+            Channel.type == "web", Channel.domain == domain, Channel.status != "disabled"
+        )
     )
     if channel is None:
         channel = Channel(
@@ -210,12 +237,58 @@ async def connect_web(body: WebIn, principal: Owner, db: TenantDb) -> ChannelOut
     return channel_out(channel)
 
 
+@router.patch("/{channel_id}")
+async def update_channel(
+    channel_id: uuid.UUID, body: ChannelUpdateIn, principal: Owner, db: TenantDb
+) -> ChannelOut:
+    row = await db.get(Channel, channel_id)
+    if row is None or row.status == "disabled":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "channel_not_found")
+    if body.name is not None:
+        row.name = body.name
+    if body.paused is not None:
+        row.paused = body.paused
+    await db.flush()
+    return channel_out(row)
+
+
+@router.delete("/{channel_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def disconnect_channel(
+    channel_id: uuid.UUID, principal: Owner, db: TenantDb, adapters: AdaptersDep
+) -> None:
+    row = await db.get(Channel, channel_id)
+    if row is None or row.status == "disabled":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "channel_not_found")
+    if row.type == "telegram" and row.credentials_enc:
+        adapter = adapters.get("telegram")
+        if isinstance(adapter, TelegramAdapter):
+            try:
+                token = decrypt_json(row.credentials_enc).get("token")
+                if isinstance(token, str) and token:
+                    await adapter.delete_webhook(token)
+            except (ChannelError, CryptoError) as exc:
+                log.warning(
+                    "channel.delete_webhook_failed",
+                    channel_id=str(channel_id),
+                    error=str(exc),
+                )
+    row.status = "disabled"
+    row.paused = False
+    row.last_error = None
+    row.credentials_enc = None
+    row.webhook_secret = None
+    row.public_key = None
+    row.external_id = None
+    row.domain = None
+    await db.flush()
+
+
 @router.post("/{channel_id}/check")
 async def check_channel(
     channel_id: uuid.UUID, principal: Owner, db: TenantDb, adapters: AdaptersDep
 ) -> CheckOut:
     row = await db.get(Channel, channel_id)
-    if row is None:
+    if row is None or row.status == "disabled":
         raise HTTPException(status.HTTP_404_NOT_FOUND, "channel_not_found")
     config = await load_channel(channel_id)
     adapter = adapters.get(row.type)
@@ -224,7 +297,7 @@ async def check_channel(
     result = await adapter.check(config)
     if result.ok:
         row.status, row.last_error = "active", None
-        row.name = result.display_name or row.name
+        row.name = row.name or result.display_name
     else:
         row.status, row.last_error = "error", result.error
     return CheckOut(ok=result.ok, display_name=result.display_name, error=result.error)

@@ -136,6 +136,7 @@ async def emergency_reply_allowed(session: AsyncSession, channel_id: uuid.UUID) 
         .where(
             Channel.id == channel_id,
             Channel.status != "disabled",
+            Channel.paused.is_(False),
             Tenant.status != "suspended",
             Tenant.bot_paused.is_(False),
         )

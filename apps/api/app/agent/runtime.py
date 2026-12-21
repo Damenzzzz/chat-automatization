@@ -18,7 +18,7 @@ from app.core.queue import Queue, get_queue
 from app.db.session import tenant_session
 from app.llm import LLM, get_llm
 from app.mlclient import MLClient, get_ml_client
-from app.models import Message, Tenant
+from app.models import Channel, Message, Tenant
 
 
 @dataclass
@@ -56,13 +56,21 @@ class Agent:
                     .where(Message.id == uuid.UUID(message_id))
                 )
             ).one_or_none()
+            channel_paused = bool(
+                incoming.get("channel_id")
+                and await session.scalar(
+                    select(Channel.paused).where(Channel.id == uuid.UUID(incoming["channel_id"]))
+                )
+            )
         if row is None:
             return False
         trace, paused = row
         return bool(
             trace
             and trace.get("bot_handoff")
-            and not (paused or trace.get("delivery") or trace.get("manager_takeover"))
+            and not (
+                paused or channel_paused or trace.get("delivery") or trace.get("manager_takeover")
+            )
         )
 
     async def run(

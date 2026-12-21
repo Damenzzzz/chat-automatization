@@ -35,7 +35,7 @@ AdaptersDep = Annotated[dict[str, ChannelAdapter], Depends(get_adapters)]
 
 async def channel_of_type(channel_id: uuid.UUID, type_: str) -> ChannelConfig:
     channel = await load_channel(channel_id)
-    if channel is None or channel.type != type_:
+    if channel is None or channel.type != type_ or channel.status == "disabled":
         raise HTTPException(status.HTTP_404_NOT_FOUND, "channel_not_found")
     return channel
 

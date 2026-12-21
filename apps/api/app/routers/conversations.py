@@ -557,6 +557,13 @@ async def reply(
     conversation: Conversation = row[0]
     if conversation.channel_id is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "channel_missing")
+    channel_status = await db.scalar(
+        select(Channel.status).where(Channel.id == conversation.channel_id)
+    )
+    if channel_status is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "channel_missing")
+    if channel_status == "disabled":
+        raise HTTPException(status.HTTP_409_CONFLICT, "channel_disabled")
     external_id = await db.scalar(
         select(Customer.external_id).where(Customer.id == conversation.customer_id)
     )

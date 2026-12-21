@@ -24,6 +24,8 @@ class Outbound:
         channel = await load_channel(channel_id)
         if channel is None:
             raise ChannelError("канал не найден")
+        if channel.status == "disabled":
+            raise ChannelError("канал отключён")
         adapter = self.adapters.get(channel.type)
         if adapter is None:
             raise ChannelError(f"нет адаптера для канала {channel.type}")

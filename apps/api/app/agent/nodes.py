@@ -44,7 +44,7 @@ from app.core.queue import Queue
 from app.db.session import tenant_session
 from app.llm import LLM, LLMError, ToolCall
 from app.mlclient import MLError, Transcript
-from app.models import Conversation, Message, Product, Tenant, Unanswered
+from app.models import Channel, Conversation, Message, Product, Tenant, Unanswered
 from app.search.lang import detect_lang
 from app.search.types import SearchML
 
@@ -137,6 +137,13 @@ class AgentNodes:
                     select(Tenant.bot_paused).where(Tenant.id == self.tenant(state))
                 )
             )
+            channel_paused = bool(
+                not state.get("sandbox")
+                and state.get("channel_id")
+                and await session.scalar(
+                    select(Channel.paused).where(Channel.id == uuid.UUID(state["channel_id"]))
+                )
+            )
             message = None
             if external_id:
                 message = await session.scalar(
@@ -202,7 +209,7 @@ class AgentNodes:
             "kb_query": None,
             "search_notes": [],
             "duplicate": None,
-            "human_mode": mode == "human" or shop_paused,
+            "human_mode": mode == "human" or shop_paused or channel_paused,
             "customer_message_id": str(message.id),
             "voice_failed": False,
             "send_failed": False,
@@ -216,7 +223,14 @@ class AgentNodes:
             "reply": None,
             "flagged": False,
             "started_at": time.time(),
-            "trace": [{"node": "ingest", "mode": mode, "shop_paused": shop_paused}],
+            "trace": [
+                {
+                    "node": "ingest",
+                    "mode": mode,
+                    "shop_paused": shop_paused,
+                    "channel_paused": channel_paused,
+                }
+            ],
         }
 
     async def repeated(self, session: AsyncSession, message: Message) -> str | None:

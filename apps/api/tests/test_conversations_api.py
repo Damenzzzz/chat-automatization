@@ -337,6 +337,19 @@ async def test_reply_requires_channel_and_text(
     assert blank.status_code == 422
     assert outbound.sent == []
 
+    async with owner_engine.begin() as conn:
+        await conn.execute(
+            text(
+                "UPDATE channels SET status = 'disabled', credentials_enc = NULL"
+                " WHERE tenant_id = :t"
+            ),
+            {"t": owner},
+        )
+    disabled = await client.post(f"/conversations/{with_channel}/reply", json={"text": "Алло"})
+    assert disabled.status_code == 409
+    assert disabled.json()["detail"] == "channel_disabled"
+    assert outbound.sent == []
+
 
 async def test_bot_remembers_manager_reply_after_release(
     client: AsyncClient, owner: uuid.UUID, owner_engine: AsyncEngine, outbound: FakeOutbound
