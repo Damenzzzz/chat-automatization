@@ -1,6 +1,10 @@
+import hashlib
+import hmac
+import json
 import uuid
 from typing import Any
 
+import httpx
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import text
@@ -10,7 +14,9 @@ from app.agent.understand import Understanding
 from app.channels.gateway import Gateway
 from app.channels.outbound import Outbound
 from app.channels.processor import Processor
+from app.channels.registry import get_adapters
 from app.channels.store import load_channel
+from app.channels.telegram import TelegramAdapter
 from app.core.config import get_settings
 from app.llm.fake import FakeLLM
 from app.routers.conversations import get_outbound
@@ -263,3 +269,219 @@ async def test_paused_channel_blocks_give_up_emergency_reply(
             )
         ).all()
     assert [(r.role, r.content) for r in rows] == [("customer", "помогите")]
+
+
+TG_TOKEN = "123456:AAFakeTokenForDisconnect_abcdefgh"
+WA_SECRET = "0123456789abcdef0123456789abcdef"
+
+
+class FakeTg:
+    def __init__(self, bot_id: int | None = None, *, fail_delete: bool = False) -> None:
+        self.bot_id = bot_id or (uuid.uuid4().int % 10**12)
+        self.fail_delete = fail_delete
+        self.methods: list[str] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        method = request.url.path.rsplit("/", 1)[-1]
+        self.methods.append(method)
+        if method == "deleteWebhook" and self.fail_delete:
+            raise httpx.ConnectError(f"cannot reach {request.url}")
+        result: Any = (
+            {"id": self.bot_id, "is_bot": True, "username": "pion_bot"}
+            if method == "getMe"
+            else True
+        )
+        return httpx.Response(200, json={"ok": True, "result": result})
+
+
+def _tg_adapter(fake: FakeTg) -> TelegramAdapter:
+    async def no_sleep(_: float) -> None:
+        return None
+
+    return TelegramAdapter(httpx.MockTransport(fake), sleep=no_sleep)
+
+
+async def test_disconnect_telegram_clears_keys_keeps_history_and_allows_reconnect(
+    app: Any,
+    client: AsyncClient,
+    sender: FakeSender,
+    owner_engine: AsyncEngine,
+    redis: Any,
+    queue: RecordingQueue,
+) -> None:
+    tenant_id = await make_shop(owner_engine, [])
+    _, _, phone = await create_user(owner_engine, tenant_id=tenant_id)
+    await login(client, sender, phone)
+    fake = FakeTg()
+    app.dependency_overrides[get_adapters] = lambda: {"telegram": _tg_adapter(fake)}
+
+    created = (await client.post("/channels/telegram", json={"token": TG_TOKEN})).json()
+    channel_id = uuid.UUID(created["id"])
+    llm = FakeLLM(["Здравствуйте!"])
+    assert (await _flush(channel_id, redis, llm=llm, external_id="msg-hist", text_body="привет"))[
+        0
+    ] == "done"
+
+    deleted = await client.delete(f"/channels/{channel_id}")
+    assert deleted.status_code == 204
+    assert "deleteWebhook" in fake.methods
+    assert (await client.get("/channels")).json() == []
+    assert (await client.delete(f"/channels/{channel_id}")).status_code == 404
+
+    async with owner_engine.connect() as conn:
+        row = (
+            await conn.execute(
+                text(
+                    "SELECT status, paused, name, credentials_enc, webhook_secret,"
+                    " public_key, external_id, domain FROM channels WHERE id = :id"
+                ),
+                {"id": channel_id},
+            )
+        ).one()
+    assert row.status == "disabled"
+    assert row.paused is False
+    assert row.name == "@pion_bot"
+    assert row.credentials_enc is None
+    assert row.webhook_secret is None
+    assert row.public_key is None
+    assert row.external_id is None
+    assert row.domain is None
+
+    # История диалога сохранена, но ответить в отключённый канал нельзя
+    dialogs = (await client.get("/conversations")).json()["items"]
+    assert len(dialogs) == 1
+    assert dialogs[0]["channel_name"] == "@pion_bot"
+    detail = (await client.get(f"/conversations/{dialogs[0]['id']}")).json()
+    assert [m["content"] for m in detail["messages"]] == ["привет", "Здравствуйте!"]
+    reply = await client.post(
+        f"/conversations/{dialogs[0]['id']}/reply", json={"text": "Здравствуйте"}
+    )
+    assert reply.status_code == 409
+    assert reply.json()["detail"] == "channel_disabled"
+
+    # Входящий вебхук отвечает 404, как для неизвестного канала
+    unknown_resp = await client.post(f"/webhooks/telegram/{uuid.uuid4()}", json={"update_id": 1})
+    disabled_resp = await client.post(
+        f"/webhooks/telegram/{channel_id}",
+        json={"update_id": 2},
+        headers={"X-Telegram-Bot-Api-Secret-Token": "old-secret"},
+    )
+    assert disabled_resp.status_code == unknown_resp.status_code == 404
+    assert disabled_resp.json() == unknown_resp.json()
+    assert queue.jobs == []
+
+    # Повторное подключение того же бота работает в этом же и другом магазине
+    reconnected = await client.post("/channels/telegram", json={"token": TG_TOKEN})
+    assert reconnected.status_code == 201
+    assert reconnected.json()["id"] != str(channel_id)
+
+    assert (await client.delete(f"/channels/{reconnected.json()['id']}")).status_code == 204
+    _, _, other_phone = await create_user(owner_engine, tenant_name="Второй")
+    await login(client, sender, other_phone)
+    other_connected = await client.post("/channels/telegram", json={"token": TG_TOKEN})
+    assert other_connected.status_code == 201
+
+
+async def test_disconnect_telegram_ignores_network_error(
+    app: Any,
+    client: AsyncClient,
+    owner: uuid.UUID,
+) -> None:
+    fake = FakeTg(fail_delete=True)
+    app.dependency_overrides[get_adapters] = lambda: {"telegram": _tg_adapter(fake)}
+    created = (await client.post("/channels/telegram", json={"token": TG_TOKEN})).json()
+
+    deleted = await client.delete(f"/channels/{created['id']}")
+    assert deleted.status_code == 204
+    assert "deleteWebhook" in fake.methods
+    assert (await client.get("/channels")).json() == []
+
+
+async def test_disconnect_whatsapp_and_web_allows_reconnect_and_hides_endpoints(
+    client: AsyncClient,
+    owner: uuid.UUID,
+    sender: FakeSender,
+    owner_engine: AsyncEngine,
+    queue: RecordingQueue,
+) -> None:
+    wa_payload = {
+        "phone_number_id": "106540352242999",
+        "waba_id": "102290129340398",
+        "access_token": "EAAFakeAccessTokenForTestsOnly1234567890",
+        "app_secret": WA_SECRET,
+    }
+    wa = (await client.post("/channels/whatsapp", json=wa_payload)).json()
+    web = (await client.post("/channels/web", json={"domain": "pion.kz"})).json()
+
+    assert (await client.delete(f"/channels/{wa['id']}")).status_code == 204
+    assert (await client.delete(f"/channels/{web['id']}")).status_code == 204
+
+    body = json.dumps({"object": "whatsapp_business_account", "entry": []}).encode()
+    sig = "sha256=" + hmac.new(WA_SECRET.encode(), body, hashlib.sha256).hexdigest()
+    assert (
+        await client.post(
+            f"/webhooks/whatsapp/{wa['id']}",
+            content=body,
+            headers={"X-Hub-Signature-256": sig},
+        )
+    ).status_code == 404
+    assert (
+        await client.get(
+            f"/webhooks/whatsapp/{wa['id']}",
+            params={"hub.mode": "subscribe", "hub.verify_token": wa["verify_token"]},
+        )
+    ).status_code == 404
+    assert (
+        await client.post(
+            f"/widget/{web['public_key']}/messages",
+            json={"id": "msg-00001", "text": "привет"},
+            headers={"Origin": "https://pion.kz"},
+        )
+    ).status_code == 404
+    assert (
+        await client.post(
+            f"/widget/{web['public_key']}/session",
+            headers={"Origin": "https://pion.kz"},
+        )
+    ).status_code == 404
+    assert queue.jobs == []
+
+    # Повторное подключение номера WhatsApp и домена работает
+    wa_again = await client.post("/channels/whatsapp", json=wa_payload)
+    web_again = await client.post("/channels/web", json={"domain": "pion.kz"})
+    assert wa_again.status_code == 201 and wa_again.json()["id"] != wa["id"]
+    assert web_again.status_code == 201 and web_again.json()["id"] != web["id"]
+    assert web_again.json()["public_key"] != web["public_key"]
+
+    assert (await client.delete(f"/channels/{wa_again.json()['id']}")).status_code == 204
+    _, _, other_phone = await create_user(owner_engine, tenant_name="Другой")
+    await login(client, sender, other_phone)
+    assert (await client.post("/channels/whatsapp", json=wa_payload)).status_code == 201
+
+
+async def test_disconnect_respects_roles_demo_and_isolation(
+    client: AsyncClient,
+    owner: uuid.UUID,
+    sender: FakeSender,
+    owner_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    own_channel = await make_channel(owner_engine, owner, type_="web", domain="own.kz")
+    other_tenant, _, _ = await create_user(owner_engine, tenant_name="Чужой")
+    foreign_channel = await make_channel(owner_engine, other_tenant, type_="web", domain="other.kz")
+
+    assert (await client.delete(f"/channels/{foreign_channel}")).status_code == 404
+
+    _, _, manager_phone = await create_user(owner_engine, role="manager", tenant_id=owner)
+    await login(client, sender, manager_phone)
+    assert (await client.delete(f"/channels/{own_channel}")).status_code == 403
+
+    monkeypatch.setattr(get_settings(), "demo_enabled", True)
+    assert (await client.post("/demo/login")).status_code == 200
+    me = (await client.get("/me")).json()
+    demo_channel = await make_channel(
+        owner_engine, uuid.UUID(me["tenant_id"]), type_="web", domain="demo2.kz"
+    )
+    demo_resp = await client.delete(f"/channels/{demo_channel}")
+    assert demo_resp.status_code == 403
+    assert demo_resp.json()["detail"] == "demo_read_only"

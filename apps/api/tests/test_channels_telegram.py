@@ -422,12 +422,14 @@ async def test_webhook_rejects_oversized_body(client: AsyncClient, channel: uuid
     assert response.status_code == 413
 
 
-async def test_disabled_channel_acknowledges_but_does_not_queue(
+async def test_disabled_channel_returns_404_and_does_not_queue(
     client: AsyncClient, owner_engine: AsyncEngine, channel: uuid.UUID, queue: RecordingQueue
 ) -> None:
     async with owner_engine.begin() as conn:
         await conn.execute(
             text("UPDATE channels SET status = 'disabled' WHERE id = :c"), {"c": channel}
         )
-    assert (await _hook(client, channel, fixture("telegram_text"))).status_code == 200
+    response = await _hook(client, channel, fixture("telegram_text"))
+    assert response.status_code == 404
+    assert response.json()["detail"] == "channel_not_found"
     assert queue.jobs == []

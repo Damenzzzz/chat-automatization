@@ -79,6 +79,9 @@ class TelegramAdapter:
             drop_pending_updates=True,
         )
 
+    async def delete_webhook(self, token: str) -> None:
+        await self.call(token, "deleteWebhook")
+
     def parse(self, channel: ChannelConfig, payload: dict[str, Any]) -> list[IncomingMessage]:
         callback = payload.get("callback_query")
         if callback:

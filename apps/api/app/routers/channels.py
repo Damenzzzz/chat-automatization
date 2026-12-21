@@ -6,6 +6,7 @@ from html import escape
 from typing import Annotated, Any
 from urllib.parse import urlsplit
 
+import structlog
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from sqlalchemy import select
@@ -18,10 +19,11 @@ from app.channels.store import load_channel
 from app.channels.telegram import TOKEN, TelegramAdapter
 from app.channels.types import ChannelAdapter, ChannelError
 from app.core.config import get_settings
-from app.core.crypto import encrypt_json
+from app.core.crypto import CryptoError, decrypt_json, encrypt_json
 from app.models import Channel
 
 router = APIRouter(prefix="/channels", tags=["channels"])
+log = structlog.get_logger()
 
 Owner = Annotated[Principal, Depends(require_role("owner"))]
 AdaptersDep = Annotated[dict[str, ChannelAdapter], Depends(get_adapters)]
@@ -248,6 +250,37 @@ async def update_channel(
         row.paused = body.paused
     await db.flush()
     return channel_out(row)
+
+
+@router.delete("/{channel_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def disconnect_channel(
+    channel_id: uuid.UUID, principal: Owner, db: TenantDb, adapters: AdaptersDep
+) -> None:
+    row = await db.get(Channel, channel_id)
+    if row is None or row.status == "disabled":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "channel_not_found")
+    if row.type == "telegram" and row.credentials_enc:
+        adapter = adapters.get("telegram")
+        if isinstance(adapter, TelegramAdapter):
+            try:
+                token = decrypt_json(row.credentials_enc).get("token")
+                if isinstance(token, str) and token:
+                    await adapter.delete_webhook(token)
+            except (ChannelError, CryptoError) as exc:
+                log.warning(
+                    "channel.delete_webhook_failed",
+                    channel_id=str(channel_id),
+                    error=str(exc),
+                )
+    row.status = "disabled"
+    row.paused = False
+    row.last_error = None
+    row.credentials_enc = None
+    row.webhook_secret = None
+    row.public_key = None
+    row.external_id = None
+    row.domain = None
+    await db.flush()
 
 
 @router.post("/{channel_id}/check")
