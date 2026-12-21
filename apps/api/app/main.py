@@ -23,6 +23,7 @@ from app.routers import (
     debug,
     demo,
     ingest_jobs,
+    integrations,
     kb,
     leads,
     me,
@@ -95,6 +96,7 @@ def create_app() -> FastAPI:
     app.include_router(conversations.router)
     app.include_router(customers.router)
     app.include_router(leads.router)
+    app.include_router(integrations.router)
     app.include_router(automations.router)
     app.include_router(products.router)
     app.include_router(kb.router)
