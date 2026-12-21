@@ -9,7 +9,8 @@ from sqlalchemy import CursorResult, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.analytics.period import Period, shop_timezone, today
+from app.admin.summary import AdminSummaryOut, collect_admin_summary
+from app.analytics.period import Period, shop_timezone, timezone, today
 from app.auth.cookies import ACCESS_COOKIE, set_access_cookie
 from app.auth.deps import CurrentUser, Principal, require_role
 from app.auth.tokens import AccessClaims, create_access_token, revoke_access_token
@@ -59,6 +60,18 @@ class AdminTenantUsageOut(BaseModel):
     timezone: str
     items: list[UsageDay]
     total: UsageTotal
+
+
+@router.get("/summary")
+async def summary(
+    admin: Admin,
+    days: Annotated[int, Query(ge=1, le=90)] = 30,
+) -> AdminSummaryOut:
+    zone = timezone()
+    last = today(zone)
+    period = Period(last - timedelta(days=days - 1), last, zone)
+    async with tenant_session(admin.tenant_id) as session:
+        return await collect_admin_summary(session, period)
 
 
 @router.get("/tenants")

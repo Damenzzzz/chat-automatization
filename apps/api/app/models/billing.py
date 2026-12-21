@@ -91,6 +91,7 @@ class LedgerEntry(IdMixin, TimestampMixin, Base):
 
 class AuditLog(IdMixin, TimestampMixin, TenantMixin, Base):
     __tablename__ = "audit_log"
+    __table_args__ = (Index("ix_audit_log_created_at_id", "created_at", "id"),)
 
     actor_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), index=True
