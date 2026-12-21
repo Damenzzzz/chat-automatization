@@ -40,6 +40,15 @@ describe("unwrap", () => {
       code: "forbidden",
       message: "Этот раздел доступен только владельцу магазина.",
     });
+
+    await expect(
+      unwrap(mockCall({ error: { detail: "channel_disabled" }, status: 409 })),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: "channel_disabled",
+      message:
+        "Канал отключён. Подключите его снова на странице «Каналы», чтобы писать покупателям.",
+    });
   });
 
   it("возвращает запасное сообщение для неизвестного кода по классу статуса", async () => {

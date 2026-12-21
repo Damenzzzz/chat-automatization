@@ -822,6 +822,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/channels/{channel_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Disconnect Channel */
+        delete: operations["disconnect_channel_channels__channel_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Channel */
+        patch: operations["update_channel_channels__channel_id__patch"];
+        trace?: never;
+    };
     "/channels/{channel_id}/check": {
         parameters: {
             query?: never;
@@ -1791,6 +1809,8 @@ export interface components {
             name: string | null;
             /** Status */
             status: string;
+            /** Paused */
+            paused: boolean;
             /** Last Error */
             last_error: string | null;
             /** Webhook Url */
@@ -1803,6 +1823,13 @@ export interface components {
             domain?: string | null;
             /** Snippet */
             snippet?: string | null;
+        };
+        /** ChannelUpdateIn */
+        ChannelUpdateIn: {
+            /** Name */
+            name?: string | null;
+            /** Paused */
+            paused?: boolean | null;
         };
         /** ChatIn */
         ChatIn: {
@@ -5116,6 +5143,74 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    disconnect_channel_channels__channel_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_channel_channels__channel_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelUpdateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
