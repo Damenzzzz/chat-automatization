@@ -15,10 +15,12 @@ log = structlog.get_logger()
 
 EMBEDDING_DIM = 1024
 SEARCH_TIMEOUT = 15.0
+FAST_PAUSE = 30.0
 QUERY_CACHE_TTL = 3600.0
 QUERY_CACHE_SIZE = 2000
 Kind = Literal["query", "document"]
 Sleep = Callable[[float], Awaitable[None]]
+Clock = Callable[[], float]
 
 
 class MLError(Exception):
@@ -50,6 +52,7 @@ class MLClient:
         batch_size: int = 64,
         transport: httpx.AsyncBaseTransport | None = None,
         sleep: Sleep = asyncio.sleep,
+        clock: Clock = time.monotonic,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
@@ -57,6 +60,8 @@ class MLClient:
         self.batch_size = batch_size
         self._transport = transport
         self._sleep = sleep
+        self._clock = clock
+        self._paused: dict[str, float] = {}
         self._http: httpx.AsyncClient | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._queries: dict[str, tuple[float, list[float]]] = {}
@@ -79,6 +84,8 @@ class MLClient:
         data: dict[str, str] | None = None,
         fast: bool = False,
     ) -> dict[str, Any]:
+        if fast and self._paused.get(path, 0.0) > self._clock():
+            raise MLError(f"{path}: пауза после сбоя")
         http = self._client()
         retries = min(self.max_retries, 1) if fast else self.max_retries
         timeout = min(self.timeout, SEARCH_TIMEOUT) if fast else self.timeout
@@ -89,9 +96,15 @@ class MLClient:
                 )
                 response.raise_for_status()
                 body: dict[str, Any] = response.json()
+                self._paused.pop(path, None)
                 return body
             except httpx.HTTPError as exc:
-                if not _retryable(exc) or attempt == retries:
+                down = _retryable(exc)
+                slow = fast and isinstance(exc, httpx.TimeoutException)
+                if not down or slow or attempt == retries:
+                    if fast and down:
+                        self._paused[path] = self._clock() + FAST_PAUSE
+                        log.warning("ml.paused", path=path, seconds=FAST_PAUSE)
                     raise MLError(f"{path}: {exc!r}") from exc
                 delay = min(10.0, 0.5 * 2**attempt) * (0.5 + random.random() / 2)  # noqa: S311
                 log.info("ml.retry", path=path, attempt=attempt, delay=round(delay, 2))

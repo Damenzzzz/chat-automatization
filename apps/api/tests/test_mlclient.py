@@ -4,19 +4,33 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from app.mlclient import MLClient, MLError
+from app.mlclient import FAST_PAUSE, MLClient, MLError
 
 Handler = Callable[[httpx.Request], httpx.Response]
 
 
-def _client(handler: Handler, **kwargs: int) -> tuple[MLClient, list[float]]:
+class Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def _client(
+    handler: Handler, clock: Clock | None = None, **kwargs: int
+) -> tuple[MLClient, list[float]]:
     sleeps: list[float] = []
 
     async def sleep(delay: float) -> None:
         sleeps.append(delay)
 
     client = MLClient(
-        "http://ml:8001", transport=httpx.MockTransport(handler), sleep=sleep, **kwargs
+        "http://ml:8001",
+        transport=httpx.MockTransport(handler),
+        sleep=sleep,
+        clock=clock or Clock(),
+        **kwargs,
     )
     return client, sleeps
 
@@ -65,11 +79,13 @@ async def test_query_gives_up_fast_and_is_cached() -> None:
             return httpx.Response(503, json={"detail": "models_loading"})
         return _embed_ok(request)
 
-    client, sleeps = _client(handler)
+    clock = Clock()
+    client, sleeps = _client(handler, clock)
     with pytest.raises(MLError):
         await client.embed(["пион"], "query")
     assert len(calls) == 2 and len(sleeps) == 1
 
+    clock.now += FAST_PAUSE
     first = await client.embed(["пион"], "query")
     assert await client.embed(["пион"], "query") == first
     assert len(calls) == 3
@@ -106,3 +122,81 @@ async def test_rerank() -> None:
     client, _ = _client(handler)
     assert await client.rerank("пионы", ["Пионы", "Колодки"]) == [0.9, 0.1]
     assert await client.rerank("пионы", []) == []
+
+
+async def test_search_call_pauses_after_failure_and_recovers() -> None:
+    calls: list[str] = []
+    down = True
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        if down:
+            return httpx.Response(503, json={"detail": "models_loading"})
+        if request.url.path == "/embed":
+            return _embed_ok(request)
+        return httpx.Response(200, json={"scores": [0.5]})
+
+    clock = Clock()
+    client, _ = _client(handler, clock)
+    with pytest.raises(MLError):
+        await client.rerank("пионы", ["Пионы"])
+    assert calls == ["/rerank", "/rerank"]
+
+    with pytest.raises(MLError, match="пауза"):
+        await client.rerank("розы", ["Розы"])
+    assert len(calls) == 2
+
+    down = False
+    assert len(await client.embed(["пион"], "query")) == 1
+    assert len(await client.embed(["пион", "роза"], "document")) == 2
+
+    clock.now += FAST_PAUSE
+    assert await client.rerank("розы", ["Розы"]) == [0.5]
+    assert await client.rerank("розы", ["Розы"]) == [0.5]
+    assert calls.count("/rerank") == 4
+
+
+async def test_search_timeout_is_not_retried() -> None:
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        raise httpx.ReadTimeout("slow")
+
+    client, sleeps = _client(handler)
+    with pytest.raises(MLError):
+        await client.rerank("пионы", ["Пионы"])
+    assert len(calls) == 1 and sleeps == []
+
+    with pytest.raises(MLError, match="пауза"):
+        await client.rerank("пионы", ["Пионы"])
+    assert len(calls) == 1
+
+
+async def test_document_timeout_is_still_retried() -> None:
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        if len(calls) == 1:
+            raise httpx.ReadTimeout("slow")
+        return _embed_ok(request)
+
+    client, sleeps = _client(handler)
+    assert len(await client.embed(["пион", "роза"], "document")) == 2
+    assert len(calls) == 2 and len(sleeps) == 1
+
+
+async def test_client_error_does_not_pause_search() -> None:
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(413, json={"detail": "too_many_texts"})
+        return httpx.Response(200, json={"scores": [0.5]})
+
+    client, _ = _client(handler)
+    with pytest.raises(MLError):
+        await client.rerank("пионы", ["Пионы"])
+    assert await client.rerank("пионы", ["Пионы"]) == [0.5]
