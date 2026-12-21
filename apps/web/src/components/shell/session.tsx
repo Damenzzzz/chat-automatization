@@ -21,19 +21,14 @@ const SessionContext = createContext<Session | null>(null);
 const noop = () => () => {};
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const hydrated = useSyncExternalStore(
-    noop,
-    () => true,
-    () => false,
-  );
   const me = useSWR("/me", () => unwrap(api.GET("/me")));
   const shop = useSWR("/shop", () => unwrap(api.GET("/shop")));
-  const meData = hydrated ? me.data : undefined;
+  const meData = me.data;
   return (
     <SessionContext.Provider
       value={{
         me: meData,
-        shop: hydrated ? shop.data : undefined,
+        shop: shop.data,
         isOwner: meData?.role === "owner" || meData?.role === "admin",
         isAdmin: meData?.role === "admin",
         error: me.error ?? shop.error,
@@ -51,6 +46,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
 export function useSession(): Session {
   const session = useContext(SessionContext);
+  const hydrated = useSyncExternalStore(
+    noop,
+    () => true,
+    () => false,
+  );
   if (!session) throw new Error("useSession вне SessionProvider");
-  return session;
+  if (hydrated) return session;
+  return { ...session, me: undefined, shop: undefined, isOwner: false, isAdmin: false };
 }
