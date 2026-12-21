@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.admin.attention import AdminAttentionOut, collect_attention
 from app.admin.summary import AdminSummaryOut, collect_admin_summary
+from app.admin.system import AdminSystemOut, collect_system_status
 from app.analytics.period import Period, shop_timezone, timezone, today
 from app.auth.cookies import ACCESS_COOKIE, set_access_cookie
 from app.auth.deps import CurrentUser, Principal, require_role
@@ -22,6 +23,7 @@ from app.cli import SATUSHY_TENANT_ID
 from app.core.config import get_settings
 from app.core.redis import get_redis
 from app.db.session import tenant_session
+from app.mlclient import MLClient, get_ml_client
 from app.models import AuditLog, Conversation, LedgerEntry, Payment, PricingSettings, Tenant
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -79,6 +81,14 @@ async def summary(
 async def attention(admin: Admin) -> AdminAttentionOut:
     async with tenant_session(admin.tenant_id) as session:
         return await collect_attention(session)
+
+
+@router.get("/system")
+async def system_status(
+    admin: Admin,
+    ml: Annotated[MLClient, Depends(get_ml_client)],
+) -> AdminSystemOut:
+    return await collect_system_status(admin.tenant_id, get_redis(), ml, get_settings())
 
 
 @router.get("/tenants")
