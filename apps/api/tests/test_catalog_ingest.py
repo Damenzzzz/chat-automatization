@@ -58,6 +58,33 @@ async def _products(engine: AsyncEngine, tenant_id: uuid.UUID) -> dict[str, Any]
         return {r.key: r for r in rows}
 
 
+async def test_import_updates_matching_manual_product_and_keeps_others(
+    client: AsyncClient,
+    owner: uuid.UUID,
+    queue: RecordingQueue,
+    storage: MemoryStorage,
+) -> None:
+    matched = await client.post("/products", json={"name": "Пионы", "sku": "pn-001"})
+    kept = await client.post("/products", json={"name": "Упаковка", "sku": "box-1"})
+    assert matched.status_code == kept.status_code == 201
+
+    rows: list[list[Any]] = [
+        list(MAPPING),
+        ["PN 001", "Пионы из файла", 3000],
+    ]
+    _, source_id, stats = await _import(client, queue, storage, rows)
+    assert (stats["created"], stats["updated"]) == (0, 1)
+    _, _, repeated = await _import(client, queue, storage, rows, source_id)
+    assert (repeated["created"], repeated["updated"], repeated["unchanged"]) == (0, 0, 1)
+
+    catalog = (await client.get("/products")).json()
+    assert catalog["total"] == 2
+    by_id = {item["id"]: item for item in catalog["items"]}
+    assert by_id[matched.json()["id"]]["name"] == "Пионы из файла"
+    assert by_id[matched.json()["id"]]["price"] == 3000
+    assert by_id[kept.json()["id"]] == kept.json()
+
+
 async def test_dirty_xlsx_import(
     client: AsyncClient,
     owner: uuid.UUID,

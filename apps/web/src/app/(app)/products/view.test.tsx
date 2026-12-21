@@ -1,9 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SWRConfig } from "swr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { api } from "@/lib/api/client";
+import { api, type Schemas } from "@/lib/api/client";
 
 import { ProductsView } from "./view";
 
@@ -11,6 +11,7 @@ vi.mock("@/lib/api/client", () => ({
   api: {
     GET: vi.fn(),
     PATCH: vi.fn(),
+    POST: vi.fn(),
   },
   apiFetch: vi.fn(),
 }));
@@ -19,12 +20,35 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
+const session = vi.hoisted(() => ({ role: "owner", demo: false }));
+
 vi.mock("@/components/shell/session", () => ({
   useSession: () => ({
-    me: { user_id: "u-1", role: "owner", demo: false },
-    isOwner: true,
+    me: { user_id: "u-1", role: session.role, demo: session.demo },
+    isOwner: session.role === "owner",
   }),
 }));
+
+const product: Schemas["CatalogProduct"] = {
+  id: "p-1",
+  name: "Раушан гүлі",
+  sku: "R-1",
+  category: "Гүлдер",
+  description: null,
+  attributes: {},
+  images: [],
+  price: 12000,
+  stock: 4,
+  indexed: true,
+  updated_at: "2026-05-01T10:00:00Z",
+};
+
+function catalog(items: Schemas["CatalogProduct"][]) {
+  return {
+    data: { total: items.length, items },
+    response: new Response(null, { status: 200 }),
+  } as never;
+}
 
 function renderProducts() {
   return render(
@@ -39,6 +63,12 @@ describe("ProductsView", () => {
 
   beforeEach(() => {
     getMock.mockReset();
+    vi.mocked(api.POST).mockReset();
+    session.role = "owner";
+    session.demo = false;
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true;
+    };
   });
 
   it("показывает ошибку запроса и возвращает фокус на кнопку редактирования после отмены", async () => {
@@ -51,23 +81,7 @@ describe("ProductsView", () => {
     renderProducts();
     expect(await screen.findByRole("alert")).toHaveTextContent("Сервер не ответил.");
 
-    getMock.mockResolvedValueOnce({
-      data: {
-        total: 1,
-        items: [
-          {
-            id: "p-1",
-            name: "Раушан гүлі",
-            sku: "R-1",
-            category: "Гүлдер",
-            price: 12000,
-            stock: 4,
-            indexed: true,
-          },
-        ],
-      },
-      response: new Response(null, { status: 200 }),
-    } as never);
+    getMock.mockResolvedValueOnce(catalog([product]));
 
     await user.click(screen.getByRole("button", { name: "Попробовать снова" }));
 
@@ -87,23 +101,7 @@ describe("ProductsView", () => {
 
   it("подгружает форму импорта каталога только по нажатию кнопки", async () => {
     const user = userEvent.setup();
-    getMock.mockResolvedValueOnce({
-      data: {
-        total: 1,
-        items: [
-          {
-            id: "p-1",
-            name: "Раушан гүлі",
-            sku: "R-1",
-            category: "Гүлдер",
-            price: 12000,
-            stock: 4,
-            indexed: true,
-          },
-        ],
-      },
-      response: new Response(null, { status: 200 }),
-    } as never);
+    getMock.mockResolvedValueOnce(catalog([product]));
 
     renderProducts();
     expect(await screen.findByText("Раушан гүлі")).toBeInTheDocument();
@@ -111,5 +109,60 @@ describe("ProductsView", () => {
 
     await user.click(screen.getByRole("button", { name: "Загрузить файл" }));
     expect(await screen.findByText("Файл Excel или CSV")).toBeInTheDocument();
+  });
+
+  it("показывает два пути для пустого каталога и обновляет список после создания", async () => {
+    const user = userEvent.setup();
+    const pending = { ...product, indexed: false };
+    getMock.mockResolvedValueOnce(catalog([])).mockResolvedValue(catalog([pending]));
+    vi.mocked(api.POST).mockResolvedValue({
+      data: pending,
+      response: new Response(null, { status: 201 }),
+    } as never);
+    renderProducts();
+
+    const add = await screen.findByRole("button", { name: "Добавить вручную" });
+    expect(screen.getByRole("button", { name: "Загрузить файл" })).toBeInTheDocument();
+    await user.click(add);
+    const dialog = await screen.findByRole("dialog", { name: "Новый товар" });
+    await user.type(within(dialog).getByLabelText("Название"), product.name);
+    await user.click(within(dialog).getByRole("button", { name: "Добавить товар" }));
+
+    expect(await screen.findByText(product.name)).toBeInTheDocument();
+    expect(screen.getByText("Бот скоро начнёт его находить")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Добавить товар" })).toHaveFocus();
+  });
+
+  it("открывает полную правку товара и возвращает фокус после закрытия", async () => {
+    const user = userEvent.setup();
+    getMock.mockResolvedValue(catalog([product]));
+    renderProducts();
+
+    const edit = await screen.findByRole("button", { name: `Изменить товар: ${product.name}` });
+    await user.click(edit);
+    const dialog = await screen.findByRole("dialog", { name: "Изменить товар" });
+    expect(within(dialog).getByLabelText("Артикул")).toHaveValue(product.sku);
+    await user.click(within(dialog).getByRole("button", { name: "Отмена" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(edit).toHaveFocus();
+  });
+
+  it.each([
+    ["manager", false],
+    ["owner", true],
+  ])("скрывает ручные действия для роли %s с демо %s", async (role, demo) => {
+    session.role = role;
+    session.demo = demo;
+    getMock.mockResolvedValue(catalog([product]));
+    renderProducts();
+
+    expect(await screen.findByText(product.name)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Добавить товар" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Изменить товар:/ })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^Изменить цену и остаток:/ }),
+    ).not.toBeInTheDocument();
   });
 });

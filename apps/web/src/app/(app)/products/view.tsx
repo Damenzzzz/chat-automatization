@@ -19,6 +19,13 @@ const CatalogImport = dynamic(
   { loading: () => <Loading label="Загружаем импорт каталога" /> },
 );
 
+const ProductForm = dynamic(
+  () => import("@/components/catalog/product-form").then((mod) => mod.ProductForm),
+  { loading: () => <Loading label="Открываем форму товара" /> },
+);
+
+type Product = Schemas["CatalogProduct"];
+
 const PAGE_SIZE = 30;
 
 function stockText(stock: number | null | undefined): string {
@@ -30,10 +37,12 @@ function Row({
   product,
   editable,
   onChanged,
+  onEdit,
 }: {
-  product: Schemas["CatalogProduct"];
+  product: Product;
   editable: boolean;
   onChanged: () => void;
+  onEdit: (trigger: HTMLButtonElement) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const editButton = useRef<HTMLButtonElement>(null);
@@ -70,21 +79,31 @@ function Row({
         </td>
         {editable && (
           <td className="py-1.5 pl-2 text-right max-md:block max-md:py-0 max-md:pt-2 max-md:pl-0 max-md:text-left">
-            <Button
-              ref={editButton}
-              variant="ghost"
-              aria-label={`Изменить цену и остаток: ${product.name}`}
-              aria-expanded={editing}
-              onClick={() => setEditing(!editing)}
-              className="px-3"
-            >
-              <Pencil aria-hidden />
-              <span className="md:sr-only">Изменить</span>
-            </Button>
+            <div className="flex flex-wrap gap-1 md:justify-end">
+              <Button
+                variant="ghost"
+                aria-label={`Изменить товар: ${product.name}`}
+                onClick={(event) => onEdit(event.currentTarget)}
+                className="px-3"
+              >
+                <Pencil aria-hidden />
+                Изменить
+              </Button>
+              <Button
+                ref={editButton}
+                variant="ghost"
+                aria-label={`Изменить цену и остаток: ${product.name}`}
+                aria-expanded={editing}
+                onClick={() => setEditing(!editing)}
+                className="px-3"
+              >
+                Цена и остаток
+              </Button>
+            </div>
           </td>
         )}
       </tr>
-      {editing && (
+      {editable && editing && (
         <tr className="border-b border-line max-md:block">
           <td colSpan={6} className="py-3 max-md:block">
             <ProductEditor
@@ -124,6 +143,21 @@ function Products({ query, upload }: { query: string; upload: boolean }) {
   const [q, setQ] = useState(query);
   const [offset, setOffset] = useState(0);
   const [importing, setImporting] = useState(upload);
+  const [editor, setEditor] = useState<Product | "new" | null>(null);
+  const editorTrigger = useRef<HTMLButtonElement | null>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+
+  function openEditor(product: Product | "new", trigger: HTMLButtonElement) {
+    editorTrigger.current = trigger;
+    setEditor(product);
+  }
+
+  useEffect(() => {
+    if (editor || !editorTrigger.current) return;
+    const trigger = editorTrigger.current;
+    editorTrigger.current = null;
+    (trigger.isConnected ? trigger : addButton.current)?.focus();
+  }, [editor]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -141,7 +175,10 @@ function Products({ query, upload }: { query: string; upload: boolean }) {
           params: { query: { q: q || undefined, offset, limit: PAGE_SIZE } },
         }),
       ),
-    { keepPreviousData: true },
+    {
+      keepPreviousData: true,
+      refreshInterval: (current) => (current?.items.some((product) => !product.indexed) ? 5000 : 0),
+    },
   );
   const total = data?.total ?? 0;
   const noCatalog = data && total === 0 && !q;
@@ -151,19 +188,43 @@ function Products({ query, upload }: { query: string; upload: boolean }) {
       <PageHeader
         title="Товары"
         actions={
-          <Button
-            variant={importing ? "secondary" : "primary"}
-            onClick={() => setImporting(!importing)}
-          >
-            {importing ? "Скрыть загрузку" : "Загрузить файл"}
-          </Button>
+          <>
+            <Button
+              variant={importing || editable ? "secondary" : "primary"}
+              onClick={() => setImporting(!importing)}
+            >
+              {importing ? "Скрыть загрузку" : "Загрузить файл"}
+            </Button>
+            {editable && (
+              <Button ref={addButton} onClick={(event) => openEditor("new", event.currentTarget)}>
+                {noCatalog ? "Добавить вручную" : "Добавить товар"}
+              </Button>
+            )}
+          </>
         }
       >
         {data && total > 0
           ? `В каталоге ${count(total)} ${plural(total, "товар", "товара", "товаров")}. Бот отвечает только по ним.`
           : "Бот отвечает только по товарам из этого списка."}
       </PageHeader>
-      {(importing || noCatalog) && (
+      {editable && editor && (
+        <ProductForm
+          product={editor === "new" ? undefined : editor}
+          onClose={() => setEditor(null)}
+          onDone={() => {
+            setEditor(null);
+            void mutate();
+          }}
+        />
+      )}
+      {noCatalog && !importing && (
+        <Empty title="В каталоге пока нет товаров">
+          {editable
+            ? "Загрузите список товаров или добавьте их вручную."
+            : "Загрузите список товаров из файла."}
+        </Empty>
+      )}
+      {importing && (
         <section aria-label="Загрузка товаров" className="border-t border-line py-6">
           <CatalogImport onDone={() => void mutate()} />
         </section>
@@ -239,6 +300,7 @@ function Products({ query, upload }: { query: string; upload: boolean }) {
                     key={product.id}
                     product={product}
                     editable={editable}
+                    onEdit={(trigger) => openEditor(product, trigger)}
                     onChanged={() => {
                       if (offset > 0 && data.items.length === 1) {
                         setOffset(Math.max(0, offset - PAGE_SIZE));

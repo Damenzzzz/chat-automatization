@@ -32,7 +32,9 @@ class FakeRedis:
     def __init__(self) -> None:
         self.jobs: list[tuple[str, tuple[Any, ...], str | None]] = []
 
-    async def enqueue_job(self, name: str, *args: Any, _job_id: str | None = None) -> None:
+    async def enqueue_job(
+        self, name: str, *args: Any, _job_id: str | None = None, _defer_by: float | None = None
+    ) -> None:
         self.jobs.append((name, args, _job_id))
 
 
@@ -158,7 +160,7 @@ async def test_reindex_all_enqueues_per_tenant(owner_engine: AsyncEngine) -> Non
     count = await worker.reindex_all({"redis": redis})
 
     assert count >= 1
-    assert (worker.REINDEX, (str(tenant_id),), f"reindex:{tenant_id}") in redis.jobs
+    assert ("reindex_embeddings", (str(tenant_id),), f"reindex:{tenant_id}") in redis.jobs
 
 
 async def test_ingest_triggers_reindex(
@@ -177,7 +179,7 @@ async def test_ingest_triggers_reindex(
     redis = FakeRedis()
 
     await worker.ingest_catalog({"redis": redis}, str(owner), job_id)
-    assert redis.jobs == [(worker.REINDEX, (str(owner),), f"reindex:{owner}")]
+    assert redis.jobs == [("reindex_embeddings", (str(owner),), f"reindex:{owner}")]
 
     redis.jobs.clear()
     upload = await client.post(

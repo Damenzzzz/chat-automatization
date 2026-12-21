@@ -60,6 +60,9 @@ const MESSAGES: Record<string, string> = {
   assignee_invalid: "Ответственный указан неверно.",
   nothing_to_update: "Выберите, что изменить в отмеченных заявках.",
   product_not_found: "Товар не найден: возможно, его уже сняли с продажи. Обновите страницу.",
+  product_name_required: "Укажите название товара.",
+  product_name_taken: "Товар без артикула с таким названием уже есть в каталоге.",
+  sku_taken: "Этот артикул уже закреплён за товаром.",
   kb_not_found: "Статья не найдена: возможно, её уже удалили. Обновите страницу.",
   kb_text_empty: "Напишите текст статьи.",
   niche_not_found: "Такой категории нет. Выберите категорию из списка.",
@@ -70,9 +73,19 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string | null,
     message: string,
+    readonly fields: readonly string[] = [],
   ) {
     super(message);
   }
+}
+
+function validationFields(error: unknown): string[] {
+  const detail = (error as { detail?: unknown } | undefined)?.detail;
+  if (!Array.isArray(detail)) return [];
+  return detail.flatMap((item) => {
+    const loc: unknown = item?.loc;
+    return Array.isArray(loc) && loc[0] === "body" && typeof loc[1] === "string" ? [loc[1]] : [];
+  });
 }
 
 function readDetail(error: unknown): { code: string | null; message: string | null } {
@@ -95,7 +108,7 @@ export async function unwrap<T>(
     response.status >= 500
       ? "Сервер не ответил. Попробуйте ещё раз через минуту."
       : "Запрос не выполнен. Проверьте данные и попробуйте снова.";
-  throw new ApiError(response.status, code, message ?? fallback);
+  throw new ApiError(response.status, code, message ?? fallback, validationFields(error));
 }
 
 export function errorText(error: unknown): string | null {
