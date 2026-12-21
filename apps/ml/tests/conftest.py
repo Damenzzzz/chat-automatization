@@ -18,8 +18,7 @@ def wait_ready(client: TestClient, timeout: float = 600.0) -> dict[str, Any]:
     deadline = time.monotonic() + timeout
     while True:
         body: dict[str, Any] = client.get("/health").json()
-        asr_done = body["asr"]["loaded"] or body["asr"]["error"]
-        if (body["status"] != "loading" and asr_done) or time.monotonic() > deadline:
+        if body["status"] != "loading" or time.monotonic() > deadline:
             return body
         time.sleep(0.05)
 

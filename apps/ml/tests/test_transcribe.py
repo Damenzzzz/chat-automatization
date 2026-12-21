@@ -1,3 +1,4 @@
+import asyncio
 import io
 import math
 import struct
@@ -248,12 +249,45 @@ def test_transcribe_requires_file(client: TestClient) -> None:
     assert client.post("/transcribe").status_code == 422
 
 
-async def test_not_ready_before_asr_loaded() -> None:
-    from app.hub import NotReadyError
+async def test_asr_loads_on_demand_and_unloads_when_idle() -> None:
+    hub = ModelHub(
+        Settings(ml_embedder="fake", ml_reranker="fake", ml_asr="fake", ml_asr_idle_seconds=0.02)
+    )
+    try:
+        await hub.load()
+        assert hub.asr is None
+        await hub.transcribe(b"audio")
+        loaded = hub.asr
+        assert loaded is not None
+        await hub.transcribe(b"audio")
+        assert hub.asr is loaded
+        await asyncio.sleep(0.05)
+        assert hub.asr is None
+        await hub.transcribe(b"audio")
+        assert hub.asr is not None and hub.asr is not loaded
+    finally:
+        await hub.aclose()
 
-    hub = ModelHub(Settings(ml_embedder="fake", ml_reranker="fake", ml_asr="fake"))
-    with pytest.raises(NotReadyError):
-        await hub.transcribe(b"x")
+
+def test_asr_off_returns_explicit_503() -> None:
+    settings = Settings(ml_embedder="fake", ml_reranker="fake", ml_asr="off")
+    with TestClient(create_app(settings)) as client:
+        assert wait_ready(client)["asr"]["loaded"] is False
+        response = client.post("/transcribe", files={"file": ("v.ogg", b"audio")})
+        assert response.status_code == 503
+        assert response.json()["detail"] == "asr_disabled"
+
+
+def test_prod_requires_preconverted_kk_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Api:
+        def list_repo_files(self, model: str) -> list[str]:
+            return ["config.json", "model.safetensors"]
+
+    monkeypatch.setattr("huggingface_hub.HfApi", Api)
+    with pytest.raises(RuntimeError, match="CTranslate2"):
+        ensure_ct2("org/kk", tmp_path, "int8", allow_conversion=False)
 
 
 def test_failed_asr_does_not_break_search_models(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -265,8 +299,9 @@ def test_failed_asr_does_not_break_search_models(monkeypatch: pytest.MonkeyPatch
     with TestClient(create_app(settings)) as client:
         body = wait_ready(client)
         assert body["status"] == "ok"
-        assert "нет памяти" in body["asr"]["error"]
+        assert body["asr"]["error"] is None
         response = client.post("/transcribe", files={"file": ("v.ogg", b"a")})
         assert response.status_code == 503
         assert response.json()["detail"] == "asr_failed"
+        assert "нет памяти" in client.get("/health").json()["asr"]["error"]
         assert client.post("/embed", json={"texts": ["x"]}).status_code == 200

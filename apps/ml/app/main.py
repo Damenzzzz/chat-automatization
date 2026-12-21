@@ -110,6 +110,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/rerank")
     async def rerank(body: RerankIn, request: Request) -> RerankOut:
+        if settings.ml_reranker == "off":
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "reranker_disabled")
         if len(body.documents) > settings.ml_rerank_max_docs:
             raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "too_many_documents")
         texts = [body.query, *body.documents]
@@ -127,6 +129,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def transcribe(
         file: UploadFile, request: Request, hotwords: Annotated[str, Form()] = ""
     ) -> TranscribeOut:
+        if settings.ml_asr == "off":
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "asr_disabled")
         hotwords = hotwords.strip()
         if len(hotwords) > settings.ml_max_hotwords_chars:
             raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "hotwords_too_long")

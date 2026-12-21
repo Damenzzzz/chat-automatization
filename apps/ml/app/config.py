@@ -1,9 +1,11 @@
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-Backend = Literal["qwen3", "bge-m3", "fake"]
+Backend = Literal["qwen3", "bge-m3", "bge-m3-onnx", "fake"]
+RerankerBackend = Backend | Literal["off"]
 
 QUERY_TASK = (
     "Given a shopper's question in Russian or Kazakh, "
@@ -18,9 +20,11 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     ml_embedder: Backend = "bge-m3"
-    ml_reranker: Backend = "bge-m3"
+    ml_reranker: RerankerBackend = "bge-m3"
     ml_device: str = "auto"
     ml_dtype: str = "auto"
+    ml_threads: Annotated[int, Field(ge=0)] = 0
+    ml_onnx_cpu_mem_arena: bool = False
     ml_preload: bool = True
     ml_query_task: str = QUERY_TASK
 
@@ -35,9 +39,10 @@ class Settings(BaseSettings):
     ml_batch_max_texts: int = 32
     ml_batch_max_pairs: int = 8
 
-    ml_asr: Literal["faster-whisper", "fake"] = "faster-whisper"
+    ml_asr: Literal["faster-whisper", "fake", "off"] = "faster-whisper"
     asr_model: str = "large-v3-turbo"
     kk_asr_model: str = "shyngys879/kazakh-whisper-large-v3-turbo"
+    ml_asr_idle_seconds: Annotated[float, Field(ge=0)] = 300
     ml_asr_compute_type: str = "auto"
     ml_asr_dir: str = "/models/ct2"
     ml_max_audio_bytes: int = 25 * 1024 * 1024

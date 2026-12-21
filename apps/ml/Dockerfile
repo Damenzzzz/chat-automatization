@@ -14,16 +14,23 @@ ENV UV_COMPILE_BYTECODE=1 \
 WORKDIR /app
 
 COPY pyproject.toml uv.lock ./
-RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-install-project --no-dev
 
 # Разработка: код смонтирован с хоста, том моделей создан ещё под root.
 FROM deps AS dev
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --group torch
 COPY . .
 EXPOSE 8001
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8001"]
 
 # Сервер: пользователь без root, кэш моделей принадлежит ему.
 FROM deps AS prod
+ENV ENV=prod \
+    ML_EMBEDDER=bge-m3-onnx \
+    ML_RERANKER=bge-m3-onnx
+ARG ML_INSTALL_TORCH=0
+RUN --mount=type=cache,target=/root/.cache/uv \
+    if [ "$ML_INSTALL_TORCH" = "1" ]; then uv sync --frozen --no-dev --group torch; \
+    else uv sync --frozen --no-dev; fi
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin app \
     && mkdir -p /models && chown app /models
 COPY --chown=root:root . .

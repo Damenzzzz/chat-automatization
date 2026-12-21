@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from app.config import Settings
+from app.config import Backend, Settings
 from app.hub import build_embedder, build_reranker, build_transcriber
 from app.models.asr import Transcriber
 
@@ -22,8 +22,8 @@ def _dot(a: list[float], b: list[float]) -> float:
     return sum(x * y for x, y in zip(a, b, strict=True))
 
 
-@pytest.mark.parametrize("backend", ["qwen3", "bge-m3"])
-def test_real_embedder_ranks_relevant_docs(backend: str) -> None:
+@pytest.mark.parametrize("backend", ["qwen3", "bge-m3", "bge-m3-onnx"])
+def test_real_embedder_ranks_relevant_docs(backend: Backend) -> None:
     embedder = build_embedder(Settings(ml_embedder=backend), "cpu")
     docs = embedder.encode(DOCS, "document")
     ru, kk = embedder.encode(["есть розовые пионы?", "қызыл раушан гүлдері бар ма?"], "query")
@@ -35,9 +35,10 @@ def test_real_embedder_ranks_relevant_docs(backend: str) -> None:
         assert max(range(3), key=lambda i: _dot(kk, docs[i])) == 1
 
 
-@pytest.mark.parametrize("backend", ["qwen3", "bge-m3"])
-def test_real_reranker_prefers_relevant_doc(backend: str) -> None:
+@pytest.mark.parametrize("backend", ["qwen3", "bge-m3", "bge-m3-onnx"])
+def test_real_reranker_prefers_relevant_doc(backend: Backend) -> None:
     reranker = build_reranker(Settings(ml_reranker=backend), "cpu")
+    assert reranker is not None
     scores = reranker.score("розовые пионы на день рождения", DOCS)
 
     assert all(0.0 <= s <= 1.0 for s in scores)

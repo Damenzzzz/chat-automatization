@@ -2,6 +2,7 @@ import io
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from threading import Lock
 from typing import Any, Protocol
@@ -39,7 +40,9 @@ class Transcriber(Protocol):
     def transcribe(self, audio: bytes, hotwords: str | None = None) -> Transcript: ...
 
 
-def ensure_ct2(model_id: str, root: Path, quantization: str) -> str:
+def ensure_ct2(
+    model_id: str, root: Path, quantization: str, *, allow_conversion: bool = True
+) -> str:
     if Path(model_id).is_dir():
         return model_id
     target = root / f"{model_id.replace('/', '--')}-{quantization}"
@@ -51,6 +54,9 @@ def ensure_ct2(model_id: str, root: Path, quantization: str) -> str:
     files = HfApi().list_repo_files(model_id)
     if CT2_WEIGHTS in files:
         return model_id
+
+    if not allow_conversion:
+        raise RuntimeError(f"Подготовьте модель CTranslate2 вне сервера: {model_id}")
 
     from ctranslate2.converters import TransformersConverter
 
@@ -101,19 +107,23 @@ class WhisperTranscriber:
         self._base = factory(base_model)
         self._kk: Any = None
         self._kk_lock = Lock()
-        self._kk_path: str | None = None
-        try:
-            self._kk_path = prepare(kk_model, ct2_dir, compute_type)
-        except Exception:
-            log.exception("ml.asr_kk_unavailable", model=kk_model)
+        self._prepare_kk: Callable[[], str] | None = partial(
+            prepare, kk_model, ct2_dir, compute_type
+        )
 
     def _model_for(self, language: str) -> tuple[Any, str]:
-        if language != KAZAKH or self._kk_path is None:
+        if language != KAZAKH:
             return self._base, self.name
         with self._kk_lock:
-            if self._kk is None:
-                self._kk = self._factory(self._kk_path)
-        return self._kk, self.kk_name
+            if self._prepare_kk is not None:
+                prepare, self._prepare_kk = self._prepare_kk, None
+                try:
+                    self._kk = self._factory(prepare())
+                except Exception:
+                    log.exception("ml.asr_kk_unavailable", model=self.kk_name)
+        if self._kk is not None:
+            return self._kk, self.kk_name
+        return self._base, self.name
 
     def transcribe(self, audio: bytes, hotwords: str | None = None) -> Transcript:
         waveform = decode(audio)

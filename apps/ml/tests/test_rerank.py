@@ -5,8 +5,11 @@ from typing import Any
 import torch
 from fastapi.testclient import TestClient
 
+from app.config import Settings
+from app.main import create_app
 from app.models.fake import FakeReranker
 from app.models.rerankers import CrossEncoderReranker, Qwen3Reranker
+from tests.conftest import wait_ready
 
 
 def test_rerank_contract(client: TestClient) -> None:
@@ -103,3 +106,16 @@ def test_qwen3_score_pairs_matches_individual_scores() -> None:
     scores = reranker.score_pairs(pairs)
     single = [reranker.score(q, [d])[0] for q, d in pairs]
     assert all(math.isclose(a, b, rel_tol=1e-6) for a, b in zip(scores, single, strict=True))
+
+
+def test_reranker_off_returns_503_and_keeps_embeddings() -> None:
+    settings = Settings(ml_embedder="fake", ml_reranker="off", ml_asr="off")
+    with TestClient(create_app(settings)) as client:
+        health = wait_ready(client)
+        assert health["status"] == "ok"
+        assert health["reranker"]["backend"] == "off"
+        assert health["reranker"]["loaded"] is False
+        response = client.post("/rerank", json={"query": "пион", "documents": ["пион"]})
+        assert response.status_code == 503
+        assert response.json()["detail"] == "reranker_disabled"
+        assert client.post("/embed", json={"texts": ["пион"]}).status_code == 200
