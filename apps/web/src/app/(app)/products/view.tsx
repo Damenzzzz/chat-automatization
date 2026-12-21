@@ -9,10 +9,12 @@ import useSWR from "swr";
 import { ProductEditor } from "@/components/catalog/product-editor";
 import { useSession } from "@/components/shell/session";
 import { Button } from "@/components/ui/button";
+import { control } from "@/components/ui/field";
 import { Empty, LoadError, Loading, Page, PageHeader } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { count, money, plural } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 const CatalogImport = dynamic(
   () => import("@/components/catalog/catalog-import").then((mod) => mod.CatalogImport),
@@ -181,6 +183,9 @@ function Products({ query, upload }: { query: string; upload: boolean }) {
     },
   );
   const total = data?.total ?? 0;
+  const categories = [
+    ...new Set(data?.items.flatMap((product) => (product.category ? [product.category] : []))),
+  ].sort();
   const noCatalog = data && total === 0 && !q;
 
   return (
@@ -210,6 +215,8 @@ function Products({ query, upload }: { query: string; upload: boolean }) {
       {editable && editor && (
         <ProductForm
           product={editor === "new" ? undefined : editor}
+          categories={categories}
+          onAdded={() => void mutate()}
           onClose={() => setEditor(null)}
           onDone={() => {
             setEditor(null);
@@ -244,7 +251,7 @@ function Products({ query, upload }: { query: string; upload: boolean }) {
             value={input}
             onChange={(event) => setInput(event.target.value)}
             placeholder="Название или артикул"
-            className="min-h-11 w-full rounded-md border border-control bg-paper pr-3 pl-9 text-base text-ink hover:border-ink focus-visible:border-sky-deep sm:min-h-10"
+            className={cn(control, "min-h-11 pl-9 sm:min-h-10")}
           />
         </div>
       )}

@@ -62,7 +62,7 @@ function CustomersTable({
 }) {
   const heading = "py-2.5 pr-3 font-normal";
   return (
-    <div className="overflow-x-auto panel max-md:hidden">
+    <div className="relative overflow-x-auto panel max-md:hidden">
       <table className="w-full text-sm">
         <caption className="sr-only">Покупатели</caption>
         <thead className="text-left text-steel">

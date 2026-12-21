@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
+import { Bell, ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { Fragment, useState } from "react";
 
@@ -9,13 +9,13 @@ import { LeadCard } from "@/components/dialogs/lead-card";
 import type { Member } from "@/components/shop/team";
 import { Chip } from "@/components/ui/chip";
 import { FormError } from "@/components/ui/page";
-import { fullDate, money } from "@/lib/format";
+import { fullDate, money, whenShort } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { AssigneeField, NoteField, RemindField, StatusField } from "./lead-fields";
-import { isOverdue, useLeadEdit, type LeadRow } from "./use-lead";
+import { isOpen, isOverdue, useLeadEdit, type LeadRow } from "./use-lead";
 
-const COLUMNS = 10;
+const COLUMNS = 7;
 
 function Customer({ lead }: { lead: LeadRow }) {
   return (
@@ -35,7 +35,24 @@ function Customer({ lead }: { lead: LeadRow }) {
           ))}
         </span>
       )}
+      {lead.note && <span className="line-clamp-2 text-xs text-steel">{lead.note}</span>}
     </div>
+  );
+}
+
+function Reminder({ lead }: { lead: LeadRow }) {
+  if (!lead.remind_at || !isOpen(lead.status)) return null;
+  const overdue = isOverdue(lead);
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1 rounded-sm text-xs tnum",
+        overdue ? "bg-sun px-1.5 py-0.5 font-semibold" : "text-steel",
+      )}
+    >
+      <Bell className="size-3.5" aria-hidden />
+      {overdue ? "Пора напомнить" : `Напомнить ${whenShort(lead.remind_at)}`}
+    </span>
   );
 }
 
@@ -65,46 +82,43 @@ function Row({
             checked={checked}
             onChange={() => onToggle(lead.id)}
             aria-label={`Выбрать заявку ${lead.number}`}
-            className="mt-3 size-5 accent-ink"
+            className="mt-2.5 size-5 accent-ink"
           />
         </td>
-        <td className="py-3 pr-3">
+        <td className="py-3 pt-5 pr-4">
+          <Customer lead={lead} />
+        </td>
+        <td className="py-3 pt-5 pr-4">
+          <span className="block font-medium whitespace-nowrap tnum">№ {lead.number}</span>
+          <span className="block whitespace-nowrap text-steel">{fullDate(lead.created_at)}</span>
+          <span className="block text-steel">
+            {lead.channel ? (CHANNEL_NAMES[lead.channel] ?? lead.channel) : ""}
+          </span>
+          <Reminder lead={lead} />
+        </td>
+        <td className="py-3 pt-5 pr-4 text-right font-medium whitespace-nowrap tnum">
+          {lead.total_kzt === null ? "" : money(lead.total_kzt)}
+        </td>
+        <td className="w-44 py-3 pr-2">
+          <StatusField lead={lead} save={save} />
+        </td>
+        <td className="w-48 py-3 pr-2">
+          <AssigneeField lead={lead} save={save} team={team} />
+        </td>
+        <td className="w-14 py-3 pr-3">
           <button
             type="button"
             aria-expanded={open}
             aria-controls={details}
+            aria-label={`Подробности заявки ${lead.number}`}
             onClick={() => onOpen(lead.id)}
-            className="flex min-h-10 items-center gap-1 rounded-md px-1.5 font-medium tnum hover:bg-haze"
+            className="flex size-10 items-center justify-center rounded-md hover:bg-haze"
           >
-            <span className="sr-only">Состав заявки </span>
-            {lead.number}
             <ChevronDown
-              className={cn("size-4 transition-transform", open && "rotate-180")}
+              className={cn("size-5 transition-transform", open && "rotate-180")}
               aria-hidden
             />
           </button>
-        </td>
-        <td className="py-3 pt-5 pr-3 whitespace-nowrap text-steel">{fullDate(lead.created_at)}</td>
-        <td className="max-w-56 py-3 pt-5 pr-3">
-          <Customer lead={lead} />
-        </td>
-        <td className="py-3 pt-5 pr-3 whitespace-nowrap">
-          {lead.channel ? (CHANNEL_NAMES[lead.channel] ?? lead.channel) : ""}
-        </td>
-        <td className="py-3 pt-5 pr-3 text-right whitespace-nowrap tnum">
-          {lead.total_kzt === null ? "" : money(lead.total_kzt)}
-        </td>
-        <td className="min-w-48 py-3 pr-3">
-          <StatusField lead={lead} save={save} />
-        </td>
-        <td className="min-w-48 py-3 pr-3">
-          <AssigneeField lead={lead} save={save} team={team} />
-        </td>
-        <td className="min-w-60 py-3 pr-3">
-          <RemindField key={lead.remind_at ?? "none"} lead={lead} save={save} />
-        </td>
-        <td className="min-w-56 py-3 pr-4">
-          <NoteField key={lead.note ?? ""} lead={lead} save={save} />
         </td>
       </tr>
       {error ? (
@@ -117,16 +131,22 @@ function Row({
       {open && (
         <tr id={details} className="border-b border-line bg-mist">
           <td colSpan={COLUMNS} className="px-4 py-4">
-            <div className="flex max-w-xl flex-col gap-3">
-              <LeadCard lead={lead} managed={false} />
-              {lead.conversation_id && (
-                <Link
-                  href={`/dialogs?id=${lead.conversation_id}`}
-                  className="inline-flex min-h-10 items-center self-start text-sm font-medium underline underline-offset-2"
-                >
-                  Открыть диалог
-                </Link>
-              )}
+            <div className="grid max-w-4xl grid-cols-2 gap-8">
+              <div className="flex min-w-0 flex-col gap-3">
+                <LeadCard lead={lead} managed={false} />
+                {lead.conversation_id && (
+                  <Link
+                    href={`/dialogs?id=${lead.conversation_id}`}
+                    className="inline-flex min-h-10 items-center self-start text-sm font-medium underline underline-offset-2"
+                  >
+                    Открыть диалог
+                  </Link>
+                )}
+              </div>
+              <div className="flex min-w-0 flex-col gap-4">
+                <RemindField key={lead.remind_at ?? "none"} lead={lead} save={save} labelled />
+                <NoteField key={lead.note ?? ""} lead={lead} save={save} labelled />
+              </div>
             </div>
           </td>
         </tr>
@@ -158,8 +178,8 @@ export function LeadTable({
   }
   const heading = "py-2.5 pr-3 font-normal";
   return (
-    <div className="overflow-x-auto panel max-md:hidden">
-      <table className="w-full min-w-[84rem] text-sm">
+    <div className="relative overflow-x-auto panel max-md:hidden">
+      <table className="w-full min-w-[46rem] text-sm">
         <caption className="sr-only">Заявки</caption>
         <thead className="text-left text-steel">
           <tr className="border-b border-line">
@@ -173,31 +193,22 @@ export function LeadTable({
               />
             </th>
             <th scope="col" className={heading}>
-              №
-            </th>
-            <th scope="col" className={heading}>
-              Создана
-            </th>
-            <th scope="col" className={heading}>
               Покупатель
             </th>
             <th scope="col" className={heading}>
-              Канал
+              Заявка
             </th>
-            <th scope="col" className={cn(heading, "text-right")}>
+            <th scope="col" className={cn(heading, "pr-4 text-right")}>
               Сумма
             </th>
-            <th scope="col" className={heading}>
+            <th scope="col" className={cn(heading, "pl-2.5")}>
               Статус
             </th>
-            <th scope="col" className={heading}>
+            <th scope="col" className={cn(heading, "pl-2.5")}>
               Ответственный
             </th>
-            <th scope="col" className={heading}>
-              Напомнить
-            </th>
-            <th scope="col" className="py-2.5 pr-4 font-normal">
-              Заметка
+            <th scope="col" className="py-2.5">
+              <span className="sr-only">Подробности</span>
             </th>
           </tr>
         </thead>

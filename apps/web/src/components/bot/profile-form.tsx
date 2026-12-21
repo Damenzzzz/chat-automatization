@@ -3,9 +3,8 @@
 import { useState, type FormEvent } from "react";
 import useSWR from "swr";
 
-import { Button } from "@/components/ui/button";
 import { SelectField, TextArea } from "@/components/ui/field";
-import { Notice } from "@/components/ui/notice";
+import { FormFooter } from "@/components/ui/form-footer";
 import { FormError, LoadError, Loading } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
 import { ApiError, unwrap } from "@/lib/api/errors";
@@ -83,6 +82,20 @@ function toRules(
   return rules;
 }
 
+function draftOf(profile: Schemas["ProfileOut"] | null) {
+  const rules: Rules = profile?.rules ?? {};
+  return {
+    tone: profile?.tone ?? PRESETS[0].tone,
+    greeting: profile?.greeting ?? "",
+    address: String(rules[ADDRESS] ?? "вы"),
+    values: Object.fromEntries(
+      RULES.map(({ key, prefix }) => [key, strip(rules[key], prefix)]),
+    ) as Record<string, string>,
+    custom: Array.isArray(rules[CUSTOM]) ? (rules[CUSTOM] as string[]).join("\n") : "",
+    languages: profile?.languages ?? ["ru", "kk"],
+  };
+}
+
 function ProfileFields({
   profile,
   onSaved,
@@ -93,34 +106,25 @@ function ProfileFields({
   saveLabel: string;
 }) {
   const [syncedVersion, setSyncedVersion] = useState(profile?.version);
-  const [tone, setTone] = useState(profile?.tone ?? PRESETS[0].tone);
-  const [greeting, setGreeting] = useState(profile?.greeting ?? "");
-  const [address, setAddress] = useState(String(profile?.rules?.[ADDRESS] ?? "вы"));
-  const [values, setValues] = useState<Record<string, string>>(
-    Object.fromEntries(RULES.map(({ key, prefix }) => [key, strip(profile?.rules?.[key], prefix)])),
-  );
-  const [custom, setCustom] = useState(
-    Array.isArray(profile?.rules?.[CUSTOM]) ? (profile.rules[CUSTOM] as string[]).join("\n") : "",
-  );
-  const [languages, setLanguages] = useState<string[]>(profile?.languages ?? ["ru", "kk"]);
+  const [base, setBase] = useState(() => draftOf(profile));
+  const [draft, setDraft] = useState(base);
+  const { tone, greeting, address, values, custom, languages } = draft;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [saved, setSaved] = useState(false);
 
+  const dirty = JSON.stringify(draft) !== JSON.stringify(base);
+
   if (profile?.version !== syncedVersion) {
+    const next = draftOf(profile);
     setSyncedVersion(profile?.version);
-    setTone(profile?.tone ?? PRESETS[0].tone);
-    setGreeting(profile?.greeting ?? "");
-    setAddress(String(profile?.rules?.[ADDRESS] ?? "вы"));
-    setValues(
-      Object.fromEntries(
-        RULES.map(({ key, prefix }) => [key, strip(profile?.rules?.[key], prefix)]),
-      ),
-    );
-    setCustom(
-      Array.isArray(profile?.rules?.[CUSTOM]) ? (profile.rules[CUSTOM] as string[]).join("\n") : "",
-    );
-    setLanguages(profile?.languages ?? ["ru", "kk"]);
+    setBase(next);
+    setDraft(next);
+    setSaved(false);
+  }
+
+  function change(patch: Partial<typeof draft>) {
+    setDraft((current) => ({ ...current, ...patch }));
     setSaved(false);
   }
 
@@ -141,7 +145,10 @@ function ProfileFields({
           },
         }),
       );
+      const next = draftOf(result);
       setSyncedVersion(result.version);
+      setBase(next);
+      setDraft(next);
       setSaved(true);
       onSaved(result);
     } catch (failure) {
@@ -153,7 +160,7 @@ function ProfileFields({
 
   function toggleLanguage(code: string, on: boolean) {
     const next = on ? [...languages, code] : languages.filter((item) => item !== code);
-    if (next.length) setLanguages(next);
+    if (next.length) change({ languages: next });
   }
 
   return (
@@ -168,10 +175,10 @@ function ProfileFields({
                 key={preset.name}
                 type="button"
                 aria-pressed={selected}
-                onClick={() => setTone(preset.tone)}
+                onClick={() => change({ tone: preset.tone })}
                 className={cn(
                   "flex flex-col gap-1.5 rounded-md border px-3 py-2.5 text-left",
-                  selected ? "border-ink bg-mist" : "border-control hover:bg-mist",
+                  selected ? "border-sky-deep bg-sky-soft" : "border-line hover:border-control",
                 )}
               >
                 <span className="text-sm font-medium">{preset.name}</span>
@@ -187,7 +194,7 @@ function ProfileFields({
         rows={2}
         maxLength={2000}
         value={tone}
-        onChange={(event) => setTone(event.target.value)}
+        onChange={(event) => change({ tone: event.target.value })}
       />
       <TextArea
         label="Приветствие"
@@ -195,13 +202,13 @@ function ProfileFields({
         maxLength={2000}
         placeholder="Здравствуйте! Это «Цветы Пион». Подберём букет и доставим по Алматы."
         value={greeting}
-        onChange={(event) => setGreeting(event.target.value)}
+        onChange={(event) => change({ greeting: event.target.value })}
       />
       <div className="grid gap-5 sm:grid-cols-2">
         <SelectField
           label="Обращение к покупателю"
           value={address}
-          onChange={(event) => setAddress(event.target.value)}
+          onChange={(event) => change({ address: event.target.value })}
         >
           <option value="вы">На «вы»</option>
           <option value="ты">На «ты»</option>
@@ -234,7 +241,7 @@ function ProfileFields({
             rows={2}
             placeholder={placeholder}
             value={values[key]}
-            onChange={(event) => setValues({ ...values, [key]: event.target.value })}
+            onChange={(event) => change({ values: { ...values, [key]: event.target.value } })}
           />
         ))}
       </div>
@@ -243,15 +250,17 @@ function ProfileFields({
         hint="Каждое правило с новой строки."
         rows={3}
         value={custom}
-        onChange={(event) => setCustom(event.target.value)}
+        onChange={(event) => change({ custom: event.target.value })}
       />
       <FormError error={error} />
-      {saved && <Notice kind="success">Сохранено. Бот отвечает по новой версии.</Notice>}
-      <div>
-        <Button type="submit" loading={busy}>
-          {saveLabel}
-        </Button>
-      </div>
+      <FormFooter
+        dirty={dirty}
+        busy={busy}
+        saved={saved}
+        saveLabel={saveLabel}
+        savedLabel="Сохранено. Бот отвечает по новой версии."
+        onReset={() => setDraft(base)}
+      />
     </form>
   );
 }
