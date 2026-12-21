@@ -334,3 +334,33 @@ async def test_ml_client_does_not_retry_bad_audio() -> None:
     with pytest.raises(MLError):
         await _client(handler).transcribe(b"x")
     assert len(attempts) == 1
+
+
+async def test_disabled_transcription_asks_buyer_for_text(
+    conversation: tuple[uuid.UUID, uuid.UUID, uuid.UUID],
+) -> None:
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(503, json={"detail": "asr_disabled"})
+
+    tenant_id, conversation_id, channel_id = conversation
+    adapter = RecordingAdapter()
+    llm = FakeLLM([UNDERSTOOD, "Жазып жіберіңізші."])
+    agent, _ = await make_agent(
+        llm=llm, ml=_client(handler), channels=Outbound({"telegram": adapter})
+    )
+    turn = await agent.run(
+        tenant_id=tenant_id,
+        conversation_id=conversation_id,
+        text="",
+        channel_id=channel_id,
+        customer_external_id="c1",
+        media=[VOICE],
+    )
+    assert calls == ["/transcribe"]
+    assert turn.trace[1]["failed"] is True
+    assert turn.reply == "Жазып жіберіңізші."
+    assert len(adapter.sent) == 1
+    assert "попроси написать текстом" in llm.calls[1].messages[-1].text

@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog.embedding_text import product_text
 from app.core.config import get_settings
-from app.mlclient import MLError, get_ml_client
+from app.mlclient import MLError, RerankerDisabledError, get_ml_client
 from app.models import Product
 from app.search.candidates import (
     enable_iterative_scan,
@@ -91,6 +91,8 @@ async def rerank(ml: SearchML, query: str, documents: list[str]) -> list[float] 
         return []
     try:
         return await ml.rerank(query, documents)
+    except RerankerDisabledError:
+        return None
     except MLError as exc:
         log.warning("search.rerank_failed", error=str(exc))
         return None

@@ -27,6 +27,10 @@ class MLError(Exception):
     pass
 
 
+class RerankerDisabledError(MLError):
+    pass
+
+
 @dataclass(frozen=True)
 class Transcript:
     text: str
@@ -61,6 +65,7 @@ class MLClient:
         self._transport = transport
         self._sleep = sleep
         self._clock = clock
+        self._reranker_disabled = False
         self._paused: dict[str, float] = {}
         self._http: httpx.AsyncClient | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -94,6 +99,19 @@ class MLClient:
                 response = await http.post(
                     path, json=payload, files=files, data=data, timeout=timeout
                 )
+                if response.status_code == 503 and "application/json" in response.headers.get(
+                    "content-type", ""
+                ):
+                    try:
+                        error = response.json()
+                    except ValueError:
+                        error = None
+                    detail = error.get("detail") if isinstance(error, dict) else None
+                    if path == "/rerank" and detail == "reranker_disabled":
+                        self._reranker_disabled = True
+                        raise RerankerDisabledError(detail)
+                    if path == "/transcribe" and detail == "asr_disabled":
+                        raise MLError(detail)
                 response.raise_for_status()
                 body: dict[str, Any] = response.json()
                 self._paused.pop(path, None)
@@ -149,6 +167,8 @@ class MLClient:
     async def rerank(self, query: str, documents: list[str]) -> list[float]:
         if not documents:
             return []
+        if self._reranker_disabled:
+            raise RerankerDisabledError("reranker_disabled")
         body = await self._post("/rerank", {"query": query, "documents": documents}, fast=True)
         scores: list[float] = body.get("scores", [])
         if len(scores) != len(documents):
