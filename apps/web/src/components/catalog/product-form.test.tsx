@@ -40,15 +40,16 @@ describe("ProductForm", () => {
     const user = userEvent.setup();
     render(<ProductForm onDone={vi.fn()} onClose={vi.fn()} />);
 
-    await user.type(screen.getByLabelText("Цена, ₸"), "10.50");
-    await user.type(screen.getByLabelText("Остаток, шт."), "-1");
+    await user.type(screen.getByLabelText("Цена"), "10.50");
+    await user.type(screen.getByLabelText("Остаток"), "-1");
     await user.click(screen.getByRole("button", { name: "Добавить товар" }));
 
     expect(screen.getByLabelText("Название")).toHaveAccessibleDescription(
-      "Укажите название товара.",
+      /Укажите название товара\./,
     );
-    expect(screen.getByLabelText("Цена, ₸")).toHaveAttribute("aria-invalid", "true");
-    expect(screen.getByLabelText("Остаток, шт.")).toHaveAttribute("aria-invalid", "true");
+    await waitFor(() => expect(screen.getByLabelText("Название")).toHaveFocus());
+    expect(screen.getByLabelText("Цена")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Остаток")).toHaveAttribute("aria-invalid", "true");
     expect(post).not.toHaveBeenCalled();
   });
 
@@ -62,8 +63,8 @@ describe("ProductForm", () => {
     render(<ProductForm onDone={onDone} onClose={vi.fn()} />);
 
     await user.type(screen.getByLabelText("Название"), "  Белые пионы  ");
-    await user.type(screen.getByLabelText("Цена, ₸"), "5 000");
-    await user.type(screen.getByLabelText("Остаток, шт."), "0");
+    await user.type(screen.getByLabelText("Цена"), "5 000");
+    await user.type(screen.getByLabelText("Остаток"), "0");
     await user.click(screen.getByRole("button", { name: "Добавить товар" }));
 
     expect(post).toHaveBeenCalledWith("/products", {
@@ -109,7 +110,7 @@ describe("ProductForm", () => {
 
     expect(screen.getByRole("dialog")).toHaveAccessibleName("Изменить товар");
     expect(screen.getByLabelText("Название")).toHaveValue("Белые пионы");
-    expect(screen.getByLabelText("Цена, ₸")).toHaveValue("5000");
+    expect(screen.getByLabelText("Цена")).toHaveValue("5\u00a0000");
     await user.clear(screen.getByLabelText("Описание"));
     await user.click(screen.getByRole("button", { name: "Сохранить" }));
 
@@ -118,5 +119,30 @@ describe("ProductForm", () => {
       body: { description: null },
     });
     expect(post).not.toHaveBeenCalled();
+  });
+
+  it("после «создать ещё» очищает форму, оставляет категорию и не закрывается", async () => {
+    const user = userEvent.setup();
+    const onDone = vi.fn();
+    const onAdded = vi.fn();
+    post.mockResolvedValue({
+      data: product,
+      response: new Response(null, { status: 201 }),
+    } as never);
+    render(<ProductForm onDone={onDone} onAdded={onAdded} onClose={vi.fn()} />);
+
+    await user.type(screen.getByLabelText("Название"), "Тюльпаны");
+    await user.type(screen.getByLabelText("Цена"), "12500");
+    await user.type(screen.getByLabelText("Категория"), "Цветы");
+    expect(screen.getByLabelText("Цена")).toHaveValue("12\u00a0500");
+    await user.click(screen.getByRole("button", { name: "Добавить и создать ещё" }));
+
+    expect(await screen.findByText(/«Тюльпаны» в каталоге/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Название")).toHaveValue("");
+    expect(screen.getByLabelText("Цена")).toHaveValue("");
+    expect(screen.getByLabelText("Категория")).toHaveValue("Цветы");
+    await waitFor(() => expect(screen.getByLabelText("Название")).toHaveFocus());
+    expect(onAdded).toHaveBeenCalledTimes(1);
+    expect(onDone).not.toHaveBeenCalled();
   });
 });

@@ -1,13 +1,15 @@
 "use client";
 
-import { useState, type ChangeEvent, type FormEvent } from "react";
+import { useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
-import { TextArea, TextField } from "@/components/ui/field";
+import { focusFirstError, TextArea, TextField } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
+import { Notice } from "@/components/ui/notice";
 import { FormError } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
 import { ApiError, unwrap } from "@/lib/api/errors";
+import { count } from "@/lib/format";
 
 type Product = Schemas["CatalogProduct"];
 
@@ -28,21 +30,32 @@ function parseAmount(text: string, max: number): number | null | undefined {
   return Number(digits);
 }
 
+function grouped(text: string, max: number): string {
+  const value = parseAmount(text, max);
+  return typeof value === "number" ? count(value) : text;
+}
+
 export function ProductForm({
   product,
+  categories = [],
   onDone,
+  onAdded,
   onClose,
 }: {
   product?: Product;
+  /** Подсказки для поля «Категория». */
+  categories?: string[];
   onDone: () => void;
+  /** Товар сохранён, а форма осталась открытой для следующего. */
+  onAdded?: () => void;
   onClose: () => void;
 }) {
   const [initial] = useState(() =>
     product
       ? {
           name: product.name,
-          price: product.price?.toString() ?? "",
-          stock: product.stock?.toString() ?? "",
+          price: grouped(product.price?.toString() ?? "", PRICE_MAX),
+          stock: grouped(product.stock?.toString() ?? "", STOCK_MAX),
           sku: product.sku ?? "",
           category: product.category ?? "",
           description: product.description ?? "",
@@ -53,6 +66,9 @@ export function ProductForm({
   const [errors, setErrors] = useState<FieldErrors>({});
   const [error, setError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
+  const [added, setAdded] = useState<string | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const categoriesId = useId();
 
   function field(name: Field) {
     return {
@@ -68,9 +84,26 @@ export function ProductForm({
     };
   }
 
+  function amount(name: "price" | "stock", max: number) {
+    return {
+      ...field(name),
+      inputMode: "numeric" as const,
+      autoComplete: "off",
+      onBlur: () => setDraft((current) => ({ ...current, [name]: grouped(current[name], max) })),
+    };
+  }
+
+  function fail(next: FieldErrors) {
+    setErrors(next);
+    if (form.current) focusFirstError(form.current);
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const another = submitter instanceof HTMLButtonElement && submitter.value === "another";
     setError(null);
+    setAdded(null);
 
     const changed = (name: Field) => !product || draft[name] !== initial[name];
     const name = draft.name.trim();
@@ -96,8 +129,11 @@ export function ProductForm({
     if (changed("stock") && stock === undefined) {
       validation.stock = "Укажите целое число от 0 до 1 000 000.";
     }
-    setErrors(validation);
-    if (Object.keys(validation).length) return;
+    if (Object.keys(validation).length) {
+      fail(validation);
+      return;
+    }
+    setErrors({});
 
     const body: Schemas["ProductPatch"] = {
       ...(changed("name") && { name }),
@@ -122,17 +158,25 @@ export function ProductForm({
             })
           : api.POST("/products", { body: { ...body, name } }),
       );
+      if (another) {
+        setAdded(name);
+        setDraft({ ...INITIAL, category: draft.category });
+        setSaving(false);
+        onAdded?.();
+        requestAnimationFrame(() => form.current?.querySelector("input")?.focus());
+        return;
+      }
       onDone();
     } catch (failure) {
       if (failure instanceof ApiError && failure.code === "sku_taken") {
-        setErrors({ sku: failure.message });
+        fail({ sku: failure.message });
       } else if (
         failure instanceof ApiError &&
         (failure.code === "product_name_required" || failure.code === "product_name_taken")
       ) {
-        setErrors({ name: failure.message });
+        fail({ name: failure.message });
       } else if (failure instanceof ApiError && failure.fields.some((name) => name in INITIAL)) {
-        setErrors(
+        fail(
           Object.fromEntries(
             failure.fields
               .filter((name) => name in INITIAL)
@@ -148,20 +192,59 @@ export function ProductForm({
 
   return (
     <Modal title={product ? "Изменить товар" : "Новый товар"} busy={saving} onClose={onClose}>
-      <form noValidate onSubmit={(event) => void submit(event)} className="flex flex-col gap-3">
-        <TextField label="Название" required {...field("name")} />
-        <div className="grid gap-3 sm:grid-cols-2">
-          <TextField label="Цена, ₸" inputMode="numeric" {...field("price")} />
-          <TextField label="Остаток, шт." inputMode="numeric" {...field("stock")} />
-          <TextField label="Артикул" {...field("sku")} />
-          <TextField label="Категория" {...field("category")} />
+      <form
+        ref={form}
+        noValidate
+        onSubmit={(event) => void submit(event)}
+        className="flex flex-col gap-4"
+      >
+        {added && (
+          <Notice kind="success" className="wrap-anywhere">
+            «{added}» в каталоге. Можно добавить следующий.
+          </Notice>
+        )}
+        <TextField
+          label="Название"
+          required
+          autoComplete="off"
+          hint={
+            product ? undefined : "Обязательно только название, остальное можно дописать позже."
+          }
+          {...field("name")}
+        />
+        <div className="grid grid-cols-2 gap-x-3 gap-y-4">
+          <TextField label="Цена" unit="₸" {...amount("price", PRICE_MAX)} />
+          <TextField label="Остаток" unit="шт." {...amount("stock", STOCK_MAX)} />
+          <TextField label="Артикул" autoComplete="off" spellCheck={false} {...field("sku")} />
+          <TextField
+            label="Категория"
+            autoComplete="off"
+            list={categories.length ? categoriesId : undefined}
+            {...field("category")}
+          />
         </div>
-        <TextArea label="Описание" {...field("description")} />
+        {categories.length > 0 && (
+          <datalist id={categoriesId}>
+            {categories.map((item) => (
+              <option key={item} value={item} />
+            ))}
+          </datalist>
+        )}
+        <TextArea
+          label="Описание"
+          hint="Состав, размер, для чего подходит: по этим словам бот найдёт товар."
+          {...field("description")}
+        />
         <FormError error={error} />
         <div className="flex flex-wrap gap-2">
           <Button type="submit" loading={saving}>
             {product ? "Сохранить" : "Добавить товар"}
           </Button>
+          {!product && onAdded && (
+            <Button type="submit" variant="secondary" value="another" disabled={saving}>
+              Добавить и создать ещё
+            </Button>
+          )}
           <Button variant="ghost" disabled={saving} onClick={onClose}>
             Отмена
           </Button>
