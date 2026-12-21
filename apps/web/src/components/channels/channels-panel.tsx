@@ -1,12 +1,13 @@
 "use client";
 
 import { CircleAlert, CircleCheck, Clock } from "lucide-react";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import useSWR from "swr";
 
 import { Button } from "@/components/ui/button";
 import { CopyRow } from "@/components/ui/copy";
 import { TextField } from "@/components/ui/field";
+import { Modal } from "@/components/ui/modal";
 import { Notice } from "@/components/ui/notice";
 import { FormError, LoadError, Loading } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
@@ -64,29 +65,246 @@ const WHATSAPP_STEPS: { title: string; text: ReactNode }[] = [
   },
 ];
 
+function PausedBadge({ label }: { label: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-sun-soft px-2.5 py-0.5 text-sm font-medium text-ink">
+      <span className="size-2 shrink-0 rounded-full bg-sun" aria-hidden />
+      {label}
+    </span>
+  );
+}
+
 function Status({ channel }: { channel: Channel | undefined }) {
   if (!channel) return <p className="text-sm text-steel">Не подключён</p>;
+  const suffix = channel.name ? `, ${channel.name}` : "";
+  if (channel.status === "error") {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="flex items-center gap-1.5 text-sm font-medium text-alert">
+          <CircleAlert className="size-4 shrink-0" aria-hidden />
+          Ошибка подключения{suffix}
+        </p>
+        {channel.paused && <PausedBadge label="На паузе" />}
+      </div>
+    );
+  }
+  if (channel.paused) {
+    return <PausedBadge label={`На паузе${suffix}`} />;
+  }
   if (channel.status === "active") {
     return (
       <p className="flex items-center gap-1.5 text-sm font-medium">
-        <CircleCheck className="size-4" aria-hidden />
-        Работает{channel.name ? `, ${channel.name}` : ""}
-      </p>
-    );
-  }
-  if (channel.status === "error") {
-    return (
-      <p className="flex items-center gap-1.5 text-sm font-medium text-alert">
-        <CircleAlert className="size-4" aria-hidden />
-        Ошибка подключения
+        <CircleCheck className="size-4 shrink-0" aria-hidden />
+        Работает{suffix}
       </p>
     );
   }
   return (
     <p className="flex items-center gap-1.5 text-sm text-steel">
-      <Clock className="size-4" aria-hidden />
-      Ждёт проверки
+      <Clock className="size-4 shrink-0" aria-hidden />
+      Ждёт проверки{suffix}
     </p>
+  );
+}
+
+function RenameModal({
+  channel,
+  onClose,
+  onSaved,
+}: {
+  channel: Channel;
+  onClose: () => void;
+  onSaved: () => Promise<unknown>;
+}) {
+  const [name, setName] = useState(channel.name ?? channel.domain ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const cleaned = name.trim();
+    if (!cleaned) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await unwrap(
+        api.PATCH("/channels/{channel_id}", {
+          params: { path: { channel_id: channel.id } },
+          body: { name: cleaned },
+        }),
+      );
+      await onSaved();
+      onClose();
+    } catch (failure) {
+      setError(failure);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title="Переименовать канал" onClose={onClose} busy={busy}>
+      <form onSubmit={submit} className="grid gap-4">
+        <TextField
+          label="Название канала"
+          maxLength={200}
+          required
+          autoFocus
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+        />
+        <FormError error={error} />
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="secondary" disabled={busy} onClick={onClose}>
+            Отмена
+          </Button>
+          <Button type="submit" loading={busy} disabled={!name.trim()}>
+            Сохранить
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function DisconnectModal({
+  channel,
+  onClose,
+  onDisconnected,
+}: {
+  channel: Channel;
+  onClose: () => void;
+  onDisconnected: () => Promise<unknown>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function confirm() {
+    setBusy(true);
+    setError(null);
+    try {
+      await unwrap(
+        api.DELETE("/channels/{channel_id}", {
+          params: { path: { channel_id: channel.id } },
+        }),
+      );
+      await onDisconnected();
+      onClose();
+    } catch (failure) {
+      setError(failure);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={channel.name ? `Отключить «${channel.name}»` : "Отключить канал"}
+      onClose={onClose}
+      busy={busy}
+    >
+      <div className="grid gap-4">
+        <p className="text-sm text-steel">
+          Бот перестанет отвечать в этом канале. История диалогов и заявки останутся в кабинете, а
+          канал можно будет подключить снова в любой момент.
+        </p>
+        <FormError error={error} />
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="secondary" disabled={busy} onClick={onClose}>
+            Отмена
+          </Button>
+          <Button variant="danger" loading={busy} onClick={() => void confirm()}>
+            Отключить канал
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function ChannelActions({
+  channel,
+  refresh,
+}: {
+  channel: Channel;
+  refresh: () => Promise<unknown>;
+}) {
+  const [pausing, setPausing] = useState(false);
+  const [pauseError, setPauseError] = useState<unknown>(null);
+  const [modal, setModal] = useState<"rename" | "disconnect" | null>(null);
+  const renameButton = useRef<HTMLButtonElement>(null);
+  const disconnectButton = useRef<HTMLButtonElement>(null);
+  const restoreTo = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!modal && restoreTo.current) {
+      const target = restoreTo.current;
+      restoreTo.current = null;
+      if (target.isConnected) target.focus();
+    }
+  }, [modal]);
+
+  async function togglePause() {
+    setPausing(true);
+    setPauseError(null);
+    try {
+      await unwrap(
+        api.PATCH("/channels/{channel_id}", {
+          params: { path: { channel_id: channel.id } },
+          body: { paused: !channel.paused },
+        }),
+      );
+      await refresh();
+    } catch (failure) {
+      setPauseError(failure);
+    } finally {
+      setPausing(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      {channel.paused && (
+        <p className="rounded-md border border-sun bg-sun-soft px-3 py-2 text-sm text-ink">
+          Бот на паузе в этом канале: входящие сообщения сохраняются в диалогах, отвечать может
+          менеджер.
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" loading={pausing} onClick={() => void togglePause()}>
+          {channel.paused ? "Возобновить" : "Приостановить"}
+        </Button>
+        <Button
+          ref={renameButton}
+          variant="secondary"
+          onClick={() => {
+            restoreTo.current = renameButton.current;
+            setModal("rename");
+          }}
+        >
+          Переименовать
+        </Button>
+        <Button
+          ref={disconnectButton}
+          variant="danger"
+          onClick={() => {
+            restoreTo.current = disconnectButton.current;
+            setModal("disconnect");
+          }}
+        >
+          Отключить
+        </Button>
+      </div>
+      <FormError error={pauseError} />
+      {modal === "rename" && (
+        <RenameModal channel={channel} onClose={() => setModal(null)} onSaved={refresh} />
+      )}
+      {modal === "disconnect" && (
+        <DisconnectModal
+          channel={channel}
+          onClose={() => setModal(null)}
+          onDisconnected={refresh}
+        />
+      )}
+    </div>
   );
 }
 
@@ -113,7 +331,13 @@ function ChannelBlock({
   );
 }
 
-function CheckButton({ channel, onChecked }: { channel: Channel; onChecked: () => void }) {
+function CheckButton({
+  channel,
+  onChecked,
+}: {
+  channel: Channel;
+  onChecked: () => Promise<unknown>;
+}) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Schemas["CheckOut"] | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -130,7 +354,7 @@ function CheckButton({ channel, onChecked }: { channel: Channel; onChecked: () =
           }),
         ),
       );
-      onChecked();
+      await onChecked();
     } catch (failure) {
       setError(failure);
     } finally {
@@ -164,7 +388,7 @@ function TelegramBlock({
   refresh,
 }: {
   channel: Channel | undefined;
-  refresh: () => void;
+  refresh: () => Promise<unknown>;
 }) {
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
@@ -177,7 +401,7 @@ function TelegramBlock({
     try {
       await unwrap(api.POST("/channels/telegram", { body: { token } }));
       setToken("");
-      refresh();
+      await refresh();
     } catch (failure) {
       setError(failure);
     } finally {
@@ -210,12 +434,17 @@ function TelegramBlock({
         <FormError error={error} />
         {channel?.last_error && <Notice kind="error">{channel.last_error}</Notice>}
         {channel && <CheckButton channel={channel} onChecked={refresh} />}
+        {channel && (
+          <div className="border-t border-line pt-4">
+            <ChannelActions channel={channel} refresh={refresh} />
+          </div>
+        )}
       </div>
     </ChannelBlock>
   );
 }
 
-function WebBlock({ channels, refresh }: { channels: Channel[]; refresh: () => void }) {
+function WebBlock({ channels, refresh }: { channels: Channel[]; refresh: () => Promise<unknown> }) {
   const [domain, setDomain] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -227,7 +456,7 @@ function WebBlock({ channels, refresh }: { channels: Channel[]; refresh: () => v
     try {
       await unwrap(api.POST("/channels/web", { body: { domain } }));
       setDomain("");
-      refresh();
+      await refresh();
     } catch (failure) {
       setError(failure);
     } finally {
@@ -235,10 +464,15 @@ function WebBlock({ channels, refresh }: { channels: Channel[]; refresh: () => v
     }
   }
 
+  const summary =
+    channels.find((channel) => channel.status === "error") ??
+    channels.find((channel) => channel.paused) ??
+    channels[0];
+
   return (
     <ChannelBlock
       title="Сайт"
-      status={<Status channel={channels[0]} />}
+      status={<Status channel={summary} />}
       description="Чат появится на вашем сайте. Подойдут Tilda, WordPress и любой другой сайт, где можно вставить код. Около 5 минут."
     >
       <div className="flex flex-col gap-5">
@@ -258,17 +492,24 @@ function WebBlock({ channels, refresh }: { channels: Channel[]; refresh: () => v
           </Button>
         </form>
         <FormError error={error} />
-        {channels.map(
-          (channel) =>
-            channel.snippet && (
-              <div key={channel.id} className="flex flex-col gap-2">
+        {channels.map((channel) => (
+          <div key={channel.id} className="flex flex-col gap-3 rounded-md border border-line p-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <p className="font-medium break-words">{channel.name || channel.domain}</p>
+              <Status channel={channel} />
+            </div>
+            {channel.last_error && <Notice kind="error">{channel.last_error}</Notice>}
+            {channel.snippet && (
+              <div className="flex flex-col gap-2">
                 <CopyRow label={`Код виджета для ${channel.domain}`} value={channel.snippet} />
                 <p className="text-xs text-steel">
                   Вставьте эту строку перед закрывающим тегом body.
                 </p>
               </div>
-            ),
-        )}
+            )}
+            <ChannelActions channel={channel} refresh={refresh} />
+          </div>
+        ))}
       </div>
     </ChannelBlock>
   );
@@ -279,7 +520,7 @@ function WhatsAppBlock({
   refresh,
 }: {
   channel: Channel | undefined;
-  refresh: () => void;
+  refresh: () => Promise<unknown>;
 }) {
   const [form, setForm] = useState({
     phone_number_id: "",
@@ -300,7 +541,7 @@ function WhatsAppBlock({
       await unwrap(api.POST("/channels/whatsapp", { body: form }));
       setForm({ phone_number_id: "", waba_id: "", access_token: "", app_secret: "" });
       setSaved(true);
-      refresh();
+      await refresh();
     } catch (failure) {
       setError(failure);
     } finally {
@@ -397,6 +638,11 @@ function WhatsAppBlock({
             <CheckButton channel={channel} onChecked={refresh} />
           </div>
         )}
+        {channel && (
+          <div className="border-t border-line pt-4">
+            <ChannelActions channel={channel} refresh={refresh} />
+          </div>
+        )}
       </div>
     </ChannelBlock>
   );
@@ -406,7 +652,7 @@ export function ChannelsPanel() {
   const { data, error, isLoading, mutate } = useSWR(KEY, () => unwrap(api.GET("/channels")));
   if (isLoading) return <Loading />;
   if (error || !data) return <LoadError error={error} retry={() => void mutate()} />;
-  const refresh = () => void mutate();
+  const refresh = () => mutate();
   const latest = (type: string) => data.filter((channel) => channel.type === type).at(-1);
   return (
     <div>
