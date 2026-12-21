@@ -60,7 +60,7 @@ describe("AppShell", () => {
       within(daily)
         .getAllByRole("link")
         .map((link) => link.textContent),
-    ).toEqual(["Сегодня", "Диалоги", "Заявки"]);
+    ).toEqual(["Сегодня", "Диалоги", "Заявки", "Покупатели"]);
     expect(
       within(daily).getByRole("link", { name: "Сегодня", current: "page" }),
     ).toBeInTheDocument();
@@ -76,6 +76,8 @@ describe("AppShell", () => {
         .map((link) => link.textContent),
     ).toEqual(["Каналы", "Автоматизации", "Баланс", "Настройки"]);
     expect(within(nav).queryByRole("list", { name: "Команда Satushy" })).toBeNull();
+    const tabs = screen.getByRole("navigation", { name: "Быстрые разделы" });
+    expect(within(tabs).queryByRole("link", { name: "Покупатели" })).toBeNull();
   });
 
   it("скрывает закрытые разделы от менеджера", async () => {
@@ -87,6 +89,8 @@ describe("AppShell", () => {
     expect(within(nav).queryByRole("link", { name: "Каналы" })).toBeNull();
     expect(within(nav).queryByRole("link", { name: "Баланс" })).toBeNull();
     expect(within(nav).queryByRole("list", { name: "Команда Satushy" })).toBeNull();
+    const tabs = screen.getByRole("navigation", { name: "Быстрые разделы" });
+    expect(within(tabs).queryByRole("link", { name: "Покупатели" })).toBeNull();
   });
 
   it("берёт число новых заявок из счётчика API в обоих меню", async () => {

@@ -8,6 +8,7 @@ import {
   Settings,
   Shield,
   Sun,
+  Users,
   Wallet,
   Workflow,
   type LucideIcon,
@@ -32,7 +33,11 @@ export const DAILY_TABS: NavItem[] = [
 ];
 
 const NAV_GROUPS: NavGroup[] = [
-  { id: "daily", label: "Каждый день", items: DAILY_TABS },
+  {
+    id: "daily",
+    label: "Каждый день",
+    items: [...DAILY_TABS, { href: "/customers", label: "Покупатели", icon: Users }],
+  },
   {
     id: "knowledge",
     label: "Что знает бот",

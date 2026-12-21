@@ -993,6 +993,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/customers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Customers */
+        get: operations["list_customers_customers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/customers/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Customers */
+        get: operations["export_customers_customers_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/customers/{customer_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Customer */
+        get: operations["get_customer_customers__customer_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Customer */
+        patch: operations["update_customer_customers__customer_id__patch"];
+        trace?: never;
+    };
     "/leads": {
         parameters: {
             query?: never;
@@ -1865,12 +1917,74 @@ export interface components {
             /** Unassigned */
             unassigned: number;
         };
+        /** CustomerConversationBrief */
+        CustomerConversationBrief: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Channel */
+            channel: string;
+            /** Mode */
+            mode: string;
+            /** Status */
+            status: string;
+            /** Last Message At */
+            last_message_at: string | null;
+        };
+        /** CustomerDetail */
+        CustomerDetail: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string | null;
+            /** Phone */
+            phone: string | null;
+            /** Channel */
+            channel: string;
+            /** Lang */
+            lang: string | null;
+            /** Tags */
+            tags: string[];
+            /** Note */
+            note: string | null;
+            /** Dialogs */
+            dialogs: number;
+            /** Last Message At */
+            last_message_at: string | null;
+            /** Last Conversation Id */
+            last_conversation_id: string | null;
+            /** Leads Count */
+            leads_count: number;
+            /** Leads Total Kzt */
+            leads_total_kzt: number;
+            /**
+             * First Seen At
+             * Format: date-time
+             */
+            first_seen_at: string;
+            /** Conversations */
+            conversations: components["schemas"]["CustomerConversationBrief"][];
+            /** Leads */
+            leads: components["schemas"]["LeadBrief"][];
+        };
         /** CustomerIn */
         CustomerIn: {
             /** Note */
             note?: string | null;
             /** Tags */
             tags?: string[] | null;
+        };
+        /** CustomerList */
+        CustomerList: {
+            /** Total */
+            total: number;
+            /** Items */
+            items: components["schemas"]["CustomerRow"][];
         };
         /** CustomerOut */
         CustomerOut: {
@@ -1900,6 +2014,47 @@ export interface components {
             dialogs: number;
             /** Leads */
             leads: components["schemas"]["LeadBrief"][];
+        };
+        /** CustomerPatch */
+        CustomerPatch: {
+            /** Note */
+            note?: string | null;
+            /** Tags */
+            tags?: string[] | null;
+            /** Name */
+            name?: string | null;
+            /** Phone */
+            phone?: string | null;
+        };
+        /** CustomerRow */
+        CustomerRow: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string | null;
+            /** Phone */
+            phone: string | null;
+            /** Channel */
+            channel: string;
+            /** Lang */
+            lang: string | null;
+            /** Tags */
+            tags: string[];
+            /** Note */
+            note: string | null;
+            /** Dialogs */
+            dialogs: number;
+            /** Last Message At */
+            last_message_at: string | null;
+            /** Last Conversation Id */
+            last_conversation_id: string | null;
+            /** Leads Count */
+            leads_count: number;
+            /** Leads Total Kzt */
+            leads_total_kzt: number;
         };
         /** DayOut */
         DayOut: {
@@ -5161,6 +5316,146 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DraftOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_customers_customers_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                tag?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_customers_customers_export_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                tag?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_customer_customers__customer_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                customer_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_customer_customers__customer_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                customer_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomerPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerDetail"];
                 };
             };
             /** @description Validation Error */

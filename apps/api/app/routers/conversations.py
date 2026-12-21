@@ -24,19 +24,25 @@ from app.channels.types import ChannelError, OutgoingMessage
 from app.core.poke import cabinet_channel, poke
 from app.core.ratelimit import limit
 from app.core.redis import get_redis
+from app.customers import TAG_LENGTH, CustomerIn, LeadBrief, apply_customer_patch
 from app.db.session import tenant_session
 from app.llm import LLM, LLMError, get_llm
 from app.mlclient import MLClient, get_ml_client
 from app.models import Channel, Conversation, Customer, Lead, Message, Product, User
-from app.routers.leads import USER_LABEL, LeadOut, ensure_member, lead_out, member_names
+from app.routers.leads import (
+    USER_LABEL,
+    LeadOut,
+    ensure_member,
+    lead_out,
+    like_pattern,
+    member_names,
+)
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
 log = structlog.get_logger()
 
 Member = Annotated[Principal, Depends(require_role("owner", "manager"))]
 Filter = Literal["all", "bot", "human", "leads", "mine", "unassigned"]
-MAX_TAGS = 10
-TAG_LENGTH = 30
 MAX_MESSAGES = 200
 CUSTOMER_LEADS = 5
 DRAFTS_PER_HOUR = 60
@@ -113,13 +119,6 @@ class MessageOut(BaseModel):
     cards: list[CardOut]
 
 
-class LeadBrief(BaseModel):
-    id: uuid.UUID
-    status: str
-    total_kzt: int | None
-    created_at: datetime
-
-
 class CustomerOut(BaseModel):
     id: uuid.UUID
     name: str | None
@@ -139,11 +138,6 @@ class ConversationDetail(ConversationRow):
     customer: CustomerOut
 
 
-class CustomerIn(BaseModel):
-    note: str | None = Field(default=None, max_length=2000)
-    tags: list[Annotated[str, Field(max_length=100)]] | None = Field(default=None, max_length=50)
-
-
 class AssignIn(BaseModel):
     assignee_id: uuid.UUID | None
 
@@ -151,15 +145,6 @@ class AssignIn(BaseModel):
 class TagCount(BaseModel):
     tag: str
     count: int
-
-
-def clean_tags(tags: list[str]) -> list[str]:
-    seen: dict[str, str] = {}
-    for tag in tags:
-        text = " ".join(tag.split())[:TAG_LENGTH].strip()
-        if text:
-            seen.setdefault(text.casefold(), text)
-    return list(seen.values())[:MAX_TAGS]
 
 
 class DraftOut(BaseModel):
@@ -272,7 +257,7 @@ async def conversation_counts(db: AsyncSession, user_id: uuid.UUID) -> Counts:
 
 
 def matches(q: str) -> Any:
-    like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    like = like_pattern(q)
     digits = "".join(ch for ch in q if ch.isdigit())
     found = [
         Customer.name.ilike(like),
@@ -632,10 +617,7 @@ async def update_customer(
     row = await load_row(db, conversation_id)
     customer = await db.get(Customer, row[0].customer_id)
     assert customer is not None  # noqa: S101
-    if "note" in body.model_fields_set:
-        customer.note = (body.note or "").strip() or None
-    if body.tags is not None:
-        customer.tags = clean_tags(body.tags)
+    apply_customer_patch(customer, body)
     await db.flush()
     return await customer_out(db, customer.id)
 

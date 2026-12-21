@@ -1,0 +1,263 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { SWRConfig } from "swr";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { api } from "@/lib/api/client";
+
+import { CustomersView } from "./view";
+
+const pushMock = vi.fn();
+const replaceMock = vi.fn();
+let currentSearch = "";
+const { session } = vi.hoisted(() => ({ session: { isOwner: true } }));
+
+vi.mock("@/lib/api/client", () => ({
+  api: {
+    GET: vi.fn(),
+    PATCH: vi.fn(),
+  },
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: pushMock, replace: replaceMock }),
+  useSearchParams: () => new URLSearchParams(currentSearch),
+}));
+
+vi.mock("@/components/shell/session", () => ({
+  useSession: () => session,
+}));
+
+function renderCustomers() {
+  return render(
+    <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
+      <CustomersView />
+    </SWRConfig>,
+  );
+}
+
+describe("CustomersView", () => {
+  const getMock = vi.mocked(api.GET);
+  const patchMock = vi.mocked(api.PATCH);
+
+  beforeEach(() => {
+    currentSearch = "";
+    session.isOwner = true;
+    getMock.mockReset();
+    patchMock.mockReset();
+    pushMock.mockReset();
+    replaceMock.mockReset();
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false;
+      this.dispatchEvent(new Event("close"));
+    };
+  });
+
+  it("показывает ошибку запроса с кнопкой повтора и сбрасывает фильтры при пустом списке", async () => {
+    const user = userEvent.setup();
+    currentSearch = "tag=%D0%9E%D0%BF%D1%82";
+    getMock.mockImplementation((path) => {
+      if (path === "/conversations/tags") {
+        return Promise.resolve({
+          data: [{ tag: "Опт", count: 1 }],
+          response: new Response(null, { status: 200 }),
+        }) as never;
+      }
+      return Promise.resolve({
+        error: { detail: "internal" },
+        response: new Response(null, { status: 500 }),
+      }) as never;
+    });
+
+    renderCustomers();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Сервер не ответил.");
+
+    getMock.mockResolvedValue({
+      data: { total: 0, items: [] },
+      response: new Response(null, { status: 200 }),
+    } as never);
+
+    await user.click(screen.getByRole("button", { name: "Попробовать снова" }));
+    expect(await screen.findByText("Таких покупателей нет")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Сбросить фильтры" }));
+    expect(pushMock).toHaveBeenCalledWith("/customers");
+  });
+
+  it("показывает список покупателей, фильтрует по метке и подгружает ещё", async () => {
+    const user = userEvent.setup();
+    getMock.mockImplementation((path, options?: { params?: { query?: { offset?: number } } }) => {
+      if (path === "/conversations/tags") {
+        return Promise.resolve({
+          data: [{ tag: "Опт", count: 2 }],
+          response: new Response(null, { status: 200 }),
+        }) as never;
+      }
+      const offset = options?.params?.query?.offset ?? 0;
+      return Promise.resolve({
+        data:
+          offset === 0
+            ? {
+                total: 2,
+                items: [
+                  {
+                    id: "c-1",
+                    name: "Айгерим",
+                    phone: "+77015550101",
+                    channel: "whatsapp",
+                    lang: "ru",
+                    tags: ["Опт"],
+                    note: null,
+                    dialogs: 2,
+                    last_message_at: "2026-12-20T10:00:00Z",
+                    last_conversation_id: "conv-1",
+                    leads_count: 2,
+                    leads_total_kzt: 32000,
+                  },
+                ],
+              }
+            : {
+                total: 2,
+                items: [
+                  {
+                    id: "c-2",
+                    name: null,
+                    phone: null,
+                    channel: "web",
+                    lang: "kk",
+                    tags: [],
+                    note: null,
+                    dialogs: 1,
+                    last_message_at: "2026-12-19T10:00:00Z",
+                    last_conversation_id: "conv-2",
+                    leads_count: 0,
+                    leads_total_kzt: 0,
+                  },
+                ],
+              },
+        response: new Response(null, { status: 200 }),
+      }) as never;
+    });
+
+    renderCustomers();
+    const table = await screen.findByRole("table", { name: "Покупатели" });
+    expect(within(table).getByText("Айгерим")).toBeInTheDocument();
+    expect(within(table).getByText("2 · 32 000 ₸")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Скачать CSV" })).toHaveAttribute(
+      "href",
+      "/api/customers/export",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Показать ещё" }));
+    expect(await within(table).findByText("Без имени")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Опт\s*2/ }));
+    expect(pushMock).toHaveBeenCalledWith("/customers?tag=%D0%9E%D0%BF%D1%82");
+  });
+
+  it("скрывает экспорт от менеджера, открывает карточку и сохраняет метки", async () => {
+    const user = userEvent.setup();
+    session.isOwner = false;
+    const detail = {
+      id: "c-1",
+      name: "Айгерим",
+      phone: "+77015550101",
+      channel: "whatsapp",
+      lang: "ru",
+      tags: ["Опт"],
+      note: "Звонить утром",
+      dialogs: 1,
+      last_message_at: "2026-12-20T10:00:00Z",
+      last_conversation_id: "conv-1",
+      leads_count: 1,
+      leads_total_kzt: 15000,
+      first_seen_at: "2026-12-01T10:00:00Z",
+      conversations: [
+        {
+          id: "conv-1",
+          channel: "whatsapp",
+          mode: "human",
+          status: "open",
+          last_message_at: "2026-12-20T10:00:00Z",
+        },
+      ],
+      leads: [
+        {
+          id: "lead-1",
+          status: "done",
+          total_kzt: 15000,
+          created_at: "2026-12-18T10:00:00Z",
+        },
+      ],
+    };
+
+    getMock.mockImplementation((path) => {
+      if (path === "/conversations/tags") {
+        return Promise.resolve({
+          data: [],
+          response: new Response(null, { status: 200 }),
+        }) as never;
+      }
+      if (path === "/customers/{customer_id}") {
+        return Promise.resolve({
+          data: detail,
+          response: new Response(null, { status: 200 }),
+        }) as never;
+      }
+      return Promise.resolve({
+        data: { total: 1, items: [detail] },
+        response: new Response(null, { status: 200 }),
+      }) as never;
+    });
+
+    patchMock.mockResolvedValue({
+      data: { ...detail, tags: ["Опт", "Постоянный"] },
+      response: new Response(null, { status: 200 }),
+    } as never);
+
+    renderCustomers();
+    expect(screen.queryByRole("link", { name: "Скачать CSV" })).toBeNull();
+
+    const table = await screen.findByRole("table", { name: "Покупатели" });
+    const openButton = within(table).getByRole("button", { name: "Айгерим" });
+    await user.click(openButton);
+
+    const dialog = await screen.findByRole("dialog", { name: "Карточка покупателя" });
+    expect(await within(dialog).findByRole("link", { name: /WhatsApp/ })).toHaveAttribute(
+      "href",
+      "/dialogs?id=conv-1",
+    );
+    expect(within(dialog).getByText("15 000 ₸")).toBeInTheDocument();
+
+    const tagInput = within(dialog).getByLabelText("Метки покупателя");
+    await user.type(tagInput, "Постоянный{Enter}");
+
+    expect(patchMock).toHaveBeenCalledWith("/customers/{customer_id}", {
+      params: { path: { customer_id: "c-1" } },
+      body: { tags: ["Опт", "Постоянный"] },
+    });
+    expect(await within(dialog).findByText("Постоянный")).toBeInTheDocument();
+
+    patchMock.mockResolvedValueOnce({
+      data: { ...detail, name: "Айгерим К.", phone: "+77015559988", tags: ["Опт", "Постоянный"] },
+      response: new Response(null, { status: 200 }),
+    } as never);
+    const nameInput = within(dialog).getByLabelText("Имя");
+    await user.clear(nameInput);
+    await user.type(nameInput, "Айгерим К.");
+    const phoneInput = within(dialog).getByLabelText("Телефон");
+    await user.clear(phoneInput);
+    await user.type(phoneInput, "+77015559988");
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить контакты" }));
+    expect(patchMock).toHaveBeenCalledWith("/customers/{customer_id}", {
+      params: { path: { customer_id: "c-1" } },
+      body: { name: "Айгерим К.", phone: "+77015559988" },
+    });
+
+    await user.click(within(dialog).getByRole("button", { name: "Закрыть карточку" }));
+    expect(openButton).toHaveFocus();
+  });
+});
