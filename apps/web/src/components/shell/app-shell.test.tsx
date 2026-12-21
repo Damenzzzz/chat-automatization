@@ -74,7 +74,7 @@ describe("AppShell", () => {
       within(shop)
         .getAllByRole("link")
         .map((link) => link.textContent),
-    ).toEqual(["Каналы", "Автоматизации", "Баланс", "Настройки"]);
+    ).toEqual(["Каналы", "Автоматизации", "Интеграции", "Баланс", "Настройки"]);
     expect(within(nav).queryByRole("list", { name: "Команда Satushy" })).toBeNull();
     const tabs = screen.getByRole("navigation", { name: "Быстрые разделы" });
     expect(within(tabs).queryByRole("link", { name: "Покупатели" })).toBeNull();
@@ -87,6 +87,7 @@ describe("AppShell", () => {
     await screen.findAllByText("Мой магазин");
 
     expect(within(nav).queryByRole("link", { name: "Каналы" })).toBeNull();
+    expect(within(nav).queryByRole("link", { name: "Интеграции" })).toBeNull();
     expect(within(nav).queryByRole("link", { name: "Баланс" })).toBeNull();
     expect(within(nav).queryByRole("list", { name: "Команда Satushy" })).toBeNull();
     const tabs = screen.getByRole("navigation", { name: "Быстрые разделы" });

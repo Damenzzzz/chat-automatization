@@ -11,7 +11,7 @@ const MESSAGES: Record<string, string> = {
   public_url_not_https:
     "У сервера нет HTTPS-адреса, а без него Telegram не подключается. Укажите PUBLIC_API_URL.",
   encryption_not_configured:
-    "На сервере не задан ключ шифрования FERNET_KEY, ключи канала сохранить нельзя.",
+    "На сервере не задан ключ шифрования FERNET_KEY, сохранить ключи не получится.",
   domain_invalid: "Адрес сайта указан неверно. Пример: pion.kz",
   channel_in_use: "Этот бот или номер уже подключён к другому магазину.",
   channel_not_found: "Канал не найден. Обновите страницу.",
@@ -53,6 +53,14 @@ const MESSAGES: Record<string, string> = {
   bot_paused: "Бот на паузе, поэтому покупателям он не пишет. Снимите паузу и отправьте снова.",
   followup_not_found: "Напоминание не найдено. Обновите страницу.",
   followup_decided: "По этому напоминанию решение уже принято.",
+  lead_webhook_not_found: "Сначала сохраните адрес вебхука.",
+  webhook_url_invalid: "Адрес не подходит: введите полный URL без логина, пароля и фрагмента.",
+  webhook_url_scheme: "Адрес не подходит: укажите адрес, который начинается с https://.",
+  webhook_url_port: "Адрес не подходит: укажите порт 443 или порт от 1024 до 65535.",
+  webhook_url_dns: "Адрес не подходит: имя сервера не удалось найти.",
+  webhook_url_private: "Адрес не подходит: сервер должен быть доступен по публичному IP.",
+  webhook_timeout: "Сервер не ответил вовремя.",
+  webhook_network: "Не удалось подключиться к серверу получателя.",
   lead_not_found: "Заявка не найдена. Обновите страницу.",
   lead_not_cancelled: "Причину отказа можно указать только у отменённой заявки.",
   lead_closed: "Заявка закрыта — напоминание по ней поставить нельзя.",
@@ -67,6 +75,10 @@ const MESSAGES: Record<string, string> = {
   kb_text_empty: "Напишите текст статьи.",
   niche_not_found: "Такой категории нет. Выберите категорию из списка.",
 };
+
+export function apiMessage(code: string | null): string | null {
+  return code ? (MESSAGES[code] ?? null) : null;
+}
 
 export class ApiError extends Error {
   constructor(
@@ -90,7 +102,7 @@ function validationFields(error: unknown): string[] {
 
 function readDetail(error: unknown): { code: string | null; message: string | null } {
   const detail = (error as { detail?: unknown } | undefined)?.detail;
-  if (typeof detail === "string") return { code: detail, message: MESSAGES[detail] ?? null };
+  if (typeof detail === "string") return { code: detail, message: apiMessage(detail) };
   if (Array.isArray(detail)) {
     const lines = detail.map((item) => (typeof item === "string" ? item : null)).filter(Boolean);
     return { code: null, message: lines.length ? lines.join(". ") : "Проверьте заполненные поля." };

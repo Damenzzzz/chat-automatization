@@ -11,6 +11,7 @@ import {
   Users,
   Wallet,
   Workflow,
+  Webhook,
   type LucideIcon,
 } from "lucide-react";
 
@@ -53,6 +54,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/channels", label: "Каналы", icon: Plug, ownerOnly: true },
       { href: "/services", label: "Автоматизации", icon: Workflow },
+      { href: "/integrations", label: "Интеграции", icon: Webhook, ownerOnly: true },
       { href: "/balance", label: "Баланс", icon: Wallet, ownerOnly: true },
       { href: "/settings", label: "Настройки", icon: Settings },
     ],
