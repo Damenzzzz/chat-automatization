@@ -2,6 +2,7 @@ from app.models.automation import Automation, AutomationRun, Followup
 from app.models.billing import AuditLog, LedgerEntry, Notification, Payment, PricingSettings
 from app.models.catalog import CatalogSource, IngestJob, KbChunk, Product
 from app.models.conversation import Conversation, Customer, Lead, Message, SearchLog, Unanswered
+from app.models.integration import LeadWebhook, WebhookDelivery
 from app.models.tenant import BotProfile, Channel, Tenant, User
 
 __all__ = [
@@ -17,6 +18,7 @@ __all__ = [
     "IngestJob",
     "KbChunk",
     "Lead",
+    "LeadWebhook",
     "LedgerEntry",
     "Message",
     "Notification",
@@ -27,4 +29,5 @@ __all__ = [
     "Tenant",
     "Unanswered",
     "User",
+    "WebhookDelivery",
 ]
