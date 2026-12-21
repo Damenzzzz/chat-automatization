@@ -1,9 +1,11 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import useSWR from "swr";
 
+import { useFestive } from "@/components/festive/season";
 import { DialogsChart } from "@/components/overview/dialogs-chart";
 import { Now } from "@/components/overview/now";
 import { Queue } from "@/components/overview/queue";
@@ -13,6 +15,8 @@ import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { count, money, plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
+
+const LeadTree = dynamic(() => import("@/components/festive/tree").then((mod) => mod.LeadTree));
 
 const PERIODS = [
   { days: 7, label: "7 дней" },
@@ -176,6 +180,7 @@ function BalanceLine() {
 
 export function OverviewView() {
   const [days, setDays] = useState(7);
+  const festive = useFestive();
   const range = useMemo(() => rangeOf(days), [days]);
   const suffix = `${range.date_from}&${range.date_to}`;
   const overview = useSWR(
@@ -204,6 +209,7 @@ export function OverviewView() {
         <h2 className="border-b border-line px-4 py-3 text-lg sm:px-5">Ждут вас</h2>
         <Queue range={range} />
       </section>
+      {festive && <LeadTree />}
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 pt-4 pb-3">
         <h2 className="text-xl">Итоги</h2>
         <div role="group" aria-label="Период" className="flex gap-1">

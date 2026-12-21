@@ -1,10 +1,12 @@
 "use client";
 
 import { Search } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import useSWR from "swr";
 
+import { useSeason } from "@/components/festive/season";
 import { ArticleCard } from "@/components/knowledge/article-card";
 import { ArticleForm } from "@/components/knowledge/article-form";
 import { useSession } from "@/components/shell/session";
@@ -13,6 +15,10 @@ import { Empty, LoadError, Loading, Page, PageHeader } from "@/components/ui/pag
 import { api } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { count, plural } from "@/lib/format";
+
+const HolidayForm = dynamic(() =>
+  import("@/components/festive/holiday-form").then((mod) => mod.HolidayForm),
+);
 
 const PAGE_SIZE = 30;
 const STARTERS = ["Доставка", "Оплата", "Возврат и обмен", "Адрес и график"] as const;
@@ -31,6 +37,7 @@ export function KnowledgeView() {
 function Knowledge({ query, openNew }: { query: string; openNew: boolean }) {
   const { me } = useSession();
   const editable = Boolean(me && !me.demo);
+  const season = useSeason();
   const [input, setInput] = useState(query);
   const [q, setQ] = useState(query);
   const [offset, setOffset] = useState(0);
@@ -86,6 +93,8 @@ function Knowledge({ query, openNew }: { query: string; openNew: boolean }) {
           ? `В базе ${count(total)} ${plural(total, "статья", "статьи", "статей")}. Бот отвечает покупателям о доставке, оплате и условиях по ним.`
           : "Ответы о доставке, оплате, возврате и графике, на которые опирается бот."}
       </PageHeader>
+
+      {editable && season && <HolidayForm onDone={() => void mutate()} />}
 
       {editable && draft && (
         <section aria-label="Новая статья" className="mb-4 panel p-4 sm:p-6">

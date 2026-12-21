@@ -6,6 +6,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import useSWR, { SWRConfig } from "swr";
 
+import { FestiveLayer, FestiveToggle } from "@/components/festive/festive-shell";
 import { LoadError } from "@/components/ui/page";
 import { api } from "@/lib/api/client";
 import { ApiError, errorText, unwrap } from "@/lib/api/errors";
@@ -141,7 +142,7 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
       </div>
       <nav
         aria-label="Разделы кабинета"
-        className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto [mask-image:linear-gradient(to_bottom,black_calc(100%-1.5rem),transparent)] px-3 pb-6"
+        className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto [mask-image:linear-gradient(to_bottom,black_calc(100%-1.5rem),transparent)] px-3 pb-6 short:gap-3"
       >
         {groups.map(({ id, label, items }) => {
           const labelId = `${navId}-${id}`;
@@ -181,9 +182,12 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
       </nav>
       <BotSwitch />
       <div className="relative border-t border-paper/10 px-3 py-3">
-        <p className="truncate px-3 text-sm font-medium text-paper">
-          {shop?.name ?? me?.tenant_name ?? ""}
-        </p>
+        <div className="flex items-center justify-between gap-2 pl-3">
+          <p className="truncate text-sm font-medium text-paper">
+            {shop?.name ?? me?.tenant_name ?? ""}
+          </p>
+          <FestiveToggle className="-my-2 sm:size-9" />
+        </div>
         <button
           type="button"
           onClick={() => void logout()}
@@ -386,7 +390,12 @@ function Frame({ children }: { children: ReactNode }) {
       </a>
       <aside className="on-ink sticky top-0 hidden h-svh flex-col overflow-hidden border-r border-white/5 bg-night lg:flex">
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-48 ornament [mask-image:linear-gradient(to_top,black,transparent)] opacity-40" />
-        <div className="relative px-6 pt-6 pb-6">
+        <FestiveLayer
+          garland
+          density={4}
+          className="bottom-auto h-24 [mask-image:linear-gradient(to_bottom,black_40%,transparent)]"
+        />
+        <div className="relative px-6 pt-7 pb-5">
           <Link href="/overview" aria-label="Satushy, на главную">
             <Wordmark tone="paper" />
           </Link>
