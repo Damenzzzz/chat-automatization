@@ -1,6 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { clock, count, fullDate, money, plural, shortDay, waitedFor, whenShort } from "./format";
+import {
+  clock,
+  count,
+  fullDate,
+  money,
+  plural,
+  shortDay,
+  waitedFor,
+  whenShort,
+  dollars,
+} from "./format";
 
 describe("money", () => {
   it("показывает заглушку при отсутствии цены", () => {
@@ -91,4 +101,10 @@ describe("waitedFor", () => {
     expect(waitedFor(new Date(now - 24 * 3600_000).toISOString(), now)).toBe("1 дн");
     expect(waitedFor(new Date(now - 72 * 3600_000).toISOString(), now)).toBe("3 дн");
   });
+});
+
+it("себестоимость в долларах округляется до центов", () => {
+  expect(dollars("0.012345")).toBe("0,01\u00a0$");
+  expect(dollars("-3.500000")).toBe("−3,50\u00a0$");
+  expect(dollars("-0.000960")).toBe("0,00\u00a0$");
 });

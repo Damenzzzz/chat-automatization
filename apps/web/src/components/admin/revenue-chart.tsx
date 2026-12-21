@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 import type { Schemas } from "@/lib/api/client";
-import { money, shortDay } from "@/lib/format";
+import { dollars, money, shortDay } from "@/lib/format";
 
 type Day = Schemas["AdminSummaryDayOut"];
 
@@ -34,7 +34,7 @@ export function RevenueChart({ days }: { days: Day[] }) {
             <>
               <span className="font-medium text-ink">{shortDay(shown.day)}:</span> списано{" "}
               {money(shown.charged_kzt)}, себестоимость {money(shown.cost_kzt)} (
-              {shown.cost_usd.replace(".", ",")} $), маржа {money(shown.margin_kzt)}
+              {dollars(shown.cost_usd)}), маржа {money(shown.margin_kzt)}
             </>
           ) : totalCharged > 0 || totalCost > 0 ? (
             <>
@@ -58,12 +58,20 @@ export function RevenueChart({ days }: { days: Day[] }) {
 
       <svg
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+        preserveAspectRatio="none"
         role="img"
         aria-label={`Списания и себестоимость по дням: всего списано ${money(totalCharged)}, себестоимость ${money(totalCost)}. Таблица с числами ниже.`}
         onPointerLeave={() => setActive(null)}
         className="h-44 w-full select-none"
       >
-        <line x1={0} y1={HEIGHT - 1} x2={WIDTH} y2={HEIGHT - 1} stroke="var(--control)" />
+        <line
+          x1={0}
+          y1={HEIGHT - 1}
+          x2={WIDTH}
+          y2={HEIGHT - 1}
+          stroke="var(--control)"
+          vectorEffect="non-scaling-stroke"
+        />
         {days.map((day, index) => {
           const x0 = index * slot;
           const groupWidth = barWidth * 2 + gap;
@@ -81,7 +89,6 @@ export function RevenueChart({ days }: { days: Day[] }) {
                   y={HEIGHT - 1 - chargedH}
                   width={barWidth}
                   height={chargedH}
-                  rx={1.5}
                   fill="var(--sky)"
                 />
               )}
@@ -91,7 +98,6 @@ export function RevenueChart({ days }: { days: Day[] }) {
                   y={HEIGHT - 1 - costH}
                   width={barWidth}
                   height={costH}
-                  rx={1.5}
                   fill="var(--ink)"
                 />
               )}
@@ -109,7 +115,7 @@ export function RevenueChart({ days }: { days: Day[] }) {
         })}
       </svg>
 
-      <div aria-hidden className="mt-1.5 flex gap-0.5 text-xs text-steel">
+      <div aria-hidden className="mt-1.5 flex text-xs text-steel">
         {days.map((day, index) => (
           <span
             key={day.day}

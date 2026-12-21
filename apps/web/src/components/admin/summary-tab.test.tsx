@@ -135,6 +135,7 @@ beforeEach(() => {
 it("форматирует сравнение с прошлым периодом", () => {
   expect(formatPeriodDelta(56, 50, 30)).toBe("+12 % к прошлым 30 дням");
   expect(formatPeriodDelta(40, 50, 7)).toBe("-20 % к прошлым 7 дням");
+  expect(formatPeriodDelta(50, -100, 30)).toBe("+150 % к прошлым 30 дням");
   expect(formatPeriodDelta(10, 0, 30)).toBe("нет данных за прошлый период");
 });
 
@@ -159,7 +160,7 @@ it("показывает 4 числа, график, список внимани
   expect(screen.getByText("+12 % к прошлым 30 дням")).toBeVisible();
   expect(screen.getByText(textOf(money(10_000)))).toBeVisible();
   expect(screen.getByText(textOf(money(46_000)))).toBeVisible();
-  expect(screen.getByText(/нет данных за прошлый период/)).toBeVisible();
+  expect(screen.getByText(/новых: 3/)).toBeVisible();
 
   const chart = screen.getByRole("img", { name: /Списания и себестоимость по дням/ });
   expect(chart).toBeVisible();

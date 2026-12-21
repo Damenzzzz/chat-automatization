@@ -12,7 +12,7 @@ import { Notice } from "@/components/ui/notice";
 import { Empty, LoadError, Loading, Section } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
-import { count, fullDate, money } from "@/lib/format";
+import { count, dollars, fullDate, money } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { RevenueChart } from "./revenue-chart";
@@ -58,7 +58,7 @@ const AUDIT_PAGE_SIZE = 10;
 
 export function formatPeriodDelta(current: number, previous: number, days: number): string {
   if (previous === 0) return "нет данных за прошлый период";
-  const pct = Math.round(((current - previous) / previous) * 100);
+  const pct = Math.round(((current - previous) / Math.abs(previous)) * 100);
   const sign = pct > 0 ? "+" : "";
   return `${sign}${pct} % к прошлым ${days} дням`;
 }
@@ -217,7 +217,7 @@ export function SummaryTab() {
                   value={money(s.current.cost_kzt)}
                   note={
                     <>
-                      {s.current.cost_usd.replace(".", ",")} $ ·{" "}
+                      {dollars(s.current.cost_usd)} ·{" "}
                       {formatPeriodDelta(s.current.cost_kzt, s.previous.cost_kzt, days)}
                     </>
                   }
@@ -227,7 +227,7 @@ export function SummaryTab() {
                   value={money(s.current.margin_kzt)}
                   note={
                     <>
-                      {s.current.margin_usd.replace(".", ",")} $ ·{" "}
+                      {dollars(s.current.margin_usd)} ·{" "}
                       {formatPeriodDelta(s.current.margin_kzt, s.previous.margin_kzt, days)}
                     </>
                   }
@@ -238,8 +238,7 @@ export function SummaryTab() {
                   note={
                     <>
                       из {count(s.tenants.total)} · с диалогами за 7 дн.:{" "}
-                      {count(s.tenants.active_7d)} · новых:{" "}
-                      {formatPeriodDelta(s.current.new_tenants, s.previous.new_tenants, days)}
+                      {count(s.tenants.active_7d)} · новых: {count(s.current.new_tenants)}
                     </>
                   }
                 />

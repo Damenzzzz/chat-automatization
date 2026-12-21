@@ -12,6 +12,14 @@ export function money(value: number | null | undefined): string {
   return value === null || value === undefined ? "нет цены" : `${number.format(value)}\u00a0₸`;
 }
 
+/** Себестоимость приходит строкой с шестью знаками; экрану хватает центов. */
+export function dollars(value: string): string {
+  const cents = Number(value)
+    .toFixed(2)
+    .replace(/^-(?=0\.00$)/, "");
+  return `${cents.replace(".", ",").replace("-", "−")}\u00a0$`;
+}
+
 export function count(value: number): string {
   return number.format(value);
 }
