@@ -1,10 +1,10 @@
 import json
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from arq import Retry
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.crypto import CryptoError, decrypt_json
@@ -20,6 +20,7 @@ DELIVER_WEBHOOK = "deliver_lead_webhook"
 RETRY_DELAYS = (5, 30, 120, 600)
 MAX_ATTEMPTS = len(RETRY_DELAYS) + 1
 DISABLE_AFTER = 20
+JOURNAL_KEEP = timedelta(days=30)
 DISABLED_MESSAGE = (
     "Вебхук о заявках отключён после повторных сбоев. "
     "Проверьте адрес в разделе «Интеграции» и включите его снова."
@@ -122,6 +123,7 @@ async def deliver_attempt(
             created_at=finished_at,
         )
     )
+    await db.execute(delete(Delivery).where(Delivery.created_at < finished_at - JOURNAL_KEEP))
     config.last_delivery_at = finished_at
     config.last_success = result.success
     config.consecutive_failures = 0 if result.success else config.consecutive_failures + 1

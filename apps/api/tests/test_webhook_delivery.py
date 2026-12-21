@@ -2,6 +2,7 @@ import json
 import secrets
 import uuid
 from contextlib import nullcontext
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -133,3 +134,33 @@ async def test_disables_after_twenty_failed_attempts(
         assert config is not None and not config.is_active and config.consecutive_failures == 20
         notices = list(await db.scalars(select(Notification)))
         assert [notice.kind for notice in notices] == ["lead_webhook_disabled"]
+
+
+async def test_journal_keeps_only_recent_deliveries(
+    lead_shop: tuple[uuid.UUID, uuid.UUID], replies: tuple[list[int], list[httpx.Request]]
+) -> None:
+    tenant, lead = lead_shop
+    statuses, _ = replies
+    statuses.append(204)
+    now = datetime.now(UTC)
+    async with tenant_session(tenant) as db:
+        for age in (delivery.JOURNAL_KEEP + timedelta(days=1), timedelta(days=1)):
+            db.add(
+                WebhookDelivery(
+                    tenant_id=tenant,
+                    delivery_id=uuid.uuid4(),
+                    event="lead.created",
+                    lead_id=lead,
+                    attempt=1,
+                    status_code=204,
+                    success=True,
+                    created_at=now - age,
+                )
+            )
+    await delivery.deliver_lead_webhook(
+        {}, str(tenant), "lead.created", str(lead), str(uuid.uuid4())
+    )
+    async with tenant_session(tenant) as db:
+        rows = list(await db.scalars(select(WebhookDelivery)))
+        assert len(rows) == 2
+        assert all(row.created_at > now - delivery.JOURNAL_KEEP for row in rows)
