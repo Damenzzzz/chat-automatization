@@ -96,6 +96,7 @@ class Channel(IdMixin, TimestampMixin, TenantMixin, Base):
     credentials_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
     webhook_secret: Mapped[str | None] = mapped_column(String(128))
     status: Mapped[str] = mapped_column(String(16), server_default="pending")
+    paused: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     last_error: Mapped[str | None] = mapped_column(Text)
     public_key: Mapped[str | None] = mapped_column(String(64))
     domain: Mapped[str | None] = mapped_column(String(253))
