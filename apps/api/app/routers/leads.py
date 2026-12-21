@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
 from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import String, case, cast, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,6 +14,8 @@ from sqlalchemy.sql import Select
 
 from app.auth.deps import Principal, TenantDb, require_role
 from app.core.poke import poke
+from app.core.queue import Queue, get_queue
+from app.integrations.events import enqueue_leads
 from app.models import AuditLog, Conversation, Customer, Lead, User
 
 router = APIRouter(prefix="/leads", tags=["leads"])
@@ -21,6 +23,7 @@ log = structlog.get_logger()
 
 Member = Annotated[Principal, Depends(require_role("owner", "manager"))]
 Owner = Annotated[Principal, Depends(require_role("owner"))]
+LeadQueue = Annotated[Queue, Depends(get_queue)]
 LeadStatus = Literal["new", "in_progress", "done", "cancelled"]
 CancelReason = Literal["price", "no_stock", "no_answer", "changed_mind", "duplicate", "other"]
 ChannelType = Literal["whatsapp", "instagram", "telegram", "web"]
@@ -349,7 +352,9 @@ def apply_status(lead: Lead, new_status: str) -> None:
 
 
 @router.post("/bulk")
-async def bulk_update(body: BulkIn, principal: Member, db: TenantDb) -> BulkOut:
+async def bulk_update(
+    body: BulkIn, principal: Member, db: TenantDb, background: BackgroundTasks, queue: LeadQueue
+) -> BulkOut:
     changes = body.model_fields_set - {"ids"}
     if not changes or ("status" in changes and body.status is None):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "nothing_to_update")
@@ -358,7 +363,15 @@ async def bulk_update(body: BulkIn, principal: Member, db: TenantDb) -> BulkOut:
         if body.assignee_id:
             await ensure_member(db, body.assignee_id)
         values["assignee_id"] = body.assignee_id
+    changed_statuses: list[uuid.UUID] = []
     if body.status:
+        rows = await db.execute(
+            select(Lead.id, Lead.status)
+            .where(Lead.id.in_(body.ids))
+            .order_by(Lead.id)
+            .with_for_update()
+        )
+        changed_statuses = [lead_id for lead_id, old in rows if old != body.status]
         values["status"] = body.status
         if body.status != "cancelled":
             values["cancel_reason"] = None
@@ -366,15 +379,27 @@ async def bulk_update(body: BulkIn, principal: Member, db: TenantDb) -> BulkOut:
             values["remind_at"] = None
     result = await db.execute(update(Lead).where(Lead.id.in_(body.ids)).values(**values))
     await poke(principal.tenant_id)
+    if changed_statuses:
+        background.add_task(
+            enqueue_leads, queue, principal.tenant_id, "lead.status_changed", changed_statuses
+        )
     return BulkOut(updated=int(getattr(result, "rowcount", 0) or 0))
 
 
 @router.patch("/{lead_id}")
-async def update_lead(lead_id: uuid.UUID, body: LeadIn, principal: Member, db: TenantDb) -> LeadOut:
-    lead = await db.get(Lead, lead_id)
+async def update_lead(
+    lead_id: uuid.UUID,
+    body: LeadIn,
+    principal: Member,
+    db: TenantDb,
+    background: BackgroundTasks,
+    queue: LeadQueue,
+) -> LeadOut:
+    lead = await db.get(Lead, lead_id, with_for_update=body.status is not None)
     if lead is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "lead_not_found")
     fields = body.model_fields_set
+    status_changed = body.status is not None and lead.status != body.status
     if body.status:
         apply_status(lead, body.status)
     if "assignee_id" in fields:
@@ -395,4 +420,8 @@ async def update_lead(lead_id: uuid.UUID, body: LeadIn, principal: Member, db: T
     await poke(principal.tenant_id)
     await db.refresh(lead)
     names = await member_names(db, [lead.assignee_id])
+    if status_changed:
+        background.add_task(
+            enqueue_leads, queue, principal.tenant_id, "lead.status_changed", [lead.id]
+        )
     return lead_out(lead, names.get(lead.assignee_id) if lead.assignee_id else None)

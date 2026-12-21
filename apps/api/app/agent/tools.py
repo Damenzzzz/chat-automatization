@@ -15,6 +15,7 @@ from app.catalog.normalize import sku_norm
 from app.core.poke import poke
 from app.core.queue import Queue
 from app.db.session import tenant_session
+from app.integrations.events import enqueue_leads
 from app.llm import Tool, ToolCall
 from app.models import Conversation, Lead, Message, Product
 from app.search import ProductFilters, search_kb, search_products
@@ -391,6 +392,8 @@ class ToolBox:
             outcome = _lead_outcome(lead, list(products.values()), repeated=not created)
             payload = {"lead_id": str(lead.id), "total_kzt": lead.total_kzt}
         if created:
+            if not self.sandbox:
+                await enqueue_leads(self.queue, self.tenant_id, "lead.created", [lead.id])
             await poke(self.tenant_id)
             await self.notify("lead.created", payload)
         elif changed:
