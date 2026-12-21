@@ -14,10 +14,16 @@ import { AdminView } from "./view";
 // Testing Library сводит неразрывные пробелы к обычным.
 const money = (value: number) => format(value).replace(/\s/g, " ");
 
-const { replace } = vi.hoisted(() => ({ replace: vi.fn() }));
+const { replace, search } = vi.hoisted(() => ({
+  replace: vi.fn(),
+  search: { value: "tab=tenants" },
+}));
 
 vi.mock("@/lib/api/client", () => ({ api: { GET: vi.fn() } }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace }),
+  useSearchParams: () => new URLSearchParams(search.value),
+}));
 vi.mock("@/components/shell/session", () => ({ useSession: vi.fn() }));
 vi.mock("@/components/ui/modal", () => ({
   Modal: ({ title, children }: { title: string; children: ReactNode }) => (
@@ -93,6 +99,7 @@ function withCache({ children }: { children: ReactNode }) {
 beforeEach(() => {
   get.mockReset();
   replace.mockReset();
+  search.value = "tab=tenants";
 });
 
 it("открывает маржу выбранного магазина и показывает итоги и дни", async () => {
@@ -105,7 +112,7 @@ it("открывает маржу выбранного магазина и по�
   const user = userEvent.setup();
   render(<AdminView />, { wrapper: withCache });
 
-  await user.click(await screen.findByRole("button", { name: "Расход и маржа" }));
+  await user.click(await screen.findByRole("button", { name: "Цветы" }));
 
   const modal = within(screen.getByRole("dialog", { name: "Расход и маржа · Цветы" }));
   await waitFor(() =>
