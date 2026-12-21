@@ -21,7 +21,7 @@ from app.automations.base import (
 )
 from app.channels.types import ChannelError, OutgoingMessage
 from app.core.poke import poke
-from app.models import Conversation, Customer, Followup, Lead, Message, SearchLog, Tenant
+from app.models import Channel, Conversation, Customer, Followup, Lead, Message, SearchLog, Tenant
 
 log = structlog.get_logger()
 
@@ -116,12 +116,15 @@ def candidates(settings: FollowupSettings, now: datetime) -> Select[Any]:
     return (
         select(*columns)
         .join(Customer, Customer.id == Conversation.customer_id)
+        .join(Channel, Channel.id == Conversation.channel_id)
         .outerjoin(last, true())
         .where(
             Conversation.sandbox.is_(False),
             Conversation.status == "open",
             Conversation.mode == "bot",
             Conversation.channel_id.is_not(None),
+            Channel.status != "disabled",
+            Channel.paused.is_(False),
             Conversation.paused_reason.is_(None),
             Customer.channel.in_(settings.channels),
             last.c.role == "bot",
@@ -145,6 +148,11 @@ async def blocker(session: AsyncSession, followup: Followup, now: datetime) -> s
         or conversation.channel_id is None
     ):
         return "dialog_closed"
+    channel = await session.get(Channel, conversation.channel_id)
+    if channel is None or channel.status == "disabled":
+        return "dialog_closed"
+    if channel.paused:
+        return "channel_paused"
     if conversation.mode != "bot":
         return "dialog_with_manager"
     silent_since = await session.scalar(
