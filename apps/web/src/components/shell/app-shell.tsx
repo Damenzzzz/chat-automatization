@@ -67,6 +67,7 @@ function BotSwitch() {
   const [failed, setFailed] = useState<string | null>(null);
   if (!shop) return null;
   const paused = shop.bot_paused;
+  const action = paused ? "Включить бота" : "Поставить на паузу";
 
   async function toggle() {
     setBusy(true);
@@ -82,7 +83,7 @@ function BotSwitch() {
   }
 
   return (
-    <div className="mx-3 mb-3 rounded-lg border border-paper/10 bg-white/[0.04] p-3 text-xs text-paper/70">
+    <div className="mx-3 mb-3 rounded-lg border border-paper/10 bg-white/[0.04] p-3 text-xs text-paper/70 short:flex short:flex-wrap short:items-center short:justify-between short:gap-x-2 short:py-1.5">
       <p className="flex items-center gap-2 text-sm font-medium text-paper">
         <span
           aria-hidden
@@ -93,7 +94,7 @@ function BotSwitch() {
         />
         {paused ? "Бот на паузе" : "Бот отвечает"}
       </p>
-      <p className="mt-1">
+      <p className="mt-1 short:hidden">
         {paused ? "Сообщения покупателей ждут менеджера." : "Покупатели получают ответ сразу."}
       </p>
       {isOwner && (
@@ -101,14 +102,16 @@ function BotSwitch() {
           type="button"
           disabled={busy}
           onClick={() => void toggle()}
-          className="mt-2 flex min-h-9 items-center gap-1.5 rounded-md text-sm font-medium text-paper underline-offset-2 hover:underline disabled:opacity-60"
+          aria-label={action}
+          title={action}
+          className="mt-2 flex min-h-9 items-center gap-1.5 rounded-md text-sm font-medium text-paper underline-offset-2 hover:underline disabled:opacity-60 short:mt-0 short:min-w-9 short:justify-center"
         >
           {paused ? (
             <Play className="size-3.5" aria-hidden />
           ) : (
             <Pause className="size-3.5" aria-hidden />
           )}
-          {paused ? "Включить бота" : "Поставить на паузу"}
+          <span className="short:hidden">{action}</span>
         </button>
       )}
       {failed && <p className="mt-1 text-sun">{failed}</p>}
@@ -144,7 +147,7 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
       </div>
       <nav
         aria-label="Разделы кабинета"
-        className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pb-3"
+        className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto [mask-image:linear-gradient(to_bottom,black_calc(100%-1.5rem),transparent)] px-3 pb-6"
       >
         {groups.map(({ id, label, items }) => {
           const labelId = `${navId}-${id}`;
