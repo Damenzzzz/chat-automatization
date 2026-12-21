@@ -29,7 +29,8 @@ const STATUS_TONE: Record<string, string> = {
 };
 
 /** В таблице поле выглядит как текст строки, рамка появляется при наведении. */
-const quiet = "border-transparent bg-transparent text-sm hover:border-control";
+const quiet =
+  "border-transparent bg-transparent text-sm hover:border-control not-hover:not-focus:bg-none";
 
 type FieldProps = {
   lead: LeadRow;

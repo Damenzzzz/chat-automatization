@@ -76,7 +76,7 @@ export function Queue({ range }: { range: Range }) {
   );
   const balance = useSWR(isOwner ? "/balance" : null, () => unwrap(api.GET("/balance")));
 
-  if (!waiting.data && waiting.isLoading) return <Loading />;
+  if (!waiting.data && waiting.isLoading) return <Loading className="px-4 sm:px-5" />;
 
   const firstError = waiting.error ?? leads.error ?? unanswered.error ?? balance.error;
   function retryAll() {

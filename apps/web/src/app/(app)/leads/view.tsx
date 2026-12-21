@@ -85,7 +85,7 @@ function Pill({
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        "flex min-h-11 items-center gap-1.5 rounded-md px-3 text-sm sm:min-h-9",
+        "flex min-h-11 shrink-0 items-center gap-1.5 rounded-md px-3 text-sm whitespace-nowrap sm:min-h-9",
         active ? "bg-ink text-paper" : attention ? "bg-sun-soft hover:bg-sun" : "hover:bg-haze",
       )}
     >
@@ -356,7 +356,11 @@ export function LeadsView() {
       >
         Бот оформляет заявку, когда покупатель готов купить. Дальше её ведёт менеджер.
       </PageHeader>
-      <div role="group" aria-label="Фильтр по статусу" className="-ml-1 flex flex-wrap gap-1">
+      <div
+        role="group"
+        aria-label="Фильтр по статусу"
+        className="-ml-1 flex flex-wrap gap-1 max-sm:-mx-4 max-sm:[scrollbar-width:none] max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-4"
+      >
         <Pill active={!filters.status} onClick={() => go({ ...filters, status: undefined })}>
           Все
         </Pill>
@@ -372,7 +376,11 @@ export function LeadsView() {
         ))}
       </div>
       <div className="mt-2 mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <div role="group" aria-label="Фильтр по работе" className="-ml-1 flex flex-wrap gap-1">
+        <div
+          role="group"
+          aria-label="Фильтр по работе"
+          className="-ml-1 flex flex-wrap gap-1 max-sm:-mx-4 max-sm:[scrollbar-width:none] max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-4"
+        >
           <Pill
             active={filters.assignee === "me"}
             count={counts?.mine}

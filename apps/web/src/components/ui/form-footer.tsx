@@ -75,6 +75,7 @@ export function FormFooter({
           "sticky bottom-3 z-10 -mx-2 rounded-lg border border-line bg-paper p-2 shadow-[0_8px_24px_-12px_rgb(19_32_59/0.35)] max-lg:bottom-[calc(4.25rem+env(safe-area-inset-bottom))]",
       )}
     >
+      {children}
       <Button type="submit" loading={busy}>
         {saveLabel}
       </Button>
@@ -83,7 +84,6 @@ export function FormFooter({
           Отменить правки
         </Button>
       )}
-      {children}
       <p role="status" className="flex items-center gap-1.5 text-sm text-steel">
         {dirty ? (
           "Есть несохранённые правки"
