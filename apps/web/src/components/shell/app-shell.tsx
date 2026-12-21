@@ -85,13 +85,7 @@ function BotSwitch() {
   return (
     <div className="mx-3 mb-3 rounded-lg border border-paper/10 bg-white/[0.04] p-3 text-xs text-paper/70 short:flex short:flex-wrap short:items-center short:justify-between short:gap-x-2 short:py-1.5">
       <p className="flex items-center gap-2 text-sm font-medium text-paper">
-        <span
-          aria-hidden
-          className={cn(
-            "size-2 rounded-full",
-            paused ? "bg-sun" : "bg-teal shadow-[0_0_0_3px_rgb(25_211_176/0.25)]",
-          )}
-        />
+        <span aria-hidden className={cn("size-2 rounded-full", paused ? "bg-sun" : "bg-teal")} />
         {paused ? "Бот на паузе" : "Бот отвечает"}
       </p>
       <p className="mt-1 short:hidden">
@@ -168,7 +162,7 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
                         className={cn(
                           "flex min-h-11 items-center gap-3 rounded-md px-3 text-sm transition-colors sm:min-h-10",
                           active
-                            ? "bg-gradient-to-r from-glow to-sky font-semibold text-ink shadow-[0_0_24px_-4px_rgb(61_224_245/0.6)]"
+                            ? "bg-white/10 font-semibold text-paper [&>svg]:text-glow"
                             : "text-paper/70 hover:bg-white/[0.07] hover:text-paper",
                         )}
                       >
@@ -391,14 +385,6 @@ function Frame({ children }: { children: ReactNode }) {
         Перейти к содержимому
       </a>
       <aside className="on-ink sticky top-0 hidden h-svh flex-col overflow-hidden border-r border-white/5 bg-night lg:flex">
-        <div
-          aria-hidden
-          className="aurora top-[-8rem] left-[-6rem] h-72 w-72 animate-aurora-a bg-sky/35"
-        />
-        <div
-          aria-hidden
-          className="aurora right-[-8rem] bottom-[-6rem] h-64 w-64 animate-aurora-b bg-sun/15"
-        />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-48 ornament [mask-image:linear-gradient(to_top,black,transparent)] opacity-40" />
         <div className="relative px-6 pt-6 pb-6">
           <Link href="/overview" aria-label="Satushy, на главную">
