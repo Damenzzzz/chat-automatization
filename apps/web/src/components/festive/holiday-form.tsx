@@ -63,14 +63,14 @@ function DayRow({
         ))}
       </div>
       {day.mode === "hours" && (
-        <div className="flex items-center gap-2 text-sm">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
           <input
             type="time"
             aria-label={`${name}: начало`}
             value={day.from}
             aria-invalid={error ? true : undefined}
             onChange={(event) => onChange({ from: event.target.value })}
-            className={cn(control, "min-h-11 w-28 sm:min-h-10")}
+            className={cn(control, "min-h-11 w-36 sm:min-h-10")}
           />
           до
           <input
@@ -79,7 +79,7 @@ function DayRow({
             value={day.to}
             aria-invalid={error ? true : undefined}
             onChange={(event) => onChange({ to: event.target.value })}
-            className={cn(control, "min-h-11 w-28 sm:min-h-10")}
+            className={cn(control, "min-h-11 w-36 sm:min-h-10")}
           />
         </div>
       )}
