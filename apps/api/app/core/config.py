@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     llm_max_retries: int = 3
 
     fernet_key: SecretStr
+    lead_webhook_allow_http: bool = False
     jwt_secret: SecretStr = Field(min_length=32)
 
     access_token_ttl: int = 15 * 60
