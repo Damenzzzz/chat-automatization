@@ -10,7 +10,7 @@ export const buttonVariants = cva(
     variants: {
       variant: {
         primary:
-          "border-transparent bg-gradient-to-r from-glow to-sky text-ink shadow-[0_6px_20px_-6px_rgb(0_178_207/0.6)] transition-[box-shadow,transform] hover:-translate-y-px hover:shadow-[0_10px_28px_-6px_rgb(0_178_207/0.75)] disabled:translate-y-0 disabled:bg-none disabled:bg-haze disabled:text-steel disabled:shadow-none",
+          "border-transparent bg-sky text-ink hover:bg-[#2cc4dc] disabled:bg-haze disabled:text-steel",
         secondary:
           "border-line bg-paper text-ink hover:border-control hover:bg-mist disabled:border-line disabled:text-steel",
         dark: "border-ink bg-ink text-paper hover:bg-ink-soft disabled:border-haze disabled:bg-haze disabled:text-steel",

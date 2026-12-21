@@ -5,6 +5,7 @@ import { useRef, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { TextArea, TextField } from "@/components/ui/field";
+import { FormFooter } from "@/components/ui/form-footer";
 import { FormError } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
@@ -20,6 +21,7 @@ export function TemplatesForm({
   templates: Template[];
   onDone: (shop: Schemas["ShopOut"]) => void;
 }) {
+  const [base, setBase] = useState<Template[]>(templates);
   const [items, setItems] = useState<Template[]>(templates);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -40,6 +42,7 @@ export function TemplatesForm({
         .map((item) => ({ title: item.title.trim(), text: item.text.trim() }))
         .filter((item) => item.title && item.text);
       const shop = await unwrap(api.PATCH("/shop", { body: { reply_templates: filled } }));
+      setBase(shop.reply_templates);
       setItems(shop.reply_templates);
       setSaved(true);
       onDone(shop);
@@ -93,7 +96,12 @@ export function TemplatesForm({
         </fieldset>
       ))}
       <FormError error={error} />
-      <div className="flex flex-wrap items-center gap-3">
+      <FormFooter
+        dirty={JSON.stringify(items) !== JSON.stringify(base)}
+        busy={busy}
+        saved={saved}
+        onReset={() => setItems(base)}
+      >
         <Button
           ref={addButton}
           variant="secondary"
@@ -106,15 +114,7 @@ export function TemplatesForm({
           <Plus aria-hidden />
           Добавить шаблон
         </Button>
-        <Button type="submit" loading={busy}>
-          Сохранить
-        </Button>
-        {saved && (
-          <span role="status" className="text-sm text-steel">
-            Сохранено
-          </span>
-        )}
-      </div>
+      </FormFooter>
     </form>
   );
 }

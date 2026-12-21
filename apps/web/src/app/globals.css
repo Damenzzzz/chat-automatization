@@ -158,6 +158,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+@utility caret {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23525d73' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-position: right 0.625rem center;
+  background-repeat: no-repeat;
+}
+
 @utility ornament {
   background-image: url("/ornament.svg");
   background-size: 120px 120px;
@@ -166,10 +173,7 @@
 @utility panel {
   background: var(--paper);
   border: 1px solid var(--line);
-  border-radius: 20px;
-  box-shadow:
-    0 1px 2px rgb(19 32 59 / 0.04),
-    0 12px 32px -18px rgb(19 32 59 / 0.18);
+  border-radius: 16px;
 }
 
 @keyframes typing {
