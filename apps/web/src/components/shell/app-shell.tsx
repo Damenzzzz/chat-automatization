@@ -2,7 +2,7 @@
 
 import { Ellipsis, LogOut, Pause, Play, Search, X } from "lucide-react";
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import useSWR, { SWRConfig } from "swr";
 
@@ -21,7 +21,8 @@ import { useWaitingSummary } from "./waiting-summary";
 import { Wordmark } from "./wordmark";
 
 function useWaitingCount(): number | undefined {
-  const { data } = useWaitingSummary();
+  const { me, isAdmin } = useSession();
+  const { data } = useWaitingSummary(!!me && !isAdmin);
   return data?.counts.waiting;
 }
 
@@ -30,8 +31,9 @@ function useWaiting(): number {
 }
 
 function useNewLeads(): number {
+  const { me, isAdmin } = useSession();
   const { data } = useSWR(
-    "/leads?status=new&limit=1",
+    me && !isAdmin ? "/leads?status=new&limit=1" : null,
     () => unwrap(api.GET("/leads", { params: { query: { status: "new", limit: 1 } } })),
     { refreshInterval: 60_000 },
   );
@@ -63,10 +65,10 @@ function useTitleCounter(waiting: number) {
 }
 
 function BotSwitch() {
-  const { shop, isOwner, refresh } = useSession();
+  const { shop, isOwner, isAdmin, refresh } = useSession();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  if (!shop) return null;
+  if (!shop || isAdmin) return null;
   const paused = shop.bot_paused;
   const action = paused ? "Включить бота" : "Поставить на паузу";
 
@@ -207,8 +209,12 @@ function MobileTabs() {
   const params = useSearchParams();
   const waiting = useWaiting();
   const newLeads = useNewLeads();
+  const { isOwner, isAdmin } = useSession();
+  const tabs = isAdmin
+    ? visibleNavGroups({ isOwner, isAdmin }).flatMap((group) => group.items)
+    : DAILY_TABS;
   const inThread = pathname === "/dialogs" && params.has("id");
-  const more = !DAILY_TABS.some((tab) => pathname === tab.href);
+  const more = !tabs.some((tab) => pathname === tab.href);
 
   useEffect(() => {
     dialog.current?.close();
@@ -225,7 +231,7 @@ function MobileTabs() {
           inThread && "hidden",
         )}
       >
-        {DAILY_TABS.map(({ href, label, icon: Icon }) => {
+        {tabs.map(({ href, label, icon: Icon }) => {
           const active = pathname === href;
           const count = href === "/dialogs" ? waiting : href === "/leads" ? newLeads : 0;
           return (
@@ -303,14 +309,14 @@ function MobileHeader() {
 }
 
 function Banners() {
-  const { me, shop, isOwner } = useSession();
+  const { me, shop, isOwner, isAdmin } = useSession();
   const pathname = usePathname();
   const [leaving, setLeaving] = useState(false);
   const [leaveError, setLeaveError] = useState<string | null>(null);
   if (
     !me?.demo &&
     !me?.impersonated_by &&
-    !(isOwner && shop?.status === "onboarding" && pathname !== "/setup")
+    !(isOwner && !isAdmin && shop?.status === "onboarding" && pathname !== "/setup")
   )
     return null;
   return (
@@ -354,7 +360,7 @@ function Banners() {
           )}
         </div>
       )}
-      {isOwner && shop?.status === "onboarding" && pathname !== "/setup" && (
+      {isOwner && !isAdmin && shop?.status === "onboarding" && pathname !== "/setup" && (
         <div
           className={cn(
             "flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-sky/40 bg-sky-soft px-4 py-2.5 text-sm sm:px-8",
@@ -375,8 +381,13 @@ function Banners() {
 }
 
 function Frame({ children }: { children: ReactNode }) {
-  const { error, retry } = useSession();
+  const { me, isAdmin, error, retry } = useSession();
   const pathname = usePathname();
+  const router = useRouter();
+  const strayAdmin = isAdmin && !pathname.startsWith("/admin");
+  useEffect(() => {
+    if (strayAdmin) router.replace("/admin");
+  }, [strayAdmin, router]);
   const waiting = useWaitingCount();
   useTitleCounter(waiting ?? 0);
   useAttention(waiting);
@@ -420,7 +431,7 @@ function Frame({ children }: { children: ReactNode }) {
               <LoadError error={error} retry={retry} />
             </div>
           ) : (
-            children
+            !strayAdmin && children
           )}
         </main>
       </div>
@@ -428,7 +439,7 @@ function Frame({ children }: { children: ReactNode }) {
         <MobileTabs />
       </Suspense>
       <CommandPalette />
-      <InboxStream />
+      {me && !isAdmin && <InboxStream />}
     </div>
   );
 }

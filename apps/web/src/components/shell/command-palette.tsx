@@ -78,12 +78,12 @@ export function CommandPalette() {
 
   const searching = open && q.length >= MIN_QUERY;
   const products = useSWR(
-    searching ? `/products?palette=${q}` : null,
+    searching && !isAdmin ? `/products?palette=${q}` : null,
     () => unwrap(api.GET("/products", { params: { query: { q, limit: 5 } } })),
     { keepPreviousData: true },
   );
   const dialogs = useSWR(
-    searching ? `/conversations?palette=${q}` : null,
+    searching && !isAdmin ? `/conversations?palette=${q}` : null,
     () => unwrap(api.GET("/conversations", { params: { query: { q, limit: 5 } } })),
     { keepPreviousData: true },
   );
@@ -93,7 +93,7 @@ export function CommandPalette() {
     const sections = visibleNavGroups({ isOwner, isAdmin }).flatMap<Entry>(({ items }) =>
       items.map(({ href, label }) => ({ href, label, group: "Разделы" })),
     );
-    const actions = ACTIONS.filter((action) => !action.ownerOnly || isOwner);
+    const actions = ACTIONS.filter((action) => !isAdmin && (!action.ownerOnly || isOwner));
     const pages = [...sections, ...actions].filter((page) =>
       page.label.toLowerCase().includes(needle),
     );
