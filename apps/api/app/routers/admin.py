@@ -10,6 +10,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.admin.attention import AdminAttentionOut, collect_attention
+from app.admin.audit import AdminAuditPageOut, collect_audit
 from app.admin.summary import AdminSummaryOut, collect_admin_summary
 from app.admin.system import AdminSystemOut, collect_system_status
 from app.analytics.period import Period, shop_timezone, timezone, today
@@ -89,6 +90,16 @@ async def system_status(
     ml: Annotated[MLClient, Depends(get_ml_client)],
 ) -> AdminSystemOut:
     return await collect_system_status(admin.tenant_id, get_redis(), ml, get_settings())
+
+
+@router.get("/audit")
+async def audit_log(
+    admin: Admin,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    before: Annotated[uuid.UUID | None, Query(description="Курсор next_before")] = None,
+) -> AdminAuditPageOut:
+    async with tenant_session(admin.tenant_id) as session:
+        return await collect_audit(session, limit, before)
 
 
 @router.get("/tenants")
