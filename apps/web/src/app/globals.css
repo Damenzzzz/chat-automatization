@@ -196,6 +196,23 @@
   }
 }
 
+@keyframes bulb {
+  0%,
+  60%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 8px 1px currentColor;
+  }
+  80% {
+    opacity: 0.35;
+    box-shadow: none;
+  }
+}
+
+@utility animate-bulb {
+  animation: bulb 2s infinite ease-in-out;
+}
+
 @utility animate-bubble {
   animation: bubble-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }

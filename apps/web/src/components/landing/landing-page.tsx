@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { Bento } from "@/components/landing/bento";
 import { ConnectCode } from "@/components/landing/connect-code";
 import { ContactForm } from "@/components/landing/contact-form";
+import { FestiveLayer, FestiveToggle } from "@/components/festive/festive-shell";
 import {
   Reveal,
   RotatingWords,
@@ -150,11 +151,15 @@ function Nav({ standalone }: { standalone: boolean }) {
           ))}
         </nav>
         {standalone ? (
-          <a href="#contact" className={buttonVariants({ variant: "glow" })}>
-            Оставить заявку
-          </a>
+          <div className="flex items-center gap-2">
+            <FestiveToggle />
+            <a href="#contact" className={buttonVariants({ variant: "glow" })}>
+              Оставить заявку
+            </a>
+          </div>
         ) : (
           <div className="flex items-center gap-2">
+            <FestiveToggle />
             <Link
               href="/login"
               className="flex min-h-11 items-center rounded-md px-3 text-sm font-semibold text-paper/80 hover:text-paper"
@@ -182,6 +187,7 @@ function Sky() {
       <div className="aurora top-[5%] right-[-15%] h-[34rem] w-[40rem] animate-aurora-b bg-teal/25" />
       <div className="aurora bottom-[-35%] left-[30%] h-[30rem] w-[44rem] animate-aurora-a bg-[#3b5bff]/25 [animation-delay:-8s]" />
       <Starfield className="absolute inset-0 h-full w-full" />
+      <FestiveLayer />
       <div className="absolute bottom-[-26rem] left-1/2 h-[40rem] w-[70rem] animate-[sunrise_9s_ease-in-out_infinite] rounded-full bg-[radial-gradient(closest-side,rgb(255_198_41/0.5),rgb(255_159_67/0.18)_45%,transparent_70%)] blur-2xl" />
       <div className="grain absolute inset-0" />
     </div>

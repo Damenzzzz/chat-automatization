@@ -9,10 +9,10 @@ describe("money", () => {
   });
 
   it("форматирует ноль и суммы с разделителем тысяч и символом тенге", () => {
-    expect(money(0)).toBe("0 ₸");
-    expect(money(1500)).toBe("1\u00a0500 ₸");
-    expect(money(1250000)).toBe("1\u00a0250\u00a0000 ₸");
-    expect(money(-500)).toBe("-500 ₸");
+    expect(money(0)).toBe("0\u00a0₸");
+    expect(money(1500)).toBe("1\u00a0500\u00a0₸");
+    expect(money(1250000)).toBe("1\u00a0250\u00a0000\u00a0₸");
+    expect(money(-500)).toBe("-500\u00a0₸");
   });
 });
 

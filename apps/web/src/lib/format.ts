@@ -9,7 +9,7 @@ const full = new Intl.DateTimeFormat("ru-RU", {
 });
 
 export function money(value: number | null | undefined): string {
-  return value === null || value === undefined ? "нет цены" : `${number.format(value)} ₸`;
+  return value === null || value === undefined ? "нет цены" : `${number.format(value)}\u00a0₸`;
 }
 
 export function count(value: number): string {
