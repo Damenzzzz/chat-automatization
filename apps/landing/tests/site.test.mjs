@@ -45,7 +45,7 @@ test("скрипты лендинга не обращаются к API серв�
 
 test("есть разделы лендинга и каждая ссылка-якорь куда-то ведёт", () => {
   const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((match) => match[1]));
-  for (const id of ["main", "night", "skills", "team", "start", "price", "contact"]) {
+  for (const id of ["main", "day", "chat", "trust", "skills", "team", "start", "price", "contact"]) {
     assert.ok(ids.has(id), `нет раздела #${id}`);
   }
   const anchors = [...html.matchAll(/href="#([^"]+)"/g)].map((match) => match[1]);
@@ -63,12 +63,13 @@ test("форма заявки: поля, ловушка для роботов, �
   assert.ok(form.includes("Отправить заявку"));
 });
 
-test("ночь магазина: журнал виден без JavaScript, шесть событий до утра", () => {
-  const night = html.slice(html.indexOf('id="night"'), html.indexOf('id="skills"'));
-  for (const time of ["23:41", "00:15", "01:30", "03:00", "05:00", "07:00"]) {
-    assert.ok(night.includes(time), `в журнале нет ${time}`);
+test("день лавки: заголовок и все часы видны без JavaScript, до рассвета", () => {
+  const day = html.slice(html.indexOf('id="day"'), html.indexOf('id="chat"'));
+  assert.ok(day.includes("Сатушы, который знает весь каталог"), "нет заголовка первого экрана");
+  for (const time of ["10:15", "13:40", "16:20", "17:30", "23:41", "07:00"]) {
+    assert.ok(day.includes(time), `в дне нет ${time}`);
   }
-  assert.ok(!/<li[^>]*opacity-0/.test(night), "строки журнала скрыты в исходной разметке");
+  assert.ok(!/opacity-0/.test(day.replace(/<canvas[^>]*>/g, "")), "текст дня скрыт в разметке");
 });
 
 test("страница ничего не грузит с чужих серверов и обходится без картинок", () => {
