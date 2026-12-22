@@ -6,6 +6,7 @@ import {
   Landmark,
   Megaphone,
   MessagesSquare,
+  Newspaper,
   Package,
   Plug,
   Settings,
@@ -46,6 +47,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: "/customers", label: "Покупатели", icon: Users },
       { href: "/tenders", label: "Закупки", icon: Landmark },
       { href: "/marketing", label: "Рассылки", icon: Megaphone },
+      { href: "/posts", label: "Посты", icon: Newspaper },
     ],
   },
   {

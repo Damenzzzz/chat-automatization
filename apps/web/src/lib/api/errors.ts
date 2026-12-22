@@ -120,6 +120,26 @@ const MESSAGES: Record<string, string> = {
   owner_telegram_not_linked:
     "Не удалось отправить себе: подключите Telegram-бота и привяжите свой чат в настройках.",
   audience_filter_invalid: "Проверьте диапазон дней последнего сообщения.",
+  post_not_found: "Пост не найден. Обновите план.",
+  post_not_editable: "Пост уже публикуется или вышел, его нельзя изменить.",
+  post_not_cancellable: "Снять можно только запланированный пост.",
+  post_body_empty: "Сначала напишите текст поста.",
+  post_image_required: "Для Instagram нужна картинка.",
+  post_channel_not_connected: "Подключите Telegram-канал выше на этой странице.",
+  post_time_invalid: "Выберите время в будущем, не дальше трёх месяцев.",
+  post_confirm_required: "Подтвердите публикацию.",
+  post_text_invalid:
+    "Модель указала цену не из каталога или выдумала скидку. Попробуйте ещё раз или напишите текст сами.",
+  post_channel_not_found:
+    "Канал не найден. Проверьте адрес и что бот магазина добавлен в канал администратором.",
+  post_channel_no_rights: "Бот есть в канале, но не может публиковать. Дайте ему право публикации.",
+  telegram_bot_missing: "Сначала подключите Telegram-бота магазина в разделе «Каналы».",
+  product_image_missing: "У товара нет фото в каталоге.",
+  image_invalid_type: "Подойдёт фото в JPEG, PNG или WEBP.",
+  image_too_large: "Фото больше 8 МБ. Уменьшите его и загрузите снова.",
+  post_owner_not_linked:
+    "Привяжите свой Telegram в настройках: туда придёт напоминание для Instagram.",
+  plan_start_invalid: "План можно составить с сегодняшнего дня и не дальше трёх месяцев.",
 };
 
 export function apiMessage(code: string | null): string | null {
