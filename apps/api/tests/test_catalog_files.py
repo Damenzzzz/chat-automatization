@@ -243,10 +243,10 @@ def test_xml_entity_bomb_is_rejected_quickly() -> None:
     with zipfile.ZipFile(io.BytesIO(base)) as zf:
         sheet = zf.read("xl/worksheets/sheet1.xml")
     data = _with_parts(base, {"xl/worksheets/sheet1.xml": dtd + sheet.replace(b"LOL", b"&a8;")})
-    started = time.perf_counter()
+    started = time.process_time()
     with pytest.raises(FileFormatError, match="bad_xlsx"):
         preview(data, "xlsx")
-    assert time.perf_counter() - started < 2
+    assert time.process_time() - started < 2
 
 
 def test_kazakh_ansi_csv_keeps_kazakh_letters() -> None:

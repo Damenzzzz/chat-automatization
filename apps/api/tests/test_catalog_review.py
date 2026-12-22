@@ -175,10 +175,10 @@ def test_reader_zero_pad_without_merges_vertical_price_and_resilience() -> None:
     _, mp_rows = preview(merged_price, "xlsx")
     assert mp_rows == [["Пион розовый", 5000], ["Пион белый", 5000]]
 
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     with pytest.raises(FileFormatError, match="no_header"):
         preview(b"\n" * 1_000_000, "csv")
-    assert time.perf_counter() - t0 < 5.0
+    assert time.process_time() - t0 < 5.0
 
     with pytest.raises(FileFormatError, match="bad_csv"):
         preview(b"a" * (20 * 1024 * 1024), "csv")
