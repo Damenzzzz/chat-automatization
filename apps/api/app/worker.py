@@ -24,6 +24,7 @@ from app.channels.processor import METER_DELIVERED, Processor
 from app.channels.registry import get_adapters
 from app.channels.staff import notify_staff
 from app.channels.store import load_channel
+from app.channels.telegram import TelegramAdapter
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.core.monitoring import init_monitoring
@@ -39,6 +40,7 @@ from app.marketing.sender import (
     resume_stalled_campaigns,
 )
 from app.mlclient import get_ml_client
+from app.posts.publisher import PUBLISH_POST, PublishDeps, handle_due_posts, process_post
 
 _settings = get_settings()
 configure_logging(_settings.log_level, json=_settings.env == "prod")
@@ -189,6 +191,15 @@ async def sweep_inbox(ctx: dict[str, Any], stale_seconds: int = STALE_BUFFER_SEC
     return swept
 
 
+async def publish_post(ctx: dict[str, Any], tenant_id: str, post_id: str) -> str:
+    deps = PublishDeps(poster=TelegramAdapter(), storage=get_storage())
+    return await process_post(uuid.UUID(tenant_id), uuid.UUID(post_id), deps)
+
+
+async def due_posts(ctx: dict[str, Any]) -> int:
+    return await handle_due_posts(ArqQueue(_settings.redis_url, pool=ctx["redis"]))
+
+
 async def resume_campaigns(ctx: dict[str, Any]) -> int:
     return await resume_stalled_campaigns(ArqQueue(_settings.redis_url, pool=ctx["redis"]))
 
@@ -206,6 +217,7 @@ class WorkerSettings:
         func(meter_delivered_turn, name=METER_DELIVERED, keep_result=0),
         func(reindex_embeddings, name=REINDEX, keep_result=0),
         func(send_campaign, name=SEND_CAMPAIGN, keep_result=0),
+        func(publish_post, name=PUBLISH_POST, keep_result=0),
     ]
     cron_jobs: ClassVar[list[Any]] = [
         cron(reindex_all, minute=set(range(0, 60, 10)), run_at_startup=True),
@@ -213,6 +225,7 @@ class WorkerSettings:
         cron(sweep_inbox, minute=set(range(1, 60, 2))),
         cron(run_automations, minute=set(range(7, 60, 10))),
         cron(resume_campaigns, minute=set(range(3, 60, 10))),
+        cron(due_posts, minute=set(range(60))),
         cron(housekeeping, hour={22}, minute={30}),
     ]
     job_timeout = 1800

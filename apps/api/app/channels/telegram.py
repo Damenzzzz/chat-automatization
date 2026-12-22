@@ -1,4 +1,5 @@
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -33,6 +34,13 @@ ATTACHMENTS = {
 }
 
 
+@dataclass(frozen=True)
+class PostChannel:
+    chat_id: str
+    title: str
+    can_post: bool
+
+
 class TelegramApiError(ChannelError):
     def __init__(self, code: int | None, description: str) -> None:
         super().__init__(f"telegram: {description}")
@@ -57,6 +65,9 @@ class TelegramAdapter:
 
     async def call(self, token: str, method: str, **payload: Any) -> Any:
         response = await self.http.request("POST", f"{API}/bot{token}/{method}", json=payload)
+        return self._result(response)
+
+    def _result(self, response: httpx.Response) -> Any:
         try:
             body = response.json()
         except ValueError:
@@ -172,6 +183,47 @@ class TelegramAdapter:
         await self.call(
             token, "sendMessage", chat_id=chat_id, text=clip(card.caption, TEXT_LIMIT), **extra
         )
+
+    async def post_channel(self, channel: ChannelConfig, chat: str) -> PostChannel:
+        token = channel.credentials["token"]
+        info = await self.call(token, "getChat", chat_id=chat)
+        if info.get("type") != "channel":
+            raise TelegramApiError(400, "это не канал")
+        me = await self.get_me(token)
+        member = await self.call(token, "getChatMember", chat_id=info["id"], user_id=me["id"])
+        can_post = member.get("status") == "creator" or (
+            member.get("status") == "administrator" and bool(member.get("can_post_messages"))
+        )
+        username = info.get("username")
+        title = str(info.get("title") or (f"@{username}" if username else info["id"]))
+        return PostChannel(chat_id=str(info["id"]), title=title, can_post=can_post)
+
+    async def post(
+        self, channel: ChannelConfig, chat_id: str, text: str, photo: bytes | str | None
+    ) -> str:
+        """Пост с фото: подпись до 1024 знаков, длиннее — фото, затем текст. Отдаёт id сообщения."""
+        token = channel.credentials["token"]
+        caption = text if len(text) <= CAPTION_LIMIT else ""
+        message_id = ""
+        if isinstance(photo, bytes):
+            response = await self.http.request(
+                "POST",
+                f"{API}/bot{token}/sendPhoto",
+                data={"chat_id": chat_id, "caption": caption},
+                files={"photo": ("post.jpg", photo, "image/jpeg")},
+            )
+            message_id = str(self._result(response)["message_id"])
+        elif photo:
+            sent = await self.call(
+                token, "sendPhoto", chat_id=chat_id, photo=photo, caption=caption
+            )
+            message_id = str(sent["message_id"])
+        if photo and caption:
+            return message_id
+        for chunk in split_text(text, TEXT_LIMIT):
+            sent = await self.call(token, "sendMessage", chat_id=chat_id, text=chunk)
+            message_id = message_id or str(sent["message_id"])
+        return message_id
 
     async def download(self, channel: ChannelConfig, media: Media) -> bytes:
         token = channel.credentials["token"]
