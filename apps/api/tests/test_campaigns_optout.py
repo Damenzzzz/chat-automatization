@@ -46,6 +46,8 @@ async def _seed_sent_campaign(
     *,
     lang: str = "ru",
     sent: bool = True,
+    status: str = "sent",
+    reason: str | None = None,
 ) -> tuple[uuid.UUID, uuid.UUID]:
     async with engine.begin() as conn:
         customer_id = await conn.scalar(
@@ -74,8 +76,8 @@ async def _seed_sent_campaign(
                 text(
                     "INSERT INTO campaign_recipients"
                     " (tenant_id, campaign_id, customer_id, conversation_id,"
-                    "  channel_id, channel, status, sent_at)"
-                    " VALUES (:t, :cmp, :c, :conv, :ch, 'telegram', 'sent', :at)"
+                    "  channel_id, channel, status, reason, sent_at)"
+                    " VALUES (:t, :cmp, :c, :conv, :ch, 'telegram', :status, :reason, :at)"
                 ),
                 {
                     "t": tenant_id,
@@ -83,6 +85,8 @@ async def _seed_sent_campaign(
                     "c": customer_id,
                     "conv": conv_id,
                     "ch": channel_id,
+                    "status": status,
+                    "reason": reason,
                     "at": datetime.now(UTC),
                 },
             )
@@ -141,6 +145,33 @@ async def test_stop_from_campaign_recipient_opts_out_without_llm(
         ).one()
     assert row.marketing_opt_out is True
     assert row.marketing_opt_out_at is not None
+
+
+@pytest.mark.parametrize(
+    ("status", "reason", "opted_out"),
+    [("failed", "uncertain", True), ("sending", None, True), ("failed", "send_failed", False)],
+)
+async def test_stop_counts_when_message_may_have_arrived(
+    owner_engine: AsyncEngine, redis: Any, status: str, reason: str | None, opted_out: bool
+) -> None:
+    tenant_id = await make_shop(owner_engine, [])
+    channel_id = await make_channel(owner_engine, tenant_id)
+    customer_id, _ = await _seed_sent_campaign(
+        owner_engine, tenant_id, channel_id, "tg-maybe", status=status, reason=reason
+    )
+
+    llm = FakeLLM([Understanding(lang="ru", intent="smalltalk", complexity="low"), "Чем помочь?"])
+    outcome, _ = await _run_incoming(redis, channel_id, "стоп", "tg-maybe", llm=llm)
+
+    assert outcome == "done"
+    assert (llm.calls == []) is opted_out
+    async with owner_engine.connect() as conn:
+        assert (
+            await conn.scalar(
+                text("SELECT marketing_opt_out FROM customers WHERE id = :id"), {"id": customer_id}
+            )
+            is opted_out
+        )
 
 
 async def test_kazakh_stop_replies_in_kazakh(owner_engine: AsyncEngine, redis: Any) -> None:

@@ -3,7 +3,7 @@ import uuid
 from datetime import UTC, datetime
 
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from app.channels.outbound import Outbound
 from app.channels.types import ChannelConfig, ChannelError, OutgoingMessage
@@ -65,7 +65,11 @@ async def handle_campaign_opt_out(
             select(CampaignRecipient.id)
             .where(
                 CampaignRecipient.customer_id == customer.id,
-                CampaignRecipient.status == "sent",
+                # Сообщение могло дойти и тогда, когда итог отправки остался неизвестен.
+                or_(
+                    CampaignRecipient.status.in_(("sent", "sending")),
+                    CampaignRecipient.reason == "uncertain",
+                ),
             )
             .limit(1)
         )
