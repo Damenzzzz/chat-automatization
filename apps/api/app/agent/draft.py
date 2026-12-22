@@ -64,7 +64,14 @@ async def draft_reply(
     articles = await search_kb(session, question, ml=ml, record=False)
     context = [*map(product_item, products.items), *map(kb_item, articles.items)]
     lang = detect_lang(question) or "ru"
-    data = context_block(lang=lang, intent=None, slots=None, context=context, notes=[TASK])
+    data = context_block(
+        lang=lang,
+        intent=None,
+        slots=None,
+        context=context,
+        notes=[TASK],
+        service=profile.service,
+    )
     messages = [
         Message("system", system_prompt(profile)),
         *(Message(ROLES[m.role], m.content or "") for m in rows),  # type: ignore[arg-type]

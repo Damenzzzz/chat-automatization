@@ -57,7 +57,7 @@ export function NichePreset({ onApplied }: { onApplied: () => void }) {
         </p>
       </div>
       <SelectField
-        label="Категория магазина"
+        label="Чем занимаетесь"
         hint={niche?.hint}
         value={key}
         onChange={(event) => {
@@ -66,10 +66,16 @@ export function NichePreset({ onApplied }: { onApplied: () => void }) {
         }}
       >
         <option value="">Выберите</option>
-        {niches.map((item) => (
-          <option key={item.key} value={item.key}>
-            {item.title}
-          </option>
+        {[false, true].map((service) => (
+          <optgroup key={String(service)} label={service ? "Услуги" : "Товары"}>
+            {niches
+              .filter((item) => item.service === service)
+              .map((item) => (
+                <option key={item.key} value={item.key}>
+                  {item.title}
+                </option>
+              ))}
+          </optgroup>
         ))}
       </SelectField>
       {niche && (

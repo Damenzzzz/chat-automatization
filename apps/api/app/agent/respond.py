@@ -137,6 +137,7 @@ def build_messages(
                 slots=slots,
                 context=_prompt_context(context, current),
                 notes=notes,
+                service=profile.service,
             )
             out.append(Message("user", f"{block}\n\nСообщение покупателя:\n{message.content}"))
         elif converted := _convert(message):

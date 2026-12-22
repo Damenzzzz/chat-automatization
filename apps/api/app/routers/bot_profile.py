@@ -48,6 +48,7 @@ class NicheOut(BaseModel):
     tone: str
     greeting: str
     rules: dict[str, Any]
+    service: bool
 
 
 def niche_out(niche: Niche) -> NicheOut:
@@ -58,6 +59,7 @@ def niche_out(niche: Niche) -> NicheOut:
         tone=niche.tone,
         greeting=niche.greeting,
         rules=niche.rules(),
+        service=niche.service,
     )
 
 

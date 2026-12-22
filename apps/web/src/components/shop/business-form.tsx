@@ -2,12 +2,12 @@
 
 import { useState, type FormEvent } from "react";
 
+import { NicheOptions } from "@/components/shop/niche-options";
 import { SelectField, TextField } from "@/components/ui/field";
 import { FormFooter } from "@/components/ui/form-footer";
 import { FormError } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
-import { useNiches } from "@/lib/niches";
 
 function draftOf(shop: Schemas["ShopOut"]) {
   return {
@@ -34,7 +34,6 @@ export function BusinessForm({
   onDone: (shop: Schemas["ShopOut"]) => void;
   showSaved?: boolean;
 }) {
-  const { titles } = useNiches();
   const [base, setBase] = useState(() => draftOf(shop));
   const [draft, setDraft] = useState(base);
   const { name, niche, city, links } = draft;
@@ -53,7 +52,7 @@ export function BusinessForm({
     event.preventDefault();
     const cleanName = name.trim();
     if (cleanName.length < 2) {
-      setNameError("Введите название магазина (от 2 символов).");
+      setNameError("Введите название (от 2 символов).");
       return;
     }
     setNameError(null);
@@ -96,7 +95,7 @@ export function BusinessForm({
       <div className="grid gap-5 sm:grid-cols-2">
         <TextField
           className="sm:col-span-2"
-          label="Название магазина"
+          label="Название магазина или компании"
           hint="Так бот будет представляться покупателям."
           required
           minLength={2}
@@ -109,14 +108,11 @@ export function BusinessForm({
           }}
         />
         <SelectField
-          label="Что продаёте"
+          label="Чем занимаетесь"
           value={niche}
           onChange={(event) => change({ niche: event.target.value })}
         >
-          <option value="">Выберите</option>
-          {[...new Set([...titles, ...(shop.niche ? [shop.niche] : [])])].map((item) => (
-            <option key={item}>{item}</option>
-          ))}
+          <NicheOptions current={shop.niche} />
         </SelectField>
         <TextField
           label="Город"
