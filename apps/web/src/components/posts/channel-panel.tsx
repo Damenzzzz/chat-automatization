@@ -1,5 +1,6 @@
 "use client";
 
+import { Send } from "lucide-react";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import useSWR from "swr";
@@ -22,6 +23,7 @@ export function ChannelPanel({ isOwner }: { isOwner: boolean }) {
   const [channel, setChannel] = useState("");
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<unknown>(null);
+  const [open, setOpen] = useState(false);
 
   async function connect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -55,8 +57,47 @@ export function ChannelPanel({ isOwner }: { isOwner: boolean }) {
     }
   }
 
+  if (data && !open) {
+    return (
+      <div className="mb-6 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-[20px] bg-paper px-5 py-3 text-sm">
+        {data.telegram_channel_title ? (
+          <p className="flex items-center gap-2">
+            <Send className="size-4 text-sky-deep" aria-hidden />
+            Telegram-канал{" "}
+            <span className="font-semibold wrap-anywhere">{data.telegram_channel_title}</span>
+          </p>
+        ) : (
+          <p className="flex items-center gap-2 font-medium">
+            <Send className="size-4 text-steel" aria-hidden />
+            Telegram-канал не подключён
+          </p>
+        )}
+        <p className="min-w-0 basis-full text-steel sm:flex-1 sm:basis-auto">
+          Сами в Instagram не публикуем: в срок пришлём вам в Telegram картинку и текст.
+        </p>
+        {isOwner && (
+          <Button
+            variant={data.telegram_channel_title ? "ghost" : "secondary"}
+            onClick={() => setOpen(true)}
+          >
+            {data.telegram_channel_title ? "Настроить" : "Подключить канал"}
+          </Button>
+        )}
+      </div>
+    );
+  }
+
   return (
-    <Section title="Куда выходят посты">
+    <Section
+      title="Куда выходят посты"
+      actions={
+        open ? (
+          <Button variant="ghost" onClick={() => setOpen(false)}>
+            Свернуть
+          </Button>
+        ) : undefined
+      }
+    >
       {isLoading && !data && <Loading />}
       {error ? <LoadError error={error} retry={() => void mutate()} /> : null}
       {data && (

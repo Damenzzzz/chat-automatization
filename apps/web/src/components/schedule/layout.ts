@@ -164,3 +164,112 @@ export function openHours(
   }
   return result;
 }
+
+const MONTHS = [
+  "января",
+  "февраля",
+  "марта",
+  "апреля",
+  "мая",
+  "июня",
+  "июля",
+  "августа",
+  "сентября",
+  "октября",
+  "ноября",
+  "декабря",
+];
+
+/** «Среда, 23 декабря». */
+export function longDayTitle(day: string): string {
+  const [, month, date] = day.split("-").map(Number);
+  return `${WEEKDAY_NAMES[weekday(day)]}, ${date} ${MONTHS[month - 1]}`;
+}
+
+/** Длительность словами: «2 ч 30 мин», «45 мин». */
+export function spanText(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (!hours) return `${rest} мин`;
+  return rest ? `${hours} ч ${rest} мин` : `${hours} ч`;
+}
+
+export function plural(count: number, forms: [string, string, string]): string {
+  const tens = count % 100;
+  const ones = count % 10;
+  if (tens >= 11 && tens <= 14) return forms[2];
+  if (ones === 1) return forms[0];
+  if (ones >= 2 && ones <= 4) return forms[1];
+  return forms[2];
+}
+
+export type Segment =
+  | { kind: "free"; from: number; to: number; staffId: string }
+  | { kind: "visit"; item: Appointment };
+
+/** Свободные отрезки мастера: рабочие часы минус активные записи. */
+export function freeSpans(
+  person: Staff,
+  appointments: Appointment[],
+  day: string,
+): [number, number][] {
+  const busy = appointments
+    .filter(
+      (item) => item.staff_id === person.id && item.day === day && ACTIVE.includes(item.status),
+    )
+    .map((item) => [toMinutes(item.start), endMinutes(item)] as [number, number])
+    .sort((a, b) => a[0] - b[0]);
+  const result: [number, number][] = [];
+  for (const [start, end] of workHours(person, day)) {
+    let cursor = start;
+    for (const [from, to] of busy) {
+      if (to <= cursor || from >= end) continue;
+      if (from > cursor) result.push([cursor, from]);
+      cursor = Math.max(cursor, to);
+    }
+    if (cursor < end) result.push([cursor, end]);
+  }
+  return result;
+}
+
+/** Лента дня одного мастера для телефона: визиты и свободные окна по порядку. */
+export function dayTimeline(person: Staff, appointments: Appointment[], day: string): Segment[] {
+  const visits: Segment[] = appointments
+    .filter((item) => item.staff_id === person.id && item.day === day)
+    .map((item) => ({ kind: "visit", item }));
+  const free: Segment[] = freeSpans(person, appointments, day).map(([from, to]) => ({
+    kind: "free",
+    from,
+    to,
+    staffId: person.id,
+  }));
+  const at = (segment: Segment) =>
+    segment.kind === "visit" ? toMinutes(segment.item.start) : segment.from;
+  return [...visits, ...free].sort((a, b) => at(a) - at(b));
+}
+
+export type DaySummary = { visits: number; pending: Appointment[]; freeMinutes: number };
+
+/** Сводка дня: активные визиты, ждущие подтверждения и свободное время всех мастеров. */
+export function daySummary(staff: Staff[], appointments: Appointment[], day: string): DaySummary {
+  const own = appointments.filter((item) => item.day === day);
+  return {
+    visits: own.filter((item) => ACTIVE.includes(item.status)).length,
+    pending: own
+      .filter((item) => item.status === "pending")
+      .sort((a, b) => a.start.localeCompare(b.start)),
+    freeMinutes: staff
+      .filter((person) => person.is_active)
+      .flatMap((person) => freeSpans(person, appointments, day))
+      .reduce((sum, [from, to]) => sum + to - from, 0),
+  };
+}
+
+/** Цвет визита по статусу: ждёт человека — солнце, записан — небо. */
+export const STATUS_TONE: Record<Status, string> = {
+  booked: "bg-sky-soft text-ink",
+  pending: "bg-sun-soft text-ink",
+  done: "bg-mist text-steel",
+  no_show: "bg-alert-soft text-alert",
+  cancelled: "bg-mist text-steel line-through",
+};

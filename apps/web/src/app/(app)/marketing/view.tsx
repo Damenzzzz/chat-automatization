@@ -115,9 +115,7 @@ export function MarketingView() {
                 onKeyDown={(event) => onTabKeyDown(event, index)}
                 className={cn(
                   "min-h-11 rounded-md px-3.5 text-sm font-medium transition-colors sm:min-h-10",
-                  active
-                    ? "bg-ink text-paper"
-                    : "border border-line bg-paper text-ink hover:bg-mist",
+                  active ? "bg-ink text-paper" : "text-ink hover:bg-haze",
                 )}
               >
                 {item.label}

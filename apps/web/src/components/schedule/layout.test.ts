@@ -2,6 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   addDays,
+  clock,
+  daySummary,
+  dayTimeline,
+  freeSpans,
+  longDayTitle,
+  plural,
+  spanText,
   dayRange,
   openHours,
   overlaps,
@@ -111,5 +118,46 @@ describe("сетка дня", () => {
     expect(openHours(staff(), busy, DAY, { from: 600, to: 1080 })).toEqual([
       720, 840, 900, 960, 1020,
     ]);
+  });
+});
+
+describe("сводка и лента дня", () => {
+  it("находит свободные окна между записями", () => {
+    const items = [visit("11:00", "12:00"), visit("15:00", "16:00", { status: "cancelled" })];
+    expect(freeSpans(staff(), items, DAY)).toEqual([
+      [600, 660],
+      [720, 780],
+      [840, 1080],
+    ]);
+  });
+
+  it("строит ленту мастера по порядку", () => {
+    const line = dayTimeline(staff(), [visit("11:00", "12:00")], DAY);
+    expect(line.map((s) => (s.kind === "visit" ? s.item.start : clock(s.from)))).toEqual([
+      "10:00",
+      "11:00",
+      "12:00",
+      "14:00",
+    ]);
+  });
+
+  it("считает визиты, ждущих и свободное время", () => {
+    const items = [
+      visit("12:00", "13:00", { status: "pending" }),
+      visit("10:00", "11:00"),
+      visit("15:00", "16:00", { status: "cancelled" }),
+    ];
+    const summary = daySummary([staff(), staff({ id: "s2", is_active: false })], items, DAY);
+    expect(summary.visits).toBe(2);
+    expect(summary.pending.map((item) => item.start)).toEqual(["12:00"]);
+    expect(summary.freeMinutes).toBe(5 * 60);
+  });
+
+  it("пишет день и длительность словами", () => {
+    expect(longDayTitle(DAY)).toBe("Среда, 23 декабря");
+    expect(spanText(150)).toBe("2 ч 30 мин");
+    expect(spanText(45)).toBe("45 мин");
+    expect(plural(3, ["визит", "визита", "визитов"])).toBe("визита");
+    expect(plural(11, ["визит", "визита", "визитов"])).toBe("визитов");
   });
 });

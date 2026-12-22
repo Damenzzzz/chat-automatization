@@ -29,6 +29,29 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
+/** Доля отправленных, недоставленных и пропущенных одной полосой. */
+function DeliveryBar({ row }: { row: Row }) {
+  const total = Math.max(row.total, row.sent + row.failed + row.skipped, 1);
+  const parts = [
+    { value: row.sent, tone: "bg-sky" },
+    { value: row.failed, tone: "bg-alert" },
+    { value: row.skipped, tone: "bg-haze" },
+  ];
+  return (
+    <span aria-hidden className="flex h-1.5 w-full min-w-16 overflow-hidden rounded-full bg-mist">
+      {parts.map((part, index) =>
+        part.value ? (
+          <span
+            key={index}
+            className={part.tone}
+            style={{ width: `${(part.value / total) * 100}%` }}
+          />
+        ) : null,
+      )}
+    </span>
+  );
+}
+
 export function CampaignList({
   rows,
   isOwner,
@@ -105,7 +128,10 @@ export function CampaignList({
                   </button>
                 </th>
                 <td className="py-3 pr-3 whitespace-nowrap">
-                  <StatusBadge status={row.status} />
+                  <span className="flex flex-col items-start gap-1.5">
+                    <StatusBadge status={row.status} />
+                    <DeliveryBar row={row} />
+                  </span>
                 </td>
                 <td className="py-3 pr-3 text-right whitespace-nowrap tnum">{count(row.sent)}</td>
                 <td className="py-3 pr-3 text-right whitespace-nowrap text-steel tnum">
@@ -123,9 +149,9 @@ export function CampaignList({
         </table>
       </div>
 
-      <ul className="flex flex-col gap-3 md:hidden">
+      <ul className="divide-y divide-line panel md:hidden">
         {rows.map((row) => (
-          <li key={row.id} className="panel p-4">
+          <li key={row.id} className="px-4 py-3">
             <div className="flex items-start justify-between gap-3">
               <button
                 type="button"
@@ -136,7 +162,10 @@ export function CampaignList({
               </button>
               <StatusBadge status={row.status} />
             </div>
-            <div className="mt-2 grid grid-cols-3 gap-2 border-t border-line pt-2.5 text-xs">
+            <div className="mt-2">
+              <DeliveryBar row={row} />
+            </div>
+            <div className="mt-2 grid grid-cols-3 gap-2 text-xs">
               <div>
                 <p className="text-steel">Отправлено</p>
                 <p className="mt-0.5 text-sm font-medium tnum">{count(row.sent)}</p>

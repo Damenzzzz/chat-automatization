@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Check, Send, Sparkles } from "lucide-react";
+import { Check, ChevronLeft, Send, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
@@ -15,6 +15,7 @@ import {
   type CampaignChannelId,
 } from "@/components/marketing/labels";
 import { TemplatePreview } from "@/components/marketing/templates-panel";
+import { useSession } from "@/components/shell/session";
 import { Button } from "@/components/ui/button";
 import { SelectField, TextArea, TextField } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
@@ -45,6 +46,7 @@ export function CampaignWizard({
   onDone: (campaignId: string) => void;
 }) {
   const { mutate: mutateGlobal } = useSWRConfig();
+  const shopName = useSession().shop?.name ?? "Ваш магазин";
   const [step, setStep] = useState(1);
   const [reached, setReached] = useState(initial ? 3 : 1);
 
@@ -208,7 +210,7 @@ export function CampaignWizard({
         return;
       }
       if (daysInvalid) {
-        setFieldError("Число «не позже» не может быть больше числа «не раньше».");
+        setFieldError("«Не писал последние» должно быть меньше, чем «писал за последние».");
         return;
       }
     }
@@ -337,472 +339,552 @@ export function CampaignWizard({
     : (activePreview?.sample_customer_name ?? "Айгерим");
   const recipientsWord = plural(eligible, "покупателю", "покупателям", "покупателям");
 
-  return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-3">
-        <Button variant="ghost" onClick={onCancel}>
-          <ArrowLeft aria-hidden />
-          Все рассылки
-        </Button>
-      </div>
-
-      <div className="panel p-4 sm:p-5">
-        <Stepper steps={STEPS} current={step} reached={reached} onSelect={goStep} />
-      </div>
-
-      {fieldError && <Notice kind="error">{fieldError}</Notice>}
-
-      {step === 1 && (
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
-          <Section
-            title="Кому отправить"
-            description="В рассылку попадают только покупатели, которые сами писали магазину."
-            className="mb-0"
-          >
-            <div className="flex flex-col gap-4">
-              <TextField
-                id="campaign-name"
-                label="Название рассылки"
-                value={name}
-                maxLength={200}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="Например: Новое поступление пионов"
-              />
-
-              <div>
-                <p className="mb-1.5 text-sm font-medium text-ink">Каналы</p>
-                <div className="flex flex-wrap gap-2" role="group" aria-label="Каналы">
-                  {CAMPAIGN_CHANNELS.map((ch) => {
-                    const active = channels.includes(ch.id);
-                    return (
-                      <button
-                        key={ch.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => toggleChannel(ch.id)}
-                        className={cn(
-                          "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3.5 text-sm sm:min-h-10",
-                          active
-                            ? "border-ink bg-ink text-paper"
-                            : "border-line bg-paper text-ink hover:bg-mist",
-                        )}
-                      >
-                        {active && <Check className="size-3.5" aria-hidden />}
-                        {ch.label}
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="mt-1.5 text-xs text-steel">
-                  Если ничего не выбрано, учитываются все каналы. В WhatsApp и Instagram можно
-                  отправить только в течение 23 часов после сообщения покупателя, в виджет сайта
-                  рассылка не идёт.
-                </p>
-              </div>
-
-              {availableTags && availableTags.length > 0 && (
-                <div>
-                  <p className="mb-1.5 text-sm font-medium text-ink">Метки покупателей</p>
-                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="Метки">
-                    {availableTags.slice(0, 20).map((item) => {
-                      const active = tags.includes(item.tag);
-                      return (
-                        <button
-                          key={item.tag}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => toggleTag(item.tag)}
-                          className={cn(
-                            "inline-flex min-h-10 max-w-full items-center gap-1 rounded-full border px-3 text-xs",
-                            active
-                              ? "border-ink bg-ink text-paper"
-                              : "border-line bg-paper text-ink hover:bg-mist",
-                          )}
-                        >
-                          <span className="truncate">{item.tag}</span>
-                          <span className={cn("tnum", active ? "text-haze" : "text-steel")}>
-                            {item.count}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <TextField
-                  id="campaign-max-days"
-                  label="Писал не раньше (дней назад)"
-                  type="number"
-                  min={0}
-                  max={3650}
-                  optional
-                  value={maxDays}
-                  onChange={(event) => setMaxDays(event.target.value)}
-                  placeholder="30"
-                  hint="Например, 30 — писали за последний месяц."
-                />
-                <TextField
-                  id="campaign-min-days"
-                  label="Писал не позже (дней назад)"
-                  type="number"
-                  min={0}
-                  max={3650}
-                  optional
-                  value={minDays}
-                  onChange={(event) => setMinDays(event.target.value)}
-                  placeholder="7"
-                  error={daysInvalid ? "Должно быть не больше «не раньше»." : null}
-                  hint="Например, 7 — не писали последнюю неделю."
-                />
-              </div>
-
-              <SelectField
-                id="campaign-has-leads"
-                label="Заявки покупателя"
-                value={hasLeads}
-                onChange={(event) => setHasLeads(event.target.value as "any" | "yes" | "no")}
+  const summary = (
+    <aside
+      aria-label="Итог рассылки"
+      className="flex flex-col divide-y divide-line panel lg:sticky lg:top-4 lg:self-start"
+    >
+      <section aria-labelledby="sum-who" className="p-5">
+        <h3 id="sum-who" className="text-base">
+          Кому
+        </h3>
+        {previewLoading && !activePreview && <Loading label="Считаем получателей" />}
+        <FormError error={previewError} />
+        {daysInvalid && (
+          <p className="mt-2 text-sm text-alert">
+            Проверьте дни: «не писал последние» больше, чем «писал за последние».
+          </p>
+        )}
+        {activePreview && (
+          <div className="mt-2 flex flex-col gap-3">
+            <p className="flex items-baseline gap-2">
+              <span
+                className={cn(
+                  "display text-[2.5rem] leading-none tnum",
+                  previewLoading && "opacity-60",
+                )}
+                aria-live="polite"
               >
-                <option value="any">Неважно</option>
-                <option value="yes">Были заявки</option>
-                <option value="no">Не было заявок</option>
-              </SelectField>
-            </div>
-          </Section>
-
-          <aside className="panel p-5 lg:sticky lg:top-6">
-            <h3 className="text-base">Предпросмотр аудитории</h3>
-            {previewLoading && !activePreview && <Loading label="Считаем получателей" />}
-            <FormError error={previewError} />
-            {activePreview && (
-              <div className="mt-3 flex flex-col gap-3">
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="rounded-md bg-sky-soft p-3">
-                    <p className="text-xs text-steel">Получат</p>
-                    <p className="display mt-0.5 text-2xl tnum">{count(eligible)}</p>
-                  </div>
-                  <div className="rounded-md bg-mist p-3">
-                    <p className="text-xs text-steel">Пропустим</p>
-                    <p className="display mt-0.5 text-2xl tnum">{count(skipped)}</p>
-                  </div>
-                </div>
-
-                {Object.keys(activePreview.by_channel).length > 0 && (
-                  <div className="text-xs text-steel">
-                    {Object.entries(activePreview.by_channel)
-                      .map(([ch, n]) => `${CHANNEL_NAMES[ch] ?? ch}: ${count(n)}`)
-                      .join(" · ")}
-                  </div>
+                {count(eligible)}
+              </span>
+              <span className="text-steel">
+                {plural(
+                  eligible,
+                  "покупатель получит",
+                  "покупателя получат",
+                  "покупателей получат",
                 )}
-
-                {(activePreview.template_reachable > 0 || templateId) && (
-                  <div className="border-t border-line pt-3">
-                    <p className="text-xs font-medium text-ink">Шаблон WhatsApp</p>
-                    <p className="mt-1 text-xs text-steel">
-                      {count(activePreview.template_reachable)}{" "}
-                      {plural(
-                        activePreview.template_reachable,
-                        "покупатель WhatsApp не писал",
-                        "покупателя WhatsApp не писали",
-                        "покупателей WhatsApp не писали",
-                      )}{" "}
-                      больше 23 часов. Им можно отправить только шаблон, одобренный Meta.
-                    </p>
-                    {approvedTemplates.length > 0 || selectedTemplate ? (
-                      <div className="mt-2">
-                        <SelectField
-                          label="Шаблон для них"
-                          value={templateId ?? ""}
-                          onChange={(event) => setTemplateId(event.target.value || null)}
-                        >
-                          <option value="">Без шаблона, пропустить их</option>
-                          {selectedTemplate && selectedTemplate.status !== "approved" && (
-                            <option value={selectedTemplate.id}>
-                              {selectedTemplate.title} ·{" "}
-                              {TEMPLATE_STATUS[selectedTemplate.status] ?? selectedTemplate.status}
-                            </option>
-                          )}
-                          {approvedTemplates.map((item) => (
-                            <option key={item.id} value={item.id}>
-                              {item.title} · {item.lang === "kk" ? "қазақша" : "русский"}
-                            </option>
-                          ))}
-                        </SelectField>
-                      </div>
-                    ) : (
-                      <p className="mt-2 text-xs text-steel">
-                        Одобренных шаблонов пока нет.{" "}
-                        <Link href="/marketing?tab=templates" className="font-medium underline">
-                          Создать шаблон
-                        </Link>
-                      </p>
-                    )}
-                    {selectedTemplate && selectedTemplate.status !== "approved" && (
-                      <p className="mt-2 text-xs text-alert">
-                        Этот шаблон сейчас не одобрен, запустить рассылку с ним нельзя.
-                      </p>
-                    )}
-                    {activePreview.via_template > 0 && (
-                      <p className="mt-2 text-xs text-steel">
-                        Получат шаблон: {count(activePreview.via_template)}
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                {skipEntries.length > 0 && (
-                  <div className="border-t border-line pt-3">
-                    <p className="mb-1.5 text-xs font-medium text-ink">Причины пропуска</p>
-                    <ul className="flex flex-col gap-1.5 text-xs">
-                      {skipEntries.map(([reason, n]) => (
-                        <li key={reason} className="flex items-baseline justify-between gap-2">
-                          <span className="text-steel">{SKIP_REASON_LABELS[reason] ?? reason}</span>
-                          <span className="shrink-0 font-medium tnum">{count(n)}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </div>
-            )}
-            <div className="mt-4">
-              <Button className="w-full" onClick={() => goStep(2)}>
-                Дальше: текст
-              </Button>
-            </div>
-          </aside>
-        </div>
-      )}
-
-      {step === 2 && (
-        <div className="flex flex-col gap-4">
-          <Section
-            title="Помощник для текста"
-            description="Укажите повод и при желании выберите товары — бот предложит текст с точными ценами из каталога."
-            className="mb-0"
-          >
-            <div className="flex flex-col gap-3">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
-                <TextField
-                  id="campaign-occasion"
-                  label="Повод"
-                  value={occasion}
-                  maxLength={300}
-                  onChange={(event) => setOccasion(event.target.value)}
-                  placeholder="Например: привезли свежие пионы и тюльпаны"
-                />
-                <SelectField
-                  id="campaign-lang"
-                  label="Язык сообщения"
-                  value={lang}
-                  onChange={(event) => setLang(event.target.value as "ru" | "kk")}
-                >
-                  <option value="ru">Русский</option>
-                  <option value="kk">Казахский</option>
-                </SelectField>
-              </div>
-
-              <div>
-                <TextField
-                  id="campaign-product-search"
-                  label="Товары каталога"
-                  optional
-                  value={productQuery}
-                  onChange={(event) => setProductQuery(event.target.value)}
-                  placeholder="Найти товар по названию или артикулу"
-                />
-                {catalog && catalog.items.length > 0 && (
-                  <ul className="mt-2 max-h-48 divide-y divide-line overflow-y-auto rounded-md border border-line">
-                    {catalog.items.slice(0, 20).map((product) => {
-                      const picked = selectedProducts.includes(product.id);
-                      return (
-                        <li key={product.id}>
-                          <button
-                            type="button"
-                            aria-pressed={picked}
-                            onClick={() => toggleProduct(product.id)}
-                            className={cn(
-                              "flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm",
-                              picked ? "bg-sky-soft" : "hover:bg-mist",
-                            )}
-                          >
-                            <span className="min-w-0 truncate font-medium">{product.name}</span>
-                            <span className="shrink-0 text-xs text-steel tnum">
-                              {money(product.price)}
-                            </span>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3">
-                <Button variant="secondary" loading={suggesting} onClick={() => void suggestText()}>
-                  <Sparkles aria-hidden />
-                  Предложить текст
-                </Button>
-                {selectedProducts.length > 0 && (
-                  <span className="text-xs text-steel">
-                    Выбрано товаров: {selectedProducts.length}
-                  </span>
-                )}
-              </div>
-              <FormError error={suggestError} />
-            </div>
-          </Section>
-
-          <Section title="Текст рассылки" className="mb-0">
-            <div className="flex flex-col gap-3">
-              <TextArea
-                id="campaign-body"
-                label="Сообщение покупателю"
-                rows={5}
-                maxLength={2000}
-                value={body}
-                onChange={(event) => setBody(event.target.value)}
-                placeholder="Здравствуйте, {имя}! К нам поступили свежие букеты."
-                hint="Используйте {имя}, чтобы обратиться по имени. В конец сообщения автоматически добавится строка про отказ (СТОП)."
-              />
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <Button
-                  variant="ghost"
-                  onClick={() => setBody((prev) => `${prev}${prev ? " " : ""}{имя}`)}
-                >
-                  Вставить {"{имя}"}
-                </Button>
-                <div className="flex flex-wrap gap-2">
-                  <Button variant="secondary" onClick={() => goStep(1)}>
-                    Назад
-                  </Button>
-                  <Button onClick={() => goStep(3)}>Дальше: проверка</Button>
-                </div>
-              </div>
-            </div>
-          </Section>
-        </div>
-      )}
-
-      {step === 3 && (
-        <div className="flex flex-col gap-4">
-          <Section
-            title="Как увидит покупатель"
-            description="Проверьте текст и строку отказа перед отправкой."
-            className="mb-0"
-          >
-            <div className="max-w-xl rounded-2xl bg-sky-soft p-4 text-sm whitespace-pre-wrap text-ink">
-              {renderPreviewText(body, previewName, lang)}
-            </div>
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                aria-pressed={previewWithoutName}
-                onClick={() => setPreviewWithoutName((v) => !v)}
-                className="inline-flex min-h-10 items-center rounded-md border border-line bg-paper px-3 text-xs font-medium text-ink hover:bg-mist"
-              >
-                {previewWithoutName ? "Показать с именем" : "Показать без имени"}
-              </button>
-              <Button variant="secondary" loading={testSending} onClick={() => void sendTest()}>
-                Отправить себе
-              </Button>
-              {testSent && (
-                <span role="status" className="text-xs text-steel">
-                  Отправлено вам в Telegram
-                </span>
-              )}
-            </div>
-            <div className="mt-2">
-              <FormError error={testError} />
-            </div>
-          </Section>
-
-          {selectedTemplate && (activePreview?.via_template ?? 0) > 0 && (
-            <Section
-              title="Шаблон для тех, кто давно не писал"
-              description={`${count(activePreview?.via_template ?? 0)} покупателей WhatsApp получат этот шаблон вместо текста выше.`}
-              className="mb-0"
-            >
-              <TemplatePreview
-                body={selectedTemplate.body}
-                lang={selectedTemplate.lang === "kk" ? "kk" : "ru"}
-                category={selectedTemplate.category}
-              />
-              <Notice kind="info" className="mt-4">
-                {META_PRICE_NOTE}
-              </Notice>
-            </Section>
-          )}
-
-          <Section title="Кому уйдёт рассылка" className="mb-0">
-            <div className="flex flex-wrap gap-6 text-sm">
-              <div>
-                <p className="text-steel">Получат</p>
-                <p className="display mt-0.5 text-2xl tnum">{count(eligible)}</p>
-              </div>
-              <div>
-                <p className="text-steel">Пропустим</p>
-                <p className="display mt-0.5 text-2xl tnum">{count(skipped)}</p>
-              </div>
-            </div>
-
-            {skipEntries.length > 0 && (
-              <ul className="mt-3 flex flex-col gap-1 border-t border-line pt-3 text-sm">
-                {skipEntries.map(([reason, n]) => (
-                  <li key={reason} className="flex items-baseline justify-between gap-3">
-                    <span className="text-steel">{SKIP_REASON_LABELS[reason] ?? reason}</span>
-                    <span className="shrink-0 font-medium tnum">{count(n)}</span>
+              </span>
+            </p>
+            {Object.keys(activePreview.by_channel).length > 0 && (
+              <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                {Object.entries(activePreview.by_channel).map(([ch, n]) => (
+                  <li key={ch}>
+                    {CHANNEL_NAMES[ch] ?? ch} <span className="font-semibold tnum">{count(n)}</span>
                   </li>
                 ))}
               </ul>
             )}
 
-            {preview?.quiet_hours_now && preview.next_allowed_at && (
-              <Notice kind="info" className="mt-4">
-                Сейчас тихие часы (21:00–09:00 по времени магазина). Если запустить сейчас, отправка
-                начнётся {fullDate(preview.next_allowed_at)}.
-              </Notice>
-            )}
-
-            {eligible === 0 && (
-              <Notice kind="info" className="mt-4">
-                По этим фильтрам нет покупателей, которым можно отправить сообщение. Вернитесь на
-                шаг «Кому» и измените условия.
-              </Notice>
-            )}
-
-            <div className="mt-4">
-              <FormError error={submitError} />
-            </div>
-
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
-              <Button variant="secondary" onClick={() => goStep(2)}>
-                Назад
-              </Button>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  variant="secondary"
-                  loading={saving}
-                  onClick={() => void saveDraftAndExit()}
-                >
-                  Сохранить черновик
-                </Button>
-                <Button
-                  disabled={eligible === 0 || previewLoading}
-                  onClick={() => {
-                    setSubmitError(null);
-                    setConfirmOpen(true);
-                  }}
-                >
-                  <Send aria-hidden />
-                  Отправить рассылку
-                </Button>
+            {skipped > 0 && (
+              <div className="rounded-[14px] bg-canvas p-3">
+                <p className="text-sm font-semibold">
+                  Не получат: <span className="tnum">{count(skipped)}</span>
+                </p>
+                <ul className="mt-1.5 flex flex-col gap-1.5 text-sm">
+                  {skipEntries.map(([reason, n]) => (
+                    <li key={reason} className="flex items-baseline justify-between gap-3">
+                      <span className="text-steel">{SKIP_REASON_LABELS[reason] ?? reason}</span>
+                      <span className="shrink-0 font-medium tnum">{count(n)}</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
-            </div>
-          </Section>
+            )}
+
+            {(activePreview.template_reachable > 0 || templateId) && (
+              <div className="rounded-[14px] bg-sun-soft p-3 text-sm">
+                <p>
+                  {count(activePreview.template_reachable)}{" "}
+                  {plural(
+                    activePreview.template_reachable,
+                    "покупатель WhatsApp не писал",
+                    "покупателя WhatsApp не писали",
+                    "покупателей WhatsApp не писали",
+                  )}{" "}
+                  больше 23 часов. Им можно отправить только шаблон, одобренный Meta.
+                </p>
+                {approvedTemplates.length > 0 || selectedTemplate ? (
+                  <div className="mt-2">
+                    <SelectField
+                      label="Шаблон для них"
+                      value={templateId ?? ""}
+                      onChange={(event) => setTemplateId(event.target.value || null)}
+                    >
+                      <option value="">Без шаблона, пропустить их</option>
+                      {selectedTemplate && selectedTemplate.status !== "approved" && (
+                        <option value={selectedTemplate.id}>
+                          {selectedTemplate.title},{" "}
+                          {TEMPLATE_STATUS[selectedTemplate.status] ?? selectedTemplate.status}
+                        </option>
+                      )}
+                      {approvedTemplates.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.title}, {item.lang === "kk" ? "қазақша" : "русский"}
+                        </option>
+                      ))}
+                    </SelectField>
+                  </div>
+                ) : (
+                  <p className="mt-2">
+                    Одобренных шаблонов пока нет.{" "}
+                    <Link href="/marketing?tab=templates" className="font-medium underline">
+                      Создать шаблон
+                    </Link>
+                  </p>
+                )}
+                {selectedTemplate && selectedTemplate.status !== "approved" && (
+                  <p className="mt-2 text-alert">
+                    Этот шаблон сейчас не одобрен, запустить рассылку с ним нельзя.
+                  </p>
+                )}
+                {activePreview.via_template > 0 && (
+                  <p className="mt-2">Получат шаблон: {count(activePreview.via_template)}</p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      <section aria-labelledby="sum-what" className="p-5">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h3 id="sum-what" className="text-base">
+            Что увидит покупатель
+          </h3>
+          {body.trim() && (
+            <button
+              type="button"
+              aria-pressed={previewWithoutName}
+              onClick={() => setPreviewWithoutName((v) => !v)}
+              className="min-h-11 rounded-md px-2 text-sm font-medium text-sky-deep hover:bg-haze sm:min-h-8"
+            >
+              {previewWithoutName ? "Показать с именем" : "Показать без имени"}
+            </button>
+          )}
         </div>
-      )}
+        <div className="rounded-[18px] bg-canvas p-3">
+          <p className="mb-2 flex items-center gap-2 text-sm font-semibold">
+            <span
+              aria-hidden
+              className="flex size-7 items-center justify-center rounded-full bg-sky text-xs font-bold"
+            >
+              {(shopName.trim()[0] ?? "S").toUpperCase()}
+            </span>
+            {shopName}
+          </p>
+          {body.trim() ? (
+            <div className="max-w-[92%] rounded-[16px] rounded-tl-[4px] bg-paper px-3 py-2 text-sm whitespace-pre-wrap text-ink">
+              {renderPreviewText(body, previewName, lang)}
+            </div>
+          ) : (
+            <p className="px-1 py-3 text-sm text-steel">
+              Здесь появится сообщение, как его увидит покупатель.
+            </p>
+          )}
+        </div>
+        {body.trim() && (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Button variant="secondary" loading={testSending} onClick={() => void sendTest()}>
+              Отправить себе
+            </Button>
+            {testSent && (
+              <span role="status" className="text-sm text-steel">
+                Отправлено вам в Telegram
+              </span>
+            )}
+          </div>
+        )}
+        <div className="mt-2">
+          <FormError error={testError} />
+        </div>
+      </section>
+
+      <section aria-labelledby="sum-when" className="p-5 text-sm">
+        <h3 id="sum-when" className="mb-1.5 text-base">
+          Когда
+        </h3>
+        {preview?.quiet_hours_now && preview.next_allowed_at ? (
+          <p>
+            Сейчас тихие часы (21:00–09:00 по времени магазина). Если запустить сейчас, отправка
+            начнётся {fullDate(preview.next_allowed_at)}.
+          </p>
+        ) : (
+          <p>Сразу после запуска. С 21:00 до 09:00 по времени магазина не пишем, ждём утра.</p>
+        )}
+      </section>
+
+      <section aria-labelledby="sum-cost" className="p-5 text-sm">
+        <h3 id="sum-cost" className="mb-1.5 text-base">
+          Сколько стоит
+        </h3>
+        <p>
+          С баланса Satushy рассылка не списывается. Ответы бота тем, кто напишет в ответ, — как
+          обычно.
+        </p>
+        {(activePreview?.via_template ?? 0) > 0 && (
+          <p className="mt-2 text-steel">{META_PRICE_NOTE}</p>
+        )}
+      </section>
+    </aside>
+  );
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <Button variant="ghost" className="-ml-3" onClick={onCancel}>
+          <ChevronLeft aria-hidden />
+          Все рассылки
+        </Button>
+        <div className="w-full max-w-xl">
+          <Stepper steps={STEPS} current={step} reached={reached} onSelect={goStep} />
+        </div>
+      </div>
+
+      {fieldError && <Notice kind="error">{fieldError}</Notice>}
+
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_25rem]">
+        <div className="flex min-w-0 flex-col gap-4">
+          {step === 1 && (
+            <Section
+              title="Кому отправить"
+              description="В рассылку попадают только покупатели, которые сами писали магазину."
+              className="mb-0"
+            >
+              <div className="flex flex-col gap-5">
+                <TextField
+                  id="campaign-name"
+                  label="Название рассылки"
+                  value={name}
+                  maxLength={200}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="Например: Новое поступление пионов"
+                  hint="Видите только вы, покупатели его не получат."
+                />
+
+                <div>
+                  <p className="mb-1.5 text-sm font-medium text-ink">Каналы</p>
+                  <div className="flex flex-wrap gap-2" role="group" aria-label="Каналы">
+                    {CAMPAIGN_CHANNELS.map((ch) => {
+                      const active = channels.includes(ch.id);
+                      return (
+                        <button
+                          key={ch.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => toggleChannel(ch.id)}
+                          className={cn(
+                            "inline-flex min-h-11 items-center gap-1.5 rounded-md px-3.5 text-sm sm:min-h-10",
+                            active ? "bg-ink text-paper" : "bg-canvas text-ink hover:bg-haze",
+                          )}
+                        >
+                          {active && <Check className="size-3.5" aria-hidden />}
+                          {ch.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-1.5 text-sm text-steel">
+                    Ничего не выбрано — все каналы. В WhatsApp и Instagram можно написать только в
+                    течение 23 часов после сообщения покупателя, в виджет сайта рассылка не идёт.
+                  </p>
+                </div>
+
+                {availableTags && availableTags.length > 0 && (
+                  <div>
+                    <p className="mb-1.5 text-sm font-medium text-ink">Метки покупателей</p>
+                    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Метки">
+                      {availableTags.slice(0, 20).map((item) => {
+                        const active = tags.includes(item.tag);
+                        return (
+                          <button
+                            key={item.tag}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => toggleTag(item.tag)}
+                            className={cn(
+                              "inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-md px-3 text-sm sm:min-h-9",
+                              active ? "bg-ink text-paper" : "bg-canvas text-ink hover:bg-haze",
+                            )}
+                          >
+                            <span className="truncate">{item.tag}</span>
+                            <span className={cn("tnum", active ? "text-haze" : "text-steel")}>
+                              {item.count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <TextField
+                    id="campaign-max-days"
+                    label="Писал за последние"
+                    unit="дней"
+                    type="number"
+                    min={0}
+                    max={3650}
+                    optional
+                    value={maxDays}
+                    onChange={(event) => setMaxDays(event.target.value)}
+                    placeholder="30"
+                    hint="Например, 30 — писали в последний месяц."
+                  />
+                  <TextField
+                    id="campaign-min-days"
+                    label="Не писал последние"
+                    unit="дней"
+                    type="number"
+                    min={0}
+                    max={3650}
+                    optional
+                    value={minDays}
+                    onChange={(event) => setMinDays(event.target.value)}
+                    placeholder="7"
+                    error={daysInvalid ? "Должно быть меньше, чем «писал за последние»." : null}
+                    hint="Например, 7 — молчат уже неделю."
+                  />
+                </div>
+
+                <SelectField
+                  id="campaign-has-leads"
+                  label="Заявки покупателя"
+                  value={hasLeads}
+                  onChange={(event) => setHasLeads(event.target.value as "any" | "yes" | "no")}
+                >
+                  <option value="any">Неважно</option>
+                  <option value="yes">Были заявки</option>
+                  <option value="no">Не было заявок</option>
+                </SelectField>
+
+                <div className="flex items-center justify-between gap-3 border-t border-line pt-4 lg:justify-end">
+                  {activePreview && (
+                    <p className="text-sm text-steel lg:hidden">
+                      Сейчас:{" "}
+                      <span className="text-base font-semibold text-ink tnum">
+                        {count(eligible)}
+                      </span>
+                    </p>
+                  )}
+                  <Button className="ml-auto" onClick={() => goStep(2)}>
+                    Дальше: текст
+                  </Button>
+                </div>
+              </div>
+            </Section>
+          )}
+
+          {step === 2 && (
+            <Section
+              title="Что написать"
+              description="Укажите повод и при желании товары: помощник предложит текст с ценами из каталога."
+              className="mb-0"
+            >
+              <div className="flex flex-col gap-4">
+                <div className="flex flex-col gap-3 rounded-[14px] bg-canvas p-3 sm:p-4">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_12rem]">
+                    <TextField
+                      id="campaign-occasion"
+                      label="Повод"
+                      value={occasion}
+                      maxLength={300}
+                      onChange={(event) => setOccasion(event.target.value)}
+                      placeholder="Например: привезли свежие пионы и тюльпаны"
+                    />
+                    <SelectField
+                      id="campaign-lang"
+                      label="Язык сообщения"
+                      value={lang}
+                      onChange={(event) => setLang(event.target.value as "ru" | "kk")}
+                    >
+                      <option value="ru">Русский</option>
+                      <option value="kk">Казахский</option>
+                    </SelectField>
+                  </div>
+
+                  <div>
+                    <TextField
+                      id="campaign-product-search"
+                      label="Товары каталога"
+                      optional
+                      value={productQuery}
+                      onChange={(event) => setProductQuery(event.target.value)}
+                      placeholder="Найти товар по названию или артикулу"
+                    />
+                    {catalog && catalog.items.length > 0 && (
+                      <ul className="mt-2 max-h-48 divide-y divide-line overflow-y-auto rounded-md bg-paper">
+                        {catalog.items.slice(0, 20).map((product) => {
+                          const picked = selectedProducts.includes(product.id);
+                          return (
+                            <li key={product.id}>
+                              <button
+                                type="button"
+                                aria-pressed={picked}
+                                onClick={() => toggleProduct(product.id)}
+                                className={cn(
+                                  "flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm",
+                                  picked ? "bg-sky-soft" : "hover:bg-mist",
+                                )}
+                              >
+                                <span className="flex min-w-0 items-center gap-2 font-medium">
+                                  {picked && (
+                                    <Check className="size-4 shrink-0 text-sky-deep" aria-hidden />
+                                  )}
+                                  <span className="truncate">{product.name}</span>
+                                </span>
+                                <span className="shrink-0 text-xs text-steel tnum">
+                                  {money(product.price)}
+                                </span>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Button
+                      variant={body.trim() ? "secondary" : "primary"}
+                      loading={suggesting}
+                      onClick={() => void suggestText()}
+                    >
+                      <Sparkles aria-hidden />
+                      Предложить текст
+                    </Button>
+                    {selectedProducts.length > 0 && (
+                      <span className="text-sm text-steel">
+                        Выбрано товаров: {selectedProducts.length}
+                      </span>
+                    )}
+                  </div>
+                  <FormError error={suggestError} />
+                </div>
+
+                <TextArea
+                  id="campaign-body"
+                  label="Сообщение покупателю"
+                  rows={6}
+                  maxLength={2000}
+                  value={body}
+                  onChange={(event) => setBody(event.target.value)}
+                  placeholder="Здравствуйте, {имя}! К нам поступили свежие букеты."
+                  hint="{имя} заменится на имя покупателя. Строка про отказ (СТОП) добавится в конце сама."
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
+                  <Button
+                    variant="ghost"
+                    onClick={() => setBody((prev) => `${prev}${prev ? " " : ""}{имя}`)}
+                  >
+                    Вставить {"{имя}"}
+                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="secondary" onClick={() => goStep(1)}>
+                      Назад
+                    </Button>
+                    <Button onClick={() => goStep(3)}>Дальше: проверка</Button>
+                  </div>
+                </div>
+              </div>
+            </Section>
+          )}
+
+          {step === 3 && (
+            <Section
+              title="Проверка"
+              description="Посмотрите итог справа: кому уйдёт, что увидят и когда. Перед каждым сообщением правила канала и отказ проверятся ещё раз."
+              className="mb-0"
+            >
+              <dl className="divide-y divide-line border-y border-line text-sm">
+                <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-3">
+                  <dt className="text-steel">Название</dt>
+                  <dd className="font-medium wrap-anywhere">{name.trim()}</dd>
+                </div>
+                <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-3">
+                  <dt className="text-steel">Получат</dt>
+                  <dd className="font-semibold tnum">
+                    {count(eligible)} {plural(eligible, "покупатель", "покупателя", "покупателей")}
+                  </dd>
+                </div>
+                <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-3">
+                  <dt className="text-steel">Язык</dt>
+                  <dd>{lang === "kk" ? "Казахский" : "Русский"}</dd>
+                </div>
+              </dl>
+
+              {selectedTemplate && (activePreview?.via_template ?? 0) > 0 && (
+                <div className="mt-5">
+                  <h3 className="text-base">Шаблон для тех, кто давно не писал</h3>
+                  <p className="mt-1 mb-3 text-sm text-steel">
+                    {count(activePreview?.via_template ?? 0)}{" "}
+                    {plural(
+                      activePreview?.via_template ?? 0,
+                      "покупатель WhatsApp получит",
+                      "покупателя WhatsApp получат",
+                      "покупателей WhatsApp получат",
+                    )}{" "}
+                    этот шаблон вместо текста.
+                  </p>
+                  <TemplatePreview
+                    body={selectedTemplate.body}
+                    lang={selectedTemplate.lang === "kk" ? "kk" : "ru"}
+                    category={selectedTemplate.category}
+                  />
+                </div>
+              )}
+
+              {eligible === 0 && (
+                <Notice kind="info" className="mt-4">
+                  По этим условиям некому отправить сообщение. Вернитесь к шагу «Кому» и измените
+                  условия.
+                </Notice>
+              )}
+
+              <div className="mt-4">
+                <FormError error={submitError} />
+              </div>
+
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
+                <Button variant="secondary" onClick={() => goStep(2)}>
+                  Назад
+                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="secondary"
+                    loading={saving}
+                    onClick={() => void saveDraftAndExit()}
+                  >
+                    Сохранить черновик
+                  </Button>
+                  <Button
+                    disabled={eligible === 0 || previewLoading}
+                    onClick={() => {
+                      setSubmitError(null);
+                      setConfirmOpen(true);
+                    }}
+                  >
+                    <Send aria-hidden />
+                    Отправить рассылку
+                  </Button>
+                </div>
+              </div>
+            </Section>
+          )}
+        </div>
+        {summary}
+      </div>
 
       {confirmOpen && (
         <Modal title="Подтвердите отправку" busy={sending} onClose={() => setConfirmOpen(false)}>

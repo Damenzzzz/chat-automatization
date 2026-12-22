@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { fullText, gridDays, isoDay, localInput, parseHashtags } from "./labels";
+import {
+  fullText,
+  gridDays,
+  isoDay,
+  localInput,
+  nextOccasion,
+  parseHashtags,
+  stagesDone,
+} from "./labels";
 
 describe("posts labels", () => {
   it("строит неделю с понедельника и месяц полными неделями", () => {
@@ -29,5 +37,17 @@ describe("posts labels", () => {
   it("переводит время в значение поля datetime-local", () => {
     expect(localInput("2026-12-23T07:05:00Z")).toBe("2026-12-23T07:05");
     expect(localInput(null)).toBe("");
+  });
+
+  it("подсказывает ближайший праздник, но не дальше двух недель", () => {
+    expect(nextOccasion(new Date(2026, 11, 23))?.title).toBe("Канун Нового года");
+    expect(nextOccasion(new Date(2026, 3, 2))).toBeNull();
+  });
+
+  it("отмечает пройденные шаги поста", () => {
+    const idea = { body: "", status: "idea", scheduled_at: null, image_source: null };
+    expect(stagesDone(idea)).toMatchObject({ topic: true, text: false, image: false, time: false });
+    const planned = { body: "Текст", status: "scheduled", scheduled_at: "x", image_source: "card" };
+    expect(stagesDone(planned)).toMatchObject({ text: true, image: true, time: true, out: false });
   });
 });
