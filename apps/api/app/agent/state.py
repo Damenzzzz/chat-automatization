@@ -28,6 +28,7 @@ class ChatState(TypedDict, total=False):
     context: list[dict[str, Any]]
     search_notes: list[str]
     recent_products: list[str]
+    recent_slots: list[dict[str, Any]]
     follow_up: bool
     smalltalk_shortcut: bool
     tool_hops: int

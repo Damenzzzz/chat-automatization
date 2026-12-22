@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.models import BotProfile, Tenant
+from app.models import BookingSettings, BotProfile, Tenant
 from app.niches import find_niche
 
 LANG_NAMES = {"ru": "русский", "kk": "казахский"}
@@ -29,6 +29,7 @@ class ShopProfile:
     rules: dict[str, Any] = field(default_factory=dict)
     languages: tuple[str, ...] = ("ru", "kk")
     version: int | None = None
+    booking: bool = False
 
     @property
     def service(self) -> bool:
@@ -45,6 +46,7 @@ async def load_profile(session: AsyncSession, tenant_id: uuid.UUID) -> ShopProfi
         name=tenant.name if tenant else "магазин",
         niche=tenant.niche if tenant else None,
         city=tenant.city if tenant else None,
+        booking=bool(await session.scalar(select(BookingSettings.enabled))),
     )
     if profile is None:
         return base
@@ -108,6 +110,12 @@ SERVICE_LINES = {
     " не видишь: не говори, что время свободно или запись подтверждена, — скажи, что время"
     " подтвердит менеджер.",
 }
+BOOKING_LEAD = (
+    "- Для записи вызови find_slots и предложи покупателю только время из его ответа. Когда"
+    " покупатель выбрал время и оставил имя и телефон, вызови book_appointment. Отменить или"
+    " перенести запись — cancel_appointment или move_appointment. Время, которого нет в ответе"
+    " инструмента, не называй свободным и не обещай."
+)
 
 
 def system_prompt(profile: ShopProfile) -> str:
@@ -115,6 +123,8 @@ def system_prompt(profile: ShopProfile) -> str:
     address = profile.rules.get("address_form", "вы")
     languages = ", ".join(LANG_NAMES.get(code, code) for code in profile.languages)
     lines = SERVICE_LINES if profile.service else SHOP_LINES
+    if profile.booking:
+        lines = {**lines, "lead": BOOKING_LEAD}
     place = "компании" if profile.service else "магазина"
     parts = [
         f"Ты — консультант {place} «{profile.name}»" + (f" ({about})" if about else "") + ".",
@@ -222,6 +232,16 @@ def context_block(
     if chunks:
         lines.append("База знаний магазина:")
         lines += [f"- {c.get('title') or c.get('source')}: {c['text']}" for c in chunks]
+    offered = [c for c in context if c.get("type") == "slot"]
+    if offered:
+        lines.append("Свободное время из find_slots (только его можно предлагать):")
+        lines += [f"- {c['date']} {c['time']}, мастер {c['staff']}" for c in offered]
+    for item in context:
+        if item.get("type") == "appointment":
+            lines.append(
+                f"Запись №{item['number']}: {item.get('service') or 'услуга'}, {item['date']}"
+                f" {item['time']}, мастер {item['staff']}, статус {item['status']}."
+            )
     for lead in leads:
         lines.append(f"Заявка №{lead['number']} создана, сумма {money(lead['total_kzt'])}.")
     lines += notes or []

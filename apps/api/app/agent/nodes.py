@@ -10,6 +10,7 @@ from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent.booking import BOOKING_TOOLS
 from app.agent.graph import MAX_RETRIES, MAX_TOOL_HOPS
 from app.agent.guard import NO_TERMS, check_reply, promises_manager
 from app.agent.llmcall import call_llm
@@ -53,6 +54,8 @@ log = structlog.get_logger()
 
 VOICE_PLACEHOLDER = "[голосовое сообщение]"
 MAX_RECENT = 8
+MAX_RECENT_SLOTS = 12
+BOOKING_ITEMS = ("slot", "appointment")
 FOLLOW_UP_PICK = 3
 PAUSE_REPLY = {
     "ru": "Спасибо за сообщение! Менеджер скоро вам ответит.",
@@ -85,6 +88,16 @@ class AgentDeps:
     queue: Queue
     channels: ChannelPort | None = None
     extra: dict[str, Any] = field(default_factory=dict)
+
+
+def remembered_slots(state: ChatState) -> list[dict[str, Any]]:
+    """Время и записи, о которых говорили: бот может сослаться на них в следующем сообщении."""
+    items = [
+        {k: v for k, v in c.items() if k != "recent"}
+        for c in state.get("context", [])
+        if c.get("type") in BOOKING_ITEMS
+    ]
+    return list({c["id"]: c for c in items}.values())[-MAX_RECENT_SLOTS:]
 
 
 def last_human(state: ChatState) -> str:
@@ -126,6 +139,7 @@ class AgentNodes:
         duplicate: str | None = None
         fresh_session = new_session(state.get("messages", []))
         recalled: list[dict[str, Any]] = []
+        booking: list[dict[str, Any]] = []
         async with tenant_session(self.tenant(state)) as session:
             mode = await session.scalar(
                 select(Conversation.mode)
@@ -177,6 +191,7 @@ class AgentNodes:
                 await session.flush()
                 if not fresh_session:
                     recalled = await self.recall(session, state.get("recent_products", []))
+                    booking = [{**c, "recent": True} for c in state.get("recent_slots", [])]
                 await session.execute(
                     update(Conversation)
                     .where(Conversation.id == conversation_id)
@@ -204,6 +219,7 @@ class AgentNodes:
         return {
             **fresh,
             "recent_products": [c["id"] for c in recalled],
+            "recent_slots": [{k: v for k, v in c.items() if k != "recent"} for c in booking],
             "follow_up": False,
             "smalltalk_shortcut": False,
             "kb_query": None,
@@ -214,7 +230,7 @@ class AgentNodes:
             "voice_failed": False,
             "send_failed": False,
             "paused": None,
-            "context": recalled,
+            "context": [*recalled, *booking],
             "tool_hops": 0,
             "retries": 0,
             "check_ok": False,
@@ -608,7 +624,7 @@ class AgentNodes:
                 "respond",
                 model,
                 prompt,
-                tools=TOOLS
+                tools=(TOOLS + BOOKING_TOOLS if profile.booking else TOOLS)
                 if hops < MAX_TOOL_HOPS and not state.get("smalltalk_shortcut")
                 else None,
                 thinking=thinking,
@@ -767,7 +783,9 @@ class AgentNodes:
 
     def found_new(self, state: ChatState) -> bool:
         return any(
-            c["type"] == "product" and not c.get("recent") and not c.get("weak")
+            c["type"] in ("product", "slot", "appointment")
+            and not c.get("recent")
+            and not c.get("weak")
             for c in state.get("context", [])
         )
 
@@ -888,4 +906,8 @@ class AgentNodes:
             await poke(state["tenant_id"])
         if alert:
             await self.deps.queue.enqueue(NOTIFY_OWNER, state["tenant_id"], alert)
-        return {"trace": trace, "recent_products": self.remembered(state)}
+        return {
+            "trace": trace,
+            "recent_products": self.remembered(state),
+            "recent_slots": remembered_slots(state),
+        }

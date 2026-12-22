@@ -24,6 +24,23 @@ def staff_text(event: str, payload: Mapping[str, Any]) -> str | None:
         return (
             f"Заявка на {total} ждёт ответа уже {payload.get('hours')} ч.\n{web}/leads?status=new"
         )
+    if event == "booking.created":
+        pending = payload.get("status") == "pending"
+        head = "Новая запись — подтвердите её" if pending else "Новая запись"
+        return (
+            f"{head}: {payload.get('service')}, {payload.get('when')}, мастер"
+            f" {payload.get('staff')}.\n{web}/schedule"
+        )
+    if event == "booking.moved":
+        return (
+            f"Покупатель перенёс запись: {payload.get('service')}, {payload.get('before')} →"
+            f" {payload.get('when')}, мастер {payload.get('staff')}.\n{web}/schedule"
+        )
+    if event == "booking.cancelled":
+        return (
+            f"Покупатель отменил запись: {payload.get('service')}, {payload.get('when')},"
+            f" мастер {payload.get('staff')}.\n{web}/schedule"
+        )
     if event == "handoff":
         reason = str(payload.get("reason") or "").strip()[:200]
         return f"Бот передал диалог менеджеру{': ' + reason if reason else ''}.\n{dialog}"

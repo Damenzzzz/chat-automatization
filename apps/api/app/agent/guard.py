@@ -77,6 +77,79 @@ PROMISE = re.compile(
 )
 
 
+CLOCK_TIME = re.compile(r"(?<![\d.:])(?P<h>[01]?\d|2[0-3]):(?P<m>[0-5]\d)(?![\d:])")
+RU_HOUR = re.compile(r"\b(?:в|к|на|с|до|после)\s+(?P<h>\d{1,2})(?![\d:.])\s*(?:ч\b|ч\.|час)", re.I)
+KK_NUMBERS = {
+    "он бір": 11,
+    "он екі": 12,
+    "бір": 1,
+    "екі": 2,
+    "үш": 3,
+    "төрт": 4,
+    "бес": 5,
+    "алты": 6,
+    "жеті": 7,
+    "сегіз": 8,
+    "тоғыз": 9,
+    "он": 10,
+}
+KK_HOUR = re.compile(
+    r"сағат\s+(?P<h>\d{1,2}(?![\d:.])|"
+    + "|".join(word.replace(" ", r"\s+") for word in KK_NUMBERS)
+    + ")",
+    re.I,
+)
+SPAN = re.compile(r"\b(?:с|от)\s+(?P<a>\d{1,2})\s+до\s+(?P<b>\d{1,2})\b", re.I)
+BUSY_WORDS = re.compile(
+    r"занят|нет\b|не могу|недоступ|не получится|бос емес|жоқ|бос орын жоқ", re.I
+)
+NO_TIME = "время «{}» не из свободного времени find_slots: предложи только время из него"
+
+
+def clock_mentions(text: str) -> list[tuple[str, int, int | None]]:
+    found: list[tuple[str, int, int | None]] = []
+    for m in CLOCK_TIME.finditer(text):
+        found.append((m.group(0), int(m["h"]), int(m["m"])))
+    for m in RU_HOUR.finditer(text):
+        found.append((m.group(0), int(m["h"]), None))
+    for m in KK_HOUR.finditer(text):
+        word = " ".join(m["h"].lower().split())
+        found.append((m.group(0), int(word) if word.isdigit() else KK_NUMBERS[word], None))
+    return found
+
+
+def known_times(text: str) -> set[tuple[int, int]]:
+    times = {(h, mm or 0) for _, h, mm in clock_mentions(text)}
+    for m in SPAN.finditer(text):
+        times |= {(int(m["a"]), 0), (int(m["b"]), 0)}
+    return times
+
+
+def same_time(hour: int, minute: int | None, known: tuple[int, int]) -> bool:
+    if minute is None:
+        return known[1] == 0 and hour % 12 == known[0] % 12
+    return minute == known[1] and (hour == known[0] or (hour <= 12 and hour % 12 == known[0] % 12))
+
+
+def check_times(
+    reply: str, context: list[dict[str, Any]], profile: ShopProfile, customer_text: str
+) -> list[str]:
+    """Время записи — только из find_slots и записей; часы работы — из профиля и базы знаний."""
+    allowed = known_times(sources_text(context, profile))
+    for item in context:
+        if item.get("type") in ("slot", "appointment"):
+            allowed |= known_times(" ".join(str(item.get(k) or "") for k in ("time", "end")))
+    asked = known_times(customer_text)
+    errors = []
+    for sentence in SENTENCE.split(reply):
+        refused = bool(BUSY_WORDS.search(sentence))
+        for text, hour, minute in clock_mentions(sentence):
+            pool = allowed | asked if refused else allowed
+            if not any(same_time(hour, minute, known) for known in pool):
+                errors.append(NO_TIME.format(text.strip()))
+    return errors
+
+
 def promises_manager(reply: str) -> bool:
     """Бот пообещал, что дальше ответит человек: тогда диалог должен уйти менеджеру."""
     return bool(PROMISE.search(reply))
@@ -268,6 +341,8 @@ def check_facts(
         for topic, pattern in TOPICS.items():
             if pattern.search(reply) and not pattern.search(shop_data):
                 errors.append(f"{NO_TERMS} {topic}: не придумывай, предложи уточнить у менеджера")
+    if profile.booking:
+        errors += check_times(reply, context, profile, customer_text)
     words = WORD.findall(reply)
     kk_shop = "kk" in profile.languages
     if lang == "kk" and kk_shop and len(words) >= KK_CHECK_WORDS and detect_lang(reply) == "ru":

@@ -2,7 +2,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import exists, false, func, or_, select, true
@@ -18,6 +18,7 @@ from app.booking.slots import (
     day_segments,
     free_starts,
     is_free,
+    overlaps,
 )
 from app.catalog.normalize import name_hash, sku_norm
 from app.models import (
@@ -266,6 +267,12 @@ async def insert_appointment(session: AsyncSession, appointment: Appointment) ->
     return True
 
 
+def within_rules(start: datetime, now: datetime, rules: Rules, zone: ZoneInfo) -> bool:
+    return earliest_start(now, rules) <= start and start.astimezone(zone).date() <= last_day(
+        now, rules, zone
+    )
+
+
 async def place(
     session: AsyncSession,
     rules: Rules,
@@ -276,29 +283,79 @@ async def place(
     build: Callable[[Staff, datetime, datetime], Appointment],
     *,
     now: datetime | None,
+    dry_run: bool = False,
 ) -> Appointment:
-    """Записывает к первому мастеру, у которого это время свободно. `now` — проверка правил бота."""
+    """Записывает к первому мастеру, у которого это время свободно.
+
+    `now` задан — запись от бота: время в рабочих часах и по правилам магазина. Без него
+    (менеджер в кабинете) проверяется только пересечение. `dry_run` — ничего не сохраняет.
+    """
     end = start + timedelta(minutes=duration_min)
-    if now is not None and (
-        start < earliest_start(now, rules)
-        or start.astimezone(zone).date() > last_day(now, rules, zone)
-    ):
+    if now is not None and not within_rules(start, now, rules, zone):
         raise SlotTakenError
     calendar = await load_calendar(session, [s.id for s in staff], start, end)
     for person in staff:
-        if now is not None and not is_free(
-            start,
-            end,
-            calendar.segments(person.id, start.astimezone(zone).date()),
-            calendar.busy[person.id],
-            zone=zone,
-            buffer_min=rules.buffer_min,
-        ):
+        if not fits(calendar, person.id, start, end, rules, zone, strict=now is not None):
             continue
         appointment = build(person, start, end)
-        if await insert_appointment(session, appointment):
+        if dry_run or await insert_appointment(session, appointment):
             return appointment
     raise SlotTakenError
+
+
+def fits(
+    calendar: Calendar,
+    staff_id: uuid.UUID,
+    start: datetime,
+    end: datetime,
+    rules: Rules,
+    zone: ZoneInfo,
+    *,
+    strict: bool,
+) -> bool:
+    if not strict:
+        return not any(overlaps((start, end), b) for b in calendar.busy[staff_id])
+    return is_free(
+        start,
+        end,
+        calendar.segments(staff_id, start.astimezone(zone).date()),
+        calendar.busy[staff_id],
+        zone=zone,
+        buffer_min=rules.buffer_min,
+    )
+
+
+async def move(
+    session: AsyncSession,
+    rules: Rules,
+    zone: ZoneInfo,
+    appointment: Appointment,
+    start: datetime,
+    *,
+    now: datetime | None,
+    staff_id: uuid.UUID | None = None,
+    dry_run: bool = False,
+) -> None:
+    """Переносит запись; правила как у `place`."""
+    staff_id = staff_id or appointment.staff_id
+    end = start + (appointment.ends_at - appointment.starts_at)
+    if now is not None and not within_rules(start, now, rules, zone):
+        raise SlotTakenError
+    calendar = await load_calendar(session, [staff_id], start, end, skip=appointment.id)
+    if not fits(calendar, staff_id, start, end, rules, zone, strict=now is not None):
+        raise SlotTakenError
+    if dry_run:
+        return
+    try:
+        async with session.begin_nested():
+            appointment.staff_id, appointment.starts_at, appointment.ends_at = staff_id, start, end
+            appointment.reminded_day_at = appointment.reminded_soon_at = None
+            appointment.updated_at = datetime.now(UTC)
+            await session.flush()
+    except IntegrityError as exc:
+        if overlap_error(exc):
+            raise SlotTakenError from exc
+        raise
 
 
 def local_label(moment: datetime, zone: ZoneInfo) -> str:
