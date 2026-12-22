@@ -3,8 +3,10 @@ import type { ReactNode } from "react";
 
 import { ContactForm } from "@/components/landing/contact-form";
 import { DayTrack } from "@/components/landing/day-track";
+import { LandingFlow } from "@/components/landing/landing-flow";
 import { LandingHeader } from "@/components/landing/landing-header";
 import { LiveChat } from "@/components/landing/live-chat";
+import { Stage } from "@/components/landing/stage";
 import { Wordmark } from "@/components/shell/wordmark";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -139,6 +141,7 @@ const TEAM = [
 ];
 
 const WRAP = "w-full max-w-[84rem] px-5 sm:px-10";
+const SECTION = cn(WRAP, "scroll-mt-0 pt-24 pb-16 sm:pt-28 sm:pb-20");
 
 function Title({ id, children }: { id: string; children: ReactNode }) {
   return (
@@ -166,11 +169,7 @@ function Rows({ items }: { items: string[][] }) {
 
 function Chat({ standalone }: { standalone: boolean }) {
   return (
-    <section
-      id="chat"
-      aria-labelledby="chat-title"
-      className={cn(WRAP, "scroll-mt-20 pt-20 sm:pt-28")}
-    >
+    <section id="chat" aria-labelledby="chat-title" className={SECTION}>
       <div className="grid gap-x-16 gap-y-8 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
         <div>
           <Title id="chat-title">Спросите его сами</Title>
@@ -188,7 +187,7 @@ function Chat({ standalone }: { standalone: boolean }) {
 
 function Trust() {
   return (
-    <section id="trust" aria-labelledby="trust-title" className={cn(WRAP, "pt-24 sm:pt-32")}>
+    <section id="trust" aria-labelledby="trust-title" className={SECTION}>
       <Title id="trust-title">Почему ему можно верить</Title>
       <p className="mt-4 max-w-xl text-lg text-steel">
         Один настоящий разговор из демо-магазина и то, что Satushy делает за каждой репликой.
@@ -220,11 +219,7 @@ function Trust() {
 
 function Skills() {
   return (
-    <section
-      id="skills"
-      aria-labelledby="skills-title"
-      className={cn(WRAP, "scroll-mt-20 pt-24 sm:pt-32")}
-    >
+    <section id="skills" aria-labelledby="skills-title" className={SECTION}>
       <div className="grid gap-x-16 gap-y-8 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
         <div>
           <Title id="skills-title">Что ещё он умеет</Title>
@@ -240,11 +235,7 @@ function Skills() {
 
 function Start() {
   return (
-    <section
-      id="start"
-      aria-labelledby="start-title"
-      className={cn(WRAP, "scroll-mt-20 pt-24 sm:pt-32")}
-    >
+    <section id="start" aria-labelledby="start-title" className={SECTION}>
       <div className="grid gap-x-16 gap-y-8 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
         <div>
           <Title id="start-title">Подключение за один день</Title>
@@ -275,11 +266,7 @@ function Start() {
 
 function Price() {
   return (
-    <section
-      id="price"
-      aria-labelledby="price-title"
-      className={cn(WRAP, "scroll-mt-20 pt-24 sm:pt-32")}
-    >
+    <section id="price" aria-labelledby="price-title" className={SECTION}>
       <div className="grid gap-x-16 gap-y-8 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
         <div>
           <Title id="price-title">Платите за ответы, а не за подписку</Title>
@@ -311,11 +298,7 @@ function Price() {
 
 function Faq() {
   return (
-    <section
-      id="faq"
-      aria-labelledby="faq-title"
-      className={cn(WRAP, "scroll-mt-20 pt-24 sm:pt-32")}
-    >
+    <section id="faq" aria-labelledby="faq-title" className={SECTION}>
       <div className="grid gap-x-16 gap-y-8 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
         <Title id="faq-title">Частые вопросы</Title>
         <div className="border-b border-line">
@@ -341,11 +324,7 @@ function Faq() {
 
 function Team() {
   return (
-    <section
-      id="team"
-      aria-labelledby="team-title"
-      className={cn(WRAP, "scroll-mt-20 pt-24 sm:pt-32")}
-    >
+    <section id="team" aria-labelledby="team-title" className={SECTION}>
       <div className="grid gap-x-16 gap-y-8 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
         <div>
           <Title id="team-title">Автоматизируем не только переписку</Title>
@@ -366,10 +345,9 @@ function Dawn({ standalone }: { standalone: boolean }) {
     <section
       id={standalone ? "contact" : "finish"}
       aria-labelledby="dawn-title"
-      className="mt-24 scroll-mt-16 sm:mt-32"
-      style={{ background: skyCss(7.2, false) }}
+      className={SECTION}
     >
-      <div className={cn(WRAP, "pt-24 pb-20 sm:pt-40 sm:pb-28")}>
+      <div>
         {standalone ? (
           <div className="grid grid-cols-[minmax(0,1fr)] gap-x-16 gap-y-10 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:items-end">
             <div className="text-ink">
@@ -422,6 +400,15 @@ export function LandingPage({
   standalone?: boolean;
   demo?: ReactNode;
 }) {
+  const sheets = [
+    <Chat key="chat" standalone={standalone} />,
+    <Trust key="trust" />,
+    <Skills key="skills" />,
+    ...(standalone ? [<Team key="team" />] : []),
+    <Start key="start" />,
+    <Price key="price" />,
+    <Faq key="faq" />,
+  ];
   return (
     <div data-landing className="min-h-svh overflow-x-clip bg-paper text-ink">
       <a
@@ -430,19 +417,22 @@ export function LandingPage({
       >
         Перейти к содержимому
       </a>
+      <LandingFlow />
       <LandingHeader standalone={standalone} />
       <main id="main">
         <DayTrack standalone={standalone} demo={demo} />
-        <div className="relative z-[2] -mt-10 rounded-t-[40px] bg-paper">
-          <Chat standalone={standalone} />
-          <Trust />
-          <Skills />
-          {standalone && <Team />}
-          <Start />
-          <Price />
-          <Faq />
-        </div>
-        <Dawn standalone={standalone} />
+        {sheets.map((sheet, index) => (
+          <Stage
+            key={sheet.key}
+            first={index === 0}
+            className={index % 2 ? "bg-canvas" : "bg-paper"}
+          >
+            {sheet}
+          </Stage>
+        ))}
+        <Stage style={{ background: skyCss(7.2, false) }}>
+          <Dawn standalone={standalone} />
+        </Stage>
       </main>
       <footer className="bg-paper text-sm text-steel">
         <div className={cn(WRAP, "flex flex-wrap items-center justify-between gap-4 pt-8 pb-10")}>

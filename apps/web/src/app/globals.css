@@ -110,6 +110,65 @@
     background: var(--sky);
   }
 
+  /* Плавная смена разделов лендинга (landing-flow.tsx). Обёртки перекрываются на экран: раздел
+     стоит, пока следующий наезжает сверху. Без data-flow это обычная страница. */
+  .stage-dim {
+    display: none;
+  }
+
+  [data-flow] .stage {
+    position: relative;
+    margin-bottom: -100lvh;
+    pointer-events: none;
+  }
+
+  [data-flow] .stage:last-of-type {
+    margin-bottom: 0;
+  }
+
+  /* Запас именно блоком: padding родителя sticky не удерживает. */
+  [data-flow] .flow-day::after,
+  [data-flow] .stage:not(:last-of-type)::after {
+    display: block;
+    height: 100lvh;
+    content: "";
+  }
+
+  [data-flow] .flow-day {
+    margin-bottom: -100lvh;
+  }
+
+  /* Высокий раздел сначала прокручивается до конца, потом встаёт. */
+  [data-flow] .stage-pin {
+    position: sticky;
+    top: var(--pin, 0px);
+    pointer-events: auto;
+  }
+
+  [data-flow] .stage-sheet {
+    position: relative;
+    display: grid;
+    min-height: 100lvh;
+    overflow: clip;
+  }
+
+  [data-flow] .stage-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    min-width: 0;
+  }
+
+  [data-flow] .stage-dim {
+    position: absolute;
+    z-index: 5;
+    inset: 0;
+    display: block;
+    background: var(--ink);
+    opacity: 0;
+    pointer-events: none;
+  }
+
   body {
     background: var(--canvas);
     color: var(--ink);
