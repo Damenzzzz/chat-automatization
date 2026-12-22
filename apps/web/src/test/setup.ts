@@ -5,3 +5,6 @@ import { afterEach } from "vitest";
 afterEach(() => {
   cleanup();
 });
+
+// jsdom не умеет прокрутку
+Element.prototype.scrollIntoView ??= () => {};
