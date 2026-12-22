@@ -15,6 +15,7 @@ DISCOUNT_RE = re.compile(
     r"\d+\s*%|скидк\w*|жеңілдік\w*|промокод\w*|акци[яиюей]|распродаж\w*",
     re.IGNORECASE,
 )
+PERCENT_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*%")
 DEADLINE_RE = re.compile(
     r"только\s+сегодня|только\s+до\b|до\s+конца\s+(?:дня|недели|месяца)"
     r"|успейте\s+(?:до|за)|осталось\s+\d+\s*(?:дн|час)"
@@ -44,6 +45,8 @@ def verify_campaign_text(text: str, products: list[Product], occasion: str) -> l
         errors.append("word_amount")
     if DISCOUNT_RE.search(cleaned) and not DISCOUNT_RE.search(occasion):
         errors.append("invented_discount")
+    if set(PERCENT_RE.findall(cleaned)) - set(PERCENT_RE.findall(occasion)):
+        errors.append("invented_percent")
     if DEADLINE_RE.search(cleaned) and not DEADLINE_RE.search(occasion):
         errors.append("invented_deadline")
     return errors

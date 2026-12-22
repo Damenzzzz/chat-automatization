@@ -6,7 +6,11 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.db.session import tenant_session
 from app.llm.fake import FakeLLM
-from app.marketing.copy import CampaignTextRejectedError, suggest_campaign_text
+from app.marketing.copy import (
+    CampaignTextRejectedError,
+    suggest_campaign_text,
+    verify_campaign_text,
+)
 from tests.conftest import create_user
 
 
@@ -109,3 +113,10 @@ async def test_suggest_text_rejects_invented_discount_and_deadline(
                 session, tenant_id, llm_deadline, occasion="Привоз цветов", product_ids=[p1]
             )
     assert "invented_deadline" in exc.value.reasons
+
+
+def test_percent_must_come_from_the_occasion() -> None:
+    assert verify_campaign_text("Скидка 10% на всё", [], "Скидка 10 % к празднику") == []
+    assert verify_campaign_text("Скидка 30% на всё", [], "Скидка 10% к празднику") == [
+        "invented_percent"
+    ]
