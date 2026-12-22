@@ -105,6 +105,9 @@
      При «уменьшении движения» плавность отключает общее правило ниже. */
   html:has([data-landing]) {
     scroll-behavior: smooth;
+    /* Страницу нельзя оттянуть за край; где браузер всё же тянет, над сценой видно небо. */
+    overscroll-behavior-y: none;
+    background: var(--sky);
   }
 
   body {

@@ -89,6 +89,16 @@ test("ссылки шапки прокручивают к разделу пла�
   assert.match(html, /<html[^>]*data-scroll-behavior="smooth"/);
 });
 
+test("страницу нельзя оттянуть за край до белого фона", () => {
+  const styles = files
+    .filter((path) => path.endsWith(".css"))
+    .map((path) => readFileSync(path, "utf8"))
+    .join("\n");
+  const rule = styles.match(/html:has\(\[data-landing\]\)\s*\{([^}]*)\}/)?.[1] ?? "";
+  assert.match(rule, /overscroll-behavior-y:\s*none/);
+  assert.match(rule, /background:\s*var\(--sky\)/);
+});
+
 test("robots.txt и sitemap.xml указывают на satushy.app", () => {
   const robots = readFileSync(join(out, "robots.txt"), "utf8");
   assert.match(robots, /^Sitemap: https:\/\/satushy\.app\/sitemap\.xml$/m);
