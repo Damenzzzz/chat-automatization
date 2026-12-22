@@ -240,7 +240,7 @@ export function TendersView() {
   }
 
   return (
-    <Page className="max-w-5xl">
+    <Page className="max-w-6xl">
       <PageHeader
         title="Закупки"
         actions={
