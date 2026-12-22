@@ -170,8 +170,9 @@ async def _count(engine: AsyncEngine, sql: str, **params: Any) -> int:
 
 async def test_services_are_listed_with_defaults(client: AsyncClient, owner: uuid.UUID) -> None:
     services = {item["kind"]: item for item in (await client.get("/automations")).json()}
-    assert set(services) == {"digest", "stock", "followup", "lead_reminders"}
-    assert [kind for kind, item in services.items() if item["enabled"]] == ["lead_reminders"]
+    assert set(services) == {"digest", "stock", "followup", "lead_reminders", "tenders"}
+    enabled = [kind for kind, item in services.items() if item["enabled"]]
+    assert enabled == ["lead_reminders", "tenders"]
     assert services["digest"]["settings"]["hour"] == 9
     assert services["followup"]["settings"]["mode"] == "approve"
     assert services["stock"]["last_run"] is None
