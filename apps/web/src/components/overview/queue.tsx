@@ -8,7 +8,7 @@ import { CHANNEL_NAMES, customerName } from "@/components/dialogs/labels";
 import { NextStepButton } from "@/components/leads/lead-fields";
 import { useLeadEdit, type LeadRow } from "@/components/leads/use-lead";
 import { useSession } from "@/components/shell/session";
-import { timeLeft } from "@/components/tenders/tender-math";
+import { deadlineDate, timeLeft } from "@/components/tenders/tender-math";
 import { buttonVariants } from "@/components/ui/button";
 import { FormError, LoadError, Loading } from "@/components/ui/page";
 import { api } from "@/lib/api/client";
@@ -24,7 +24,7 @@ const MAX_LEADS = 3;
 const TENDER_HOURS = 72;
 const TENDER_WORK = ["new", "watching", "preparing"];
 
-type Figure = { value: string; unit: string };
+type Figure = { value: string; unit: string; note: string };
 
 function Row({
   urgent,
@@ -46,11 +46,14 @@ function Row({
         urgent ? "border-sun bg-sun-soft/40" : "border-transparent",
       )}
     >
-      <span className="flex items-baseline gap-1 self-start pt-0.5">
+      <span className="flex flex-col self-start pt-0.5">
         {figure ? (
           <>
-            <span className="display text-xl leading-none tnum">{figure.value}</span>
-            <span className="text-xs text-steel">{figure.unit}</span>
+            <span className="flex items-baseline gap-1">
+              <span className="display text-xl leading-none tnum">{figure.value}</span>
+              <span className="text-xs text-steel">{figure.unit}</span>
+            </span>
+            <span className="mt-0.5 text-xs text-steel">{figure.note}</span>
           </>
         ) : (
           <span
@@ -87,13 +90,14 @@ function Go({ href, primary, children }: { href: string; primary?: boolean; chil
 function waited(value: string | null | undefined): Figure | undefined {
   const text = waitedFor(value);
   const match = /^(\d+) (.+)$/.exec(text);
-  return match ? { value: match[1], unit: match[2] } : undefined;
+  return match ? { value: match[1], unit: match[2], note: "ждёт" } : undefined;
 }
 
 function NewLead({ source }: { source: LeadRow }) {
   const { lead, error, save } = useLeadEdit(source);
   return (
     <Row
+      figure={waited(lead.created_at)}
       title={
         <>
           {lead.contact_name || "Без имени"}
@@ -279,13 +283,18 @@ export function Queue({ range }: { range: Range }) {
           return (
             <Row
               key={lot.id}
-              figure={left && !left.over ? { value: left.value, unit: left.unit } : undefined}
-              title={`Закупка: ${lot.title}`}
-              text={
-                lot.amount_kzt !== null
-                  ? `Приём заявок скоро закончится, сумма лота ${money(lot.amount_kzt)}`
-                  : "Приём заявок скоро закончится"
+              figure={
+                left && !left.over
+                  ? { value: left.value, unit: left.unit, note: "осталось" }
+                  : undefined
               }
+              title={`Закупка: ${lot.title}`}
+              text={[
+                lot.deadline_at && `Приём заявок до ${deadlineDate(lot.deadline_at)}`,
+                lot.amount_kzt !== null && `сумма лота ${money(lot.amount_kzt)}`,
+              ]
+                .filter(Boolean)
+                .join(", ")}
             >
               <Go href={`/tenders?id=${lot.id}`}>Открыть лот</Go>
             </Row>
@@ -293,7 +302,12 @@ export function Queue({ range }: { range: Range }) {
         })}
         {questions > 0 && (
           <Row
-            title={`${questions} ${plural(questions, "вопрос", "вопроса", "вопросов")} бот не знал`}
+            figure={{
+              value: String(questions),
+              unit: "",
+              note: plural(questions, "вопрос", "вопроса", "вопросов"),
+            }}
+            title="Бот не знал ответа"
             text={top ? `Чаще всего: «${top.question}»` : "Ответьте один раз, и бот запомнит."}
           >
             <Go href="#unanswered">Научить бота</Go>
@@ -301,6 +315,7 @@ export function Queue({ range }: { range: Range }) {
         )}
         {low && (
           <Row
+            figure={{ value: String(days), unit: "дн", note: "хватит" }}
             title={`Баланса хватит примерно на ${days} дн.`}
             text={`На счёте ${money(balance.data?.balance_kzt)}. Пополните заранее, чтобы бот не остановился.`}
           >

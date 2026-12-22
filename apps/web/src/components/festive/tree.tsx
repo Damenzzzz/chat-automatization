@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import useSWR from "swr";
 
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,8 @@ import { cn } from "@/lib/utils";
 import { comingYear } from "./season";
 import { SLOTS, toySize } from "./tree-model";
 
-const TOYS = ["var(--sun)", "#ff7a6b", "var(--glow)", "#ffffff"];
+/** Игрушки — цвета лавки: солнце, гранат орнамента, небо, войлок. */
+const TOYS = ["var(--sun)", "var(--alert)", "var(--sky)", "var(--paper)"];
 
 function Star({ lit }: { lit: boolean }) {
   return (
@@ -21,31 +22,50 @@ function Star({ lit }: { lit: boolean }) {
       viewBox="0 0 24 24"
       aria-hidden
       className={cn(
-        "absolute top-[3%] left-1/2 size-9 -translate-x-1/2 transition-colors duration-700",
-        lit ? "text-sun" : "text-paper/25",
+        "absolute top-[1%] left-1/2 size-8 -translate-x-1/2 transition-colors duration-700 motion-reduce:transition-none",
+        lit ? "text-sun" : "text-haze",
       )}
     >
       <path
         fill="currentColor"
         d="M12 1.8l3 6.5 7.1.8-5.3 4.8 1.5 7-6.3-3.6-6.3 3.6 1.5-7L1.9 9.1 9 8.3z"
       />
+      <path fill="#000" fillOpacity={lit ? 0.12 : 0.06} d="M12 1.8l3 6.5 7.1.8-5.3 4.8L12 17.5z" />
     </svg>
   );
 }
 
+/** Ель гранями, как юрта в 3D: у каждого яруса светлая и тёмная сторона. */
 function Fir() {
+  const tiers = [
+    { top: 10, base: 40, half: 20 },
+    { top: 28, base: 62, half: 30 },
+    { top: 48, base: 86, half: 41 },
+  ];
   return (
     <svg viewBox="0 0 100 100" aria-hidden className="absolute inset-0 size-full">
-      <rect x="46" y="88" width="8" height="10" rx="1.5" fill="#7a5236" />
-      <path d="M50 50 92 86Q50 97 8 86Z" fill="#0f6b5c" />
-      <path d="M50 30 82 63Q50 73 18 63Z" fill="#128070" />
-      <path d="M50 11 71 40Q50 49 29 40Z" fill="#17957f" />
+      <path d="M8 97 30 90h40l22 7Z" fill="var(--haze)" />
+      <path d="M30 90h40l22 7H50Z" fill="var(--line)" />
+      <path d="M46 84h8v9h-8Z" fill="#7a5236" />
+      <path d="M50 84h4v9h-4Z" fill="#5e3f2a" />
+      {tiers.map(({ top, base, half }, index) => (
+        <g key={top}>
+          <path
+            d={`M50 ${top} L${50 - half} ${base} L50 ${base - 3}Z`}
+            fill={["#1fa58c", "#17957f", "#128070"][index]}
+          />
+          <path
+            d={`M50 ${top} L${50 + half} ${base} L50 ${base - 3}Z`}
+            fill={["#13806d", "#0f6b5c", "#0c5a4d"][index]}
+          />
+        </g>
+      ))}
     </svg>
   );
 }
 
 /** Ёлка на «Сегодня»: игрушка — выполненная заявка, звезда горит, когда новых заявок не осталось. */
-export function LeadTree() {
+export function LeadTree({ className }: { className?: string }) {
   const { data } = useSWR(
     `/leads?status=done&limit=${SLOTS.length}`,
     () => unwrap(api.GET("/leads", { params: { query: { status: "done", limit: SLOTS.length } } })),
@@ -53,6 +73,7 @@ export function LeadTree() {
   );
   const [active, setActive] = useState<string | null>(null);
   const tree = useRef<HTMLDivElement>(null);
+  const titleId = useId();
 
   if (!data) return null;
   const toys = data.items;
@@ -77,21 +98,24 @@ export function LeadTree() {
 
   return (
     <section
-      aria-labelledby="tree-title"
-      className="on-ink relative mb-4 grid grid-cols-1 items-center gap-x-6 overflow-hidden rounded-[16px] bg-night-2 p-6 text-paper sm:grid-cols-[minmax(0,1fr)_17rem] sm:p-8"
+      aria-labelledby={titleId}
+      className={cn(
+        "grid grid-cols-[minmax(0,1fr)_8.5rem] items-start gap-x-4 gap-y-3 panel p-5 sm:grid-cols-[minmax(0,1fr)_11rem] lg:grid-cols-1",
+        className,
+      )}
     >
-      <div>
-        <h2 id="tree-title" className="text-xl text-balance">
+      <div className="min-w-0 lg:order-2">
+        <h2 id={titleId} className="text-lg text-balance">
           {done > 0
             ? `На ёлке ${count(done)} ${plural(done, "выполненная заявка", "выполненные заявки", "выполненных заявок")}`
             : `Наряжаем ёлку к ${comingYear(new Date())} году`}
         </h2>
-        <p className="mt-2 max-w-md text-sm text-paper/75">
+        <p className="mt-1.5 text-sm text-steel">
           {done > 0
             ? "Каждая игрушка — заказ, который вы довели до конца. Чем крупнее заказ, тем больше игрушка."
             : "Отметьте первую заявку выполненной — и на ёлке появится игрушка."}
         </p>
-        <p className="mt-3 text-sm">
+        <p className="mt-2 text-sm">
           {waiting > 0 ? (
             <>
               Звезда загорится, когда вы разберёте{" "}
@@ -104,28 +128,30 @@ export function LeadTree() {
             "Новых заявок не осталось — звезда горит."
           )}
         </p>
-        <p aria-live="polite" className="mt-4 min-h-10 text-sm text-paper/75">
+        <p aria-live="polite" className="mt-2 min-h-5 text-sm text-steel">
           {shown && (
             <>
-              <span className="font-semibold text-paper">{shown.contact_name || "Без имени"}</span>
+              <span className="font-semibold text-ink">{shown.contact_name || "Без имени"}</span>
               {shown.total_kzt === null ? "" : `, ${money(shown.total_kzt)}`}
             </>
           )}
         </p>
-        <Button variant="glass" onClick={shake}>
-          Потрясти ёлку
-        </Button>
+        {toys.length > 0 && (
+          <Button variant="ghost" className="mt-1 -ml-3" onClick={shake}>
+            Потрясти ёлку
+          </Button>
+        )}
       </div>
       <div
         ref={tree}
-        className="relative mx-auto mt-4 aspect-square w-full max-w-68 origin-bottom sm:mt-0"
+        className="relative mx-auto aspect-square w-full max-w-52 origin-bottom lg:order-1"
       >
         <Fir />
         <Star lit={waiting === 0} />
         <ul>
           {toys.slice(0, SLOTS.length).map((lead, index) => {
             const slot = SLOTS[index];
-            const size = toySize(lead.total_kzt, max);
+            const size = toySize(lead.total_kzt, max) * 0.8;
             const label = [
               lead.contact_name || "Без имени",
               lead.total_kzt === null ? null : money(lead.total_kzt),
@@ -145,13 +171,16 @@ export function LeadTree() {
                   onPointerLeave={() => setActive(null)}
                   onFocus={() => setActive(lead.id)}
                   onBlur={() => setActive(null)}
-                  className="group flex size-9 -translate-x-1/2 -translate-y-1.5 justify-center pt-1.5"
+                  className="group flex size-8 -translate-x-1/2 -translate-y-1 flex-col items-center"
                 >
+                  <span aria-hidden className="h-1.5 w-px bg-ink/40" />
                   <span
                     data-toy
-                    className="block origin-top rounded-full shadow-[inset_-3px_-4px_6px_rgb(5_11_26/0.35)] transition-transform group-hover:scale-125"
+                    className="relative block origin-top rounded-full ring-1 ring-ink/15 transition-transform group-hover:scale-125 motion-reduce:transition-none motion-reduce:group-hover:scale-100"
                     style={{ width: size, height: size, background: TOYS[index % TOYS.length] }}
-                  />
+                  >
+                    <span className="absolute top-[22%] left-[24%] size-[22%] rounded-full bg-paper/70" />
+                  </span>
                 </Link>
               </li>
             );
