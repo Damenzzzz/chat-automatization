@@ -97,6 +97,9 @@ describe("describeStep", () => {
       "Голос распознан без подсказок каталога.",
     );
     expect(describeStep({ node: "transcribe", failed: true })?.tone).toBe("error");
+    expect(describeStep({ node: "campaign", delivered: true })?.text).toBe(
+      "Сообщение из раздела «Рассылки».",
+    );
   });
 
   it("показывает частичное списание при нехватке баланса", () => {
