@@ -111,7 +111,7 @@ async def crawl(
         lots: dict[str, PortalLot] = {}
         try:
             for keyword in search.keywords:
-                for lot in await source.search(SourceQuery(keyword=keyword)):
+                for lot in await source.search(SourceQuery(keyword=keyword, now=now)):
                     lots.setdefault(lot.external_id, lot)
         except SourceAccessError:
             result.denied = True

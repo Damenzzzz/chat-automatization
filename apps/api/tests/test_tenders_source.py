@@ -52,6 +52,10 @@ def source(handler: Any, **kwargs: Any) -> GoszakupSource:
     )
 
 
+def ask(keyword: str) -> SourceQuery:
+    return SourceQuery(keyword, now=datetime(2026, 12, 22, 9, tzinfo=UTC))
+
+
 def reply(lots: list[dict[str, Any]]) -> httpx.Response:
     return httpx.Response(200, json={"data": {"Lots": lots}})
 
@@ -63,11 +67,14 @@ async def test_reads_lots_with_money_in_whole_tenge() -> None:
         seen.append(request)
         return reply([lot(1)])
 
-    found = await source(handler).search(SourceQuery("бумага"))
+    found = await source(handler).search(ask("бумага"))
 
     assert seen[0].headers["authorization"] == "Bearer test-token"
     variables = json.loads(seen[0].content)["variables"]
-    assert variables["filter"] == {"nameDescriptionRu": "бумага"}
+    assert variables["filter"] == {
+        "nameDescriptionRu": "бумага",
+        "indexDate": ["2026-10-23", ""],
+    }
     assert len(found) == 1
     item = found[0]
     assert item.external_id == "1"
@@ -87,7 +94,10 @@ def test_amount_is_parsed_without_float_error() -> None:
 
 
 def test_kazakh_keyword_searches_kazakh_text() -> None:
-    assert lots_filter(SourceQuery("қағаз")) == {"nameDescriptionKz": "қағаз"}
+    assert lots_filter(ask("қағаз")) == {
+        "nameDescriptionKz": "қағаз",
+        "indexDate": ["2026-10-23", ""],
+    }
 
 
 def test_bad_rows_are_skipped() -> None:
@@ -108,7 +118,7 @@ async def test_pages_follow_last_id_and_stop_at_limit() -> None:
         start = variables.get("after") or 0
         return reply([lot(start + 1), lot(start + 2)])
 
-    found = await source(handler, page_size=2, max_pages=3).search(SourceQuery("бумага"))
+    found = await source(handler, page_size=2, max_pages=3).search(ask("бумага"))
 
     assert afters == [None, 2, 4]
     assert [item.external_id for item in found] == ["1", "2", "3", "4", "5", "6"]
@@ -122,7 +132,7 @@ async def test_short_page_ends_paging() -> None:
         calls += 1
         return reply([lot(1)])
 
-    await source(handler, page_size=2).search(SourceQuery("бумага"))
+    await source(handler, page_size=2).search(ask("бумага"))
     assert calls == 1
 
 
@@ -131,7 +141,7 @@ async def test_unauthorized_is_clear_error() -> None:
         return httpx.Response(401, text="Unauthorized")
 
     with pytest.raises(SourceAccessError, match="нет доступа"):
-        await source(handler).search(SourceQuery("бумага"))
+        await source(handler).search(ask("бумага"))
 
 
 async def test_retries_rate_limit_and_server_errors() -> None:
@@ -140,7 +150,7 @@ async def test_retries_rate_limit_and_server_errors() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return answers.pop(0)
 
-    found = await source(handler).search(SourceQuery("бумага"))
+    found = await source(handler).search(ask("бумага"))
     assert [item.external_id for item in found] == ["1"]
 
 
@@ -153,7 +163,7 @@ async def test_gives_up_after_retries() -> None:
         return httpx.Response(500)
 
     with pytest.raises(SourceError, match="500"):
-        await source(handler).search(SourceQuery("бумага"))
+        await source(handler).search(ask("бумага"))
     assert calls == 4
 
 
@@ -162,7 +172,7 @@ async def test_timeouts_are_retried_then_reported() -> None:
         raise httpx.ConnectTimeout("slow", request=request)
 
     with pytest.raises(SourceError, match="не отвечает"):
-        await source(handler).search(SourceQuery("бумага"))
+        await source(handler).search(ask("бумага"))
 
 
 async def test_graphql_errors_are_reported() -> None:
@@ -170,4 +180,21 @@ async def test_graphql_errors_are_reported() -> None:
         return httpx.Response(200, json={"errors": [{"message": "Unknown field"}], "data": None})
 
     with pytest.raises(SourceError, match="Unknown field"):
-        await source(handler).search(SourceQuery("бумага"))
+        await source(handler).search(ask("бумага"))
+
+
+async def test_stops_when_portal_says_there_is_no_next_page() -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        body = {
+            "data": {"Lots": [lot(calls * 10), lot(calls * 10 + 1)]},
+            "extensions": {"pageInfo": {"hasNextPage": calls < 2}},
+        }
+        return httpx.Response(200, json=body)
+
+    found = await source(handler, page_size=2, max_pages=5).search(ask("бумага"))
+    assert calls == 2
+    assert len(found) == 4

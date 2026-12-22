@@ -3,7 +3,7 @@ import json
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo
@@ -24,9 +24,13 @@ ANNOUNCE_URL = "https://goszakup.gov.kz/ru/announce/index/{trd_buy_id}"
 # Сумму и места поставки тоже проверяем у себя: смысл фильтров amount и plnPointKatoList
 # (диапазон или список, префикс или точный код) схема не описывает.
 OPEN_LOT_STATUS_IDS: tuple[int, ...] = ()
+# Порядок выдачи не описан: без нижней границы первые страницы могут занять старые лоты.
+# Открытый диапазон «с даты» в indexDate и pageInfo в extensions взяты из работающих
+# сторонних клиентов портала, в схеме их нет.
+LOOKBACK = timedelta(days=60)
 
 PAGE_SIZE = 100
-MAX_PAGES = 5
+MAX_PAGES = 10
 RETRIES = 3
 TIMEOUT = httpx.Timeout(20.0, connect=5.0)
 KAZAKH_LETTERS = re.compile("[әғқңөұүһі]", re.IGNORECASE)
@@ -58,6 +62,7 @@ class SourceAccessError(SourceError):
 @dataclass(frozen=True)
 class SourceQuery:
     keyword: str
+    now: datetime
 
 
 @dataclass(frozen=True)
@@ -196,10 +201,18 @@ def parse_lot(raw: dict[str, Any]) -> PortalLot | None:
 def lots_filter(query: SourceQuery) -> dict[str, Any]:
     kazakh = KAZAKH_LETTERS.search(query.keyword)
     field_name = "nameDescriptionKz" if kazakh else "nameDescriptionRu"
-    result: dict[str, Any] = {field_name: query.keyword}
+    since = (query.now - LOOKBACK).astimezone(PORTAL_TZ).date().isoformat()
+    result: dict[str, Any] = {field_name: query.keyword, "indexDate": [since, ""]}
     if OPEN_LOT_STATUS_IDS:
         result["refLotStatusId"] = list(OPEN_LOT_STATUS_IDS)
     return result
+
+
+def has_next(body: dict[str, Any], full_page: bool) -> bool:
+    extensions = body.get("extensions")
+    info = extensions.get("pageInfo") if isinstance(extensions, dict) else None
+    known = info.get("hasNextPage") if isinstance(info, dict) else None
+    return known if isinstance(known, bool) else full_page
 
 
 class GoszakupSource:
@@ -222,7 +235,7 @@ class GoszakupSource:
         self.max_pages = max_pages
         self.sleep = sleep
 
-    async def _post(self, client: httpx.AsyncClient, payload: dict[str, Any]) -> Any:
+    async def _post(self, client: httpx.AsyncClient, payload: dict[str, Any]) -> dict[str, Any]:
         for attempt in range(RETRIES + 1):
             try:
                 response = await client.post(self.url, json=payload)
@@ -250,7 +263,7 @@ class GoszakupSource:
                 first = body["errors"][0] if isinstance(body["errors"], list) else {}
                 message = first.get("message") if isinstance(first, dict) else None
                 raise SourceError(f"ошибка запроса: {clean(message, 200) or 'без описания'}")
-            return body.get("data")
+            return body
         raise SourceError("портал не отвечает")  # pragma: no cover
 
     async def search(self, query: SourceQuery) -> list[PortalLot]:
@@ -264,7 +277,8 @@ class GoszakupSource:
                 variables: dict[str, Any] = {"filter": lots_filter(query), "limit": self.page_size}
                 if after is not None:
                     variables["after"] = after
-                data = await self._post(client, {"query": LOTS_QUERY, "variables": variables})
+                body = await self._post(client, {"query": LOTS_QUERY, "variables": variables})
+                data = body.get("data")
                 page = data.get("Lots") if isinstance(data, dict) else None
                 if not isinstance(page, list) or not page:
                     break
@@ -277,9 +291,11 @@ class GoszakupSource:
                     lot = parse_lot(raw)
                     if lot is not None:
                         found.setdefault(lot.external_id, lot)
-                if len(page) < self.page_size or not ids or ids[-1] == after:
+                if not has_next(body, len(page) >= self.page_size) or not ids or ids[-1] == after:
                     break
                 after = ids[-1]
+            else:
+                log.warning("tenders.source_truncated", pages=self.max_pages, found=len(found))
         return list(found.values())
 
 
