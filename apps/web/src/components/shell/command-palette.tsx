@@ -1,6 +1,6 @@
 "use client";
 
-import { Search } from "lucide-react";
+import { CornerDownLeft, LoaderCircle, Search, X, type LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import useSWR from "swr";
@@ -17,7 +17,14 @@ import { useSession } from "./session";
 const EVENT = "satushy:palette";
 const MIN_QUERY = 2;
 
-type Entry = { group: string; label: string; hint?: string; href: string };
+type Entry = {
+  group: string;
+  label: string;
+  hint?: string;
+  aside?: string;
+  href: string;
+  icon?: LucideIcon;
+};
 
 const ACTIONS: (Entry & { ownerOnly?: boolean })[] = [
   { group: "Действия", label: "Пополнить баланс", href: "/balance", ownerOnly: true },
@@ -39,6 +46,7 @@ export function openPalette() {
 
 export function CommandPalette() {
   const dialog = useRef<HTMLDialogElement>(null);
+  const list = useRef<HTMLUListElement>(null);
   const router = useRouter();
   const { isOwner, isAdmin } = useSession();
   const [open, setOpen] = useState(false);
@@ -87,11 +95,18 @@ export function CommandPalette() {
     () => unwrap(api.GET("/conversations", { params: { query: { q, limit: 5 } } })),
     { keepPreviousData: true },
   );
+  const customers = useSWR(
+    searching && !isAdmin ? `/customers?palette=${q}` : null,
+    () => unwrap(api.GET("/customers", { params: { query: { q, limit: 5 } } })),
+    { keepPreviousData: true },
+  );
+  const loading = searching && (products.isLoading || dialogs.isLoading || customers.isLoading);
+  const failed = searching && Boolean(products.error || dialogs.error || customers.error);
 
   const entries = useMemo(() => {
     const needle = q.toLowerCase();
-    const sections = visibleNavGroups({ isOwner, isAdmin }).flatMap<Entry>(({ items }) =>
-      items.map(({ href, label }) => ({ href, label, group: "Разделы" })),
+    const sections = visibleNavGroups({ isOwner, isAdmin }).flatMap<Entry>(({ label, items }) =>
+      items.map(({ href, label: name, icon }) => ({ href, label: name, icon, group: label })),
     );
     const actions = ACTIONS.filter((action) => !isAdmin && (!action.ownerOnly || isOwner));
     const pages = [...sections, ...actions].filter((page) =>
@@ -102,8 +117,17 @@ export function CommandPalette() {
       ...(products.data?.items ?? []).map((item) => ({
         group: "Товары",
         label: item.name,
-        hint: [money(item.price), item.sku].filter(Boolean).join(" · "),
+        hint: item.sku ?? undefined,
+        aside: item.price !== null && item.price !== undefined ? money(item.price) : undefined,
         href: `/products?q=${encodeURIComponent(item.sku ?? item.name)}`,
+      })),
+      ...(customers.data?.items ?? []).map((row) => ({
+        group: "Покупатели",
+        label: row.name || row.phone || "Без имени",
+        hint: row.name && row.phone ? row.phone : undefined,
+        href: row.last_conversation_id
+          ? `/dialogs?id=${row.last_conversation_id}`
+          : `/customers?q=${encodeURIComponent(row.phone ?? row.name ?? "")}`,
       })),
       ...(dialogs.data?.items ?? []).map((row) => ({
         group: "Диалоги",
@@ -113,7 +137,13 @@ export function CommandPalette() {
       })),
     ];
     return [...found, ...pages];
-  }, [q, searching, isOwner, isAdmin, products.data, dialogs.data]);
+  }, [q, searching, isOwner, isAdmin, products.data, dialogs.data, customers.data]);
+
+  useEffect(() => {
+    list.current
+      ?.querySelector<HTMLElement>(`#palette-${active}`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [active]);
 
   function close() {
     dialog.current?.close();
@@ -130,6 +160,9 @@ export function CommandPalette() {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
       setActive((value) => (value + step + entries.length) % Math.max(entries.length, 1));
+    } else if (event.key === "Home" || event.key === "End") {
+      event.preventDefault();
+      setActive(event.key === "Home" ? 0 : Math.max(entries.length - 1, 0));
     } else if (event.key === "Enter") {
       event.preventDefault();
       go(entries[active]);
@@ -144,10 +177,13 @@ export function CommandPalette() {
       onClick={(event) => {
         if (event.target === dialog.current) close();
       }}
-      className="m-auto mt-[10vh] w-[min(36rem,calc(100vw-2rem))] max-w-none overflow-hidden panel p-0 text-ink"
+      className={cn(
+        "m-auto mt-[12vh] flex max-h-[min(40rem,76vh)] w-[min(40rem,calc(100vw-2rem))] max-w-none animate-sheet flex-col overflow-hidden rounded-[28px] bg-paper p-0 text-ink",
+        "max-sm:mt-0 max-sm:h-dvh max-sm:max-h-none max-sm:w-full max-sm:rounded-none",
+      )}
     >
-      <div className="flex items-center gap-3 border-b border-line px-4">
-        <Search className="size-4 shrink-0 text-steel" aria-hidden />
+      <div className="flex items-center gap-3 border-b border-line px-5 sm:px-6">
+        <Search className="size-5 shrink-0 text-steel" aria-hidden />
         <label htmlFor="palette-search" className="sr-only">
           Что найти
         </label>
@@ -157,50 +193,106 @@ export function CommandPalette() {
           value={input}
           onChange={(event) => setInput(event.target.value)}
           onKeyDown={keydown}
-          placeholder="Товар, покупатель, текст сообщения или раздел"
-          className="min-h-12 min-w-0 flex-1 bg-transparent outline-none"
+          placeholder="Товар, покупатель или раздел"
+          className="min-h-16 min-w-0 flex-1 bg-transparent text-xl outline-none placeholder:text-steel/80 sm:min-h-[4.5rem]"
           role="combobox"
           aria-expanded="true"
           aria-controls="palette-results"
           aria-activedescendant={entries[active] ? `palette-${active}` : undefined}
         />
-        <kbd className="rounded border border-line px-1.5 text-[11px] text-steel">Esc</kbd>
+        {loading && (
+          <LoaderCircle className="size-5 shrink-0 animate-spin text-steel" aria-hidden />
+        )}
+        <button
+          type="button"
+          onClick={close}
+          aria-label="Закрыть"
+          className="-mr-2 flex size-11 shrink-0 items-center justify-center rounded-md text-steel hover:bg-mist hover:text-ink sm:hidden"
+        >
+          <X className="size-5" aria-hidden />
+        </button>
+        <kbd className="hidden rounded-sm bg-mist px-1.5 py-0.5 text-xs text-steel sm:block">
+          Esc
+        </kbd>
       </div>
-      <ul id="palette-results" role="listbox" className="max-h-[55vh] overflow-y-auto py-2">
-        {entries.length === 0 && (
-          <li className="px-4 py-6 text-sm text-steel">
-            Ничего не нашлось. Попробуйте артикул, имя или слово из переписки.
+      <p role="status" className="sr-only">
+        {loading ? "Ищем" : searching ? `Найдено: ${entries.length}` : ""}
+      </p>
+      <ul
+        ref={list}
+        id="palette-results"
+        role="listbox"
+        aria-label="Результаты"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3 sm:px-3"
+      >
+        {failed && (
+          <li className="px-3 pt-3 text-sm text-alert">
+            Поиск по товарам и диалогам не ответил. Разделы ниже работают.
           </li>
         )}
-        {entries.map((entry, index) => (
-          <li key={`${entry.group}-${entry.href}-${index}`} role="presentation">
-            {entry.group !== entries[index - 1]?.group && (
-              <p className="px-4 pt-2 pb-1 text-[11px] font-medium tracking-wide text-steel uppercase">
-                {entry.group}
-              </p>
-            )}
-            <button
-              type="button"
-              id={`palette-${index}`}
-              role="option"
-              aria-selected={index === active}
-              onMouseEnter={() => setActive(index)}
-              onClick={() => go(entry)}
-              className={cn(
-                "flex min-h-10 w-full items-baseline justify-between gap-4 px-4 py-2 text-left text-sm",
-                index === active && "bg-sky-soft",
-              )}
-            >
-              <span className="min-w-0 truncate">{entry.label}</span>
-              {entry.hint && (
-                <span className="max-w-[50%] shrink-0 truncate text-xs text-steel tnum">
-                  {entry.hint}
-                </span>
-              )}
-            </button>
+        {entries.length === 0 && !loading && (
+          <li className="px-3 py-8">
+            <p className="display text-lg">Ничего не нашлось</p>
+            <p className="mt-1 text-sm text-steel">
+              Попробуйте артикул, телефон покупателя или слово из переписки.
+            </p>
           </li>
-        ))}
+        )}
+        {entries.map((entry, index) => {
+          const Icon = entry.icon;
+          return (
+            <li key={`${entry.group}-${entry.href}-${index}`} role="presentation">
+              {entry.group !== entries[index - 1]?.group && (
+                <p
+                  role="presentation"
+                  className="px-3 pt-4 pb-1.5 text-[13px] font-semibold text-steel"
+                >
+                  {entry.group}
+                </p>
+              )}
+              <button
+                type="button"
+                id={`palette-${index}`}
+                role="option"
+                aria-selected={index === active}
+                tabIndex={-1}
+                onMouseMove={() => setActive(index)}
+                onClick={() => go(entry)}
+                className={cn(
+                  "group flex min-h-12 w-full items-center gap-3 rounded-md px-3 py-1.5 text-left sm:min-h-10",
+                  index === active ? "bg-sky-soft" : "hover:bg-mist",
+                )}
+              >
+                {Icon && <Icon className="size-[18px] shrink-0 text-steel" aria-hidden />}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{entry.label}</span>
+                  {entry.hint && (
+                    <span className="block truncate text-sm text-steel">{entry.hint}</span>
+                  )}
+                </span>
+                {entry.aside && (
+                  <span className="shrink-0 text-sm font-semibold tnum">{entry.aside}</span>
+                )}
+                <CornerDownLeft
+                  className={cn(
+                    "size-4 shrink-0 text-steel",
+                    index === active ? "max-sm:hidden" : "invisible",
+                  )}
+                  aria-hidden
+                />
+              </button>
+            </li>
+          );
+        })}
       </ul>
+      <p className="hidden gap-5 border-t border-line px-6 py-3 text-xs text-steel sm:flex">
+        <span>
+          <kbd className="font-sans font-semibold text-ink">↑ ↓</kbd> выбрать
+        </span>
+        <span>
+          <kbd className="font-sans font-semibold text-ink">Enter</kbd> открыть
+        </span>
+      </p>
     </dialog>
   );
 }
