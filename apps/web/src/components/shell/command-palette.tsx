@@ -178,7 +178,7 @@ export function CommandPalette() {
         if (event.target === dialog.current) close();
       }}
       className={cn(
-        "m-auto mt-[12vh] flex max-h-[min(40rem,76vh)] w-[min(40rem,calc(100vw-2rem))] max-w-none animate-sheet flex-col overflow-hidden rounded-[28px] bg-paper p-0 text-ink",
+        "m-auto mt-[12vh] max-h-[min(40rem,76vh)] w-[min(40rem,calc(100vw-2rem))] max-w-none animate-sheet flex-col overflow-hidden rounded-[28px] bg-paper p-0 text-ink open:flex",
         "max-sm:mt-0 max-sm:h-dvh max-sm:max-h-none max-sm:w-full max-sm:rounded-none",
       )}
     >
