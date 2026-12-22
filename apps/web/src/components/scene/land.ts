@@ -16,6 +16,7 @@ import {
   SphereGeometry,
 } from "three";
 
+import { bake } from "./bake";
 import type { Daylight } from "./daylight";
 import { COLORS, type Felt } from "./felt";
 
@@ -185,6 +186,7 @@ export function buildLand(felt: Felt): Land {
     }
     cloud.position.set(x, y, z);
     cloud.scale.setScalar(size);
+    bake(cloud);
     clouds.push(cloud);
     group.add(cloud);
   }
@@ -205,6 +207,8 @@ export function buildLand(felt: Felt): Land {
     tuft.scale.setScalar(0.7 + random() * 0.7);
     group.add(tuft);
   }
+
+  bake(group, [dome, sun, moon, ...clouds]);
 
   return {
     group,
