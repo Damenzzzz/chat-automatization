@@ -162,7 +162,7 @@ export function CampaignDetail({
         <Section title="Итоги рассылки">
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
             <MetricCard label="Отправлено" value={count(stats.sent)} />
-            <MetricCard label="Не доставлено" value={count(stats.failed)} />
+            <MetricCard label="Не дошло или неизвестно" value={count(stats.failed)} />
             <MetricCard label="Пропущено" value={count(stats.skipped)} />
             <MetricCard label="Ответили за 3 дня после рассылки" value={count(stats.replied_3d)} />
             <MetricCard

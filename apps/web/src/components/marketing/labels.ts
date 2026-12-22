@@ -5,7 +5,7 @@ export const CAMPAIGN_STATUS: Record<string, string> = {
   draft: "Черновик",
   scheduled: "Запланирована",
   sending: "Отправляется",
-  done: "Отправлена",
+  done: "Завершена",
   cancelled: "Остановлена",
 };
 
