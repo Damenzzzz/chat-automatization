@@ -73,6 +73,8 @@ async def test_find_slots_starts_after_lead_time(
     first = found.result["slots"][0]
     assert (first["date"], first["times"][0], first["staff"]) == ("2026-12-22", "10:00", "Айгуль")
     assert "примеры" in found.result["note"]
+    assert len({s["date"] for s in found.result["slots"]}) == 3
+    assert max(t for s in found.result["slots"] for t in s["times"]) >= "17:00"
     assert {c["type"] for c in found.context} == {"product", "slot"}
 
     evening = await box.find_slots("Окрашивание", date=TOMORROW, part_of_day="evening")

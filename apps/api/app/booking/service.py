@@ -36,6 +36,7 @@ from app.models.booking import ACTIVE_STATUSES
 OVERLAP = "no_overlap"
 WEEKDAYS = ("пн", "вт", "ср", "чт", "пт", "сб", "вс")
 MAX_SCAN_DAYS = 62
+SAMPLE_DAYS = 3
 
 
 @dataclass(frozen=True)
@@ -206,7 +207,8 @@ async def find_slots(
     calendar = await load_calendar(session, [s.id for s in staff], start, end, skip=skip)
     found: list[Slot] = []
     current = first
-    while current <= final and len(found) < limit:
+    days_found = 0
+    while current <= final and (len(found) < limit or days_found < SAMPLE_DAYS):
         seen: dict[datetime, Slot] = {}
         for person in staff:
             for moment in free_starts(
@@ -223,25 +225,28 @@ async def find_slots(
                 ends = moment + timedelta(minutes=duration_min)
                 seen.setdefault(moment, Slot(person.id, person.name, moment, ends))
         found += [seen[k] for k in sorted(seen)]
+        days_found += bool(seen)
         current += timedelta(days=1)
     return spread(found, limit)
 
 
 def spread(slots: list[Slot], limit: int) -> list[Slot]:
-    """Не больше `limit` вариантов, по возможности из разных дней."""
+    """Не больше `limit` вариантов: из разных дней и из разного времени дня."""
     if len(slots) <= limit:
         return slots
     by_day: dict[date, list[Slot]] = defaultdict(list)
     for slot in slots:
         by_day[slot.starts_at.date()].append(slot)
-    picked: list[Slot] = []
-    while len(picked) < limit:
-        for day in sorted(by_day):
-            if by_day[day] and len(picked) < limit:
-                picked.append(by_day[day].pop(0))
-        if not any(by_day.values()):
-            break
-    return sorted(picked, key=lambda s: s.starts_at)
+    days = [by_day[day] for day in sorted(by_day)][:limit]
+    share, extra = divmod(limit, len(days))
+    return [slot for i, day in enumerate(days) for slot in evenly(day, share + (i < extra))]
+
+
+def evenly(slots: list[Slot], count: int) -> list[Slot]:
+    if len(slots) <= count or count < 2:
+        return slots[:count]
+    step = (len(slots) - 1) / (count - 1)
+    return [slots[round(i * step)] for i in range(count)]
 
 
 class SlotTakenError(Exception):
