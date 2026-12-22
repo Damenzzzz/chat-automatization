@@ -1,9 +1,14 @@
 "use client";
 
+import { useMemo, type ReactNode } from "react";
 import useSWR from "swr";
 
-import { buildDome, type Tone } from "@/components/dome/dome-model";
-import { ShopDome } from "@/components/dome/shop-dome";
+import { isDark } from "@/components/scene/daylight";
+import { gather, lastMessage } from "@/components/scene/guests";
+import { displayFor, type GuestTone } from "@/components/scene/layout";
+import { ShopSceneView, TONE_DOT } from "@/components/scene/shop-scene-view";
+import { useNarrow } from "@/components/scene/use-narrow";
+import { useShopHour } from "@/components/scene/use-shop-hour";
 import { useSession } from "@/components/shell/session";
 import { LoadError } from "@/components/ui/page";
 import { api } from "@/lib/api/client";
@@ -11,11 +16,11 @@ import { unwrap } from "@/lib/api/errors";
 import { count, plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-const LEGEND: { tone: Tone; label: string; dot: string }[] = [
-  { tone: "waiting", label: "Ждут вас", dot: "bg-sun" },
-  { tone: "bot", label: "Ведёт бот", dot: "bg-glow" },
-  { tone: "human", label: "Ведёт менеджер", dot: "bg-paper" },
-  { tone: "done", label: "Заказ выполнен", dot: "bg-teal" },
+const LEGEND: { tone: GuestTone; label: string }[] = [
+  { tone: "waiting", label: "Ждут вас" },
+  { tone: "bot", label: "Ведёт бот" },
+  { tone: "human", label: "Ведёт менеджер" },
+  { tone: "done", label: "Заказ выполнен" },
 ];
 
 function headline(waiting: number, total: number): string {
@@ -25,72 +30,96 @@ function headline(waiting: number, total: number): string {
   return total > 0 ? "Бот справляется сам" : "Пока тихо";
 }
 
-export function Now() {
-  const { shop } = useSession();
+export function Now({ children }: { children?: ReactNode }) {
+  const { shop, me } = useSession();
+  const hour = useShopHour() ?? 11;
+  const narrow = useNarrow();
   const { data, error, mutate } = useSWR(
     "/conversations?now",
     () => unwrap(api.GET("/conversations", { params: { query: { limit: 100 } } })),
     { refreshInterval: 60_000 },
   );
-  const dome = buildDome(data?.items ?? []);
-  const total = dome.beads.length;
-  const waiting = dome.totals.waiting;
+  const demo = me?.demo ?? false;
+  const crowd = useMemo(() => {
+    const rows = data?.items ?? [];
+    return gather(rows, demo ? lastMessage(rows) : undefined);
+  }, [data, demo]);
+  const total = Object.values(crowd.totals).reduce((sum, value) => sum + value, 0);
+  const dark = isDark(hour);
+  const bubbles = crowd.guests
+    .filter((guest) => guest.tone === "waiting" && guest.note)
+    .slice(0, 1)
+    .map((guest) => ({ id: guest.id, text: guest.note.slice(0, 90) }));
 
   return (
-    <section
-      aria-labelledby="now-title"
-      className="on-ink relative mb-4 grid grid-cols-1 overflow-hidden rounded-[24px] bg-night text-paper lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]"
-    >
-      <div
-        aria-hidden
-        className="aurora top-[-10rem] right-[-4rem] h-80 w-80 animate-aurora-a bg-sky/30"
+    <section aria-labelledby="now-title" className="relative isolate">
+      <ShopSceneView
+        guests={crowd.guests}
+        hour={hour}
+        display={displayFor(shop?.niche)}
+        framing={narrow ? { x: 0.1, y: 0.2, distance: 19 } : { x: 0.17, y: 0.04, distance: 13.5 }}
+        bubbles={bubbles}
+        label="Лавка магазина: покупатели за сутки. Стрелки поворачивают."
+        hrefOf={(guest) => `/dialogs?id=${guest.id}`}
+        className="h-[31rem] max-sm:pt-0 lg:h-[30rem]"
+        fallback={
+          <ul
+            aria-label="Лавка магазина: покупатели по каналам"
+            className="flex h-full flex-wrap content-end gap-2 bg-sky p-6"
+          >
+            {crowd.channels.map((channel) => (
+              <li key={channel.key} className="rounded-full bg-paper px-3 py-1.5 text-sm">
+                {channel.label} <span className="font-semibold tnum">{count(channel.count)}</span>
+              </li>
+            ))}
+          </ul>
+        }
       />
       <div
-        aria-hidden
         className={cn(
-          "aurora bottom-[-10rem] left-[-6rem] h-72 w-72 animate-aurora-b",
-          waiting > 0 ? "bg-sun/20" : "bg-teal/15",
+          "pointer-events-none absolute inset-x-0 top-0 z-[2] px-4 pt-6 sm:px-8 sm:pt-8",
+          dark ? "text-paper" : "text-ink",
         )}
-      />
-      <div className="relative flex flex-col p-6 sm:p-8">
-        <p className="text-sm text-paper/60">Сейчас в магазине</p>
-        <h2
+      >
+        <h1
           id="now-title"
-          className="mt-1 text-[1.75rem] leading-tight text-balance sm:text-[2.25rem]"
+          className="max-w-[11ch] text-[2.25rem] leading-[1.02] font-extrabold sm:text-[3.25rem]"
         >
-          {data ? headline(waiting, total) : error ? "Не видно, кто пишет" : "Смотрим, кто пишет"}
-        </h2>
-        <p className="mt-2 max-w-sm text-sm text-paper/70">
+          {data
+            ? headline(crowd.totals.waiting, total)
+            : error
+              ? "Не видно, кто пишет"
+              : "Смотрим, кто пишет"}
+        </h1>
+        <p className="mt-3 max-w-[17rem] text-sm font-medium sm:max-w-xs sm:text-base">
           {shop?.bot_paused
             ? "Бот на паузе: новые сообщения ждут менеджера."
             : total > 0
-              ? "Каждая точка — покупатель за последние сутки. Чем выше точка, тем ближе он к заказу."
-              : "Когда покупатель напишет, он появится здесь точкой и начнёт подниматься к заказу."}
+              ? "Нажмите на покупателя, чтобы открыть разговор."
+              : "Когда покупатель напишет, он подойдёт к прилавку."}
         </p>
-        {error ? (
+        {children && <div className="pointer-events-auto mt-1 text-sm">{children}</div>}
+      </div>
+      {error ? (
+        <div className="absolute inset-x-4 bottom-4 z-[3] sm:inset-x-8">
           <LoadError error={error} retry={() => void mutate()} />
-        ) : (
-          <dl className="mt-5 grid max-w-sm grid-cols-2 gap-x-6 gap-y-2 text-sm">
-            {LEGEND.map(({ tone, label, dot }) => (
-              <div key={tone} className="flex items-center gap-2">
-                <span aria-hidden className={cn("size-2 shrink-0 rounded-full", dot)} />
-                <dt className="flex-1 text-paper/70">{label}</dt>
-                <dd className="font-semibold tnum">{count(dome.totals[tone])}</dd>
+        </div>
+      ) : (
+        <div className="relative z-[2] -mt-9 max-w-6xl px-4 sm:px-8">
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-xl bg-paper px-5 py-4 text-sm sm:flex sm:flex-wrap sm:px-7 sm:py-5">
+            {LEGEND.map(({ tone, label }) => (
+              <div key={tone} className="flex items-baseline gap-2.5 sm:flex-1">
+                <span
+                  aria-hidden
+                  className={cn("size-3 shrink-0 self-center rounded-full", TONE_DOT[tone])}
+                />
+                <dt className="order-2 text-steel">{label}</dt>
+                <dd className="display text-xl tnum">{count(crowd.totals[tone])}</dd>
               </div>
             ))}
           </dl>
-        )}
-        <p className="mt-auto pt-6 text-xs text-paper/50 max-lg:hidden">
-          Потяните шаңырақ, чтобы повернуть. Нажмите на точку, чтобы увидеть покупателя.
-        </p>
-      </div>
-      <ShopDome
-        beads={dome.beads}
-        sectors={dome.sectors}
-        label="Шаңырақ магазина: покупатели по каналам. Стрелки поворачивают."
-        hrefOf={(bead) => `/dialogs?id=${bead.id}`}
-        className="h-[19rem] sm:h-[22rem] lg:h-auto lg:min-h-[23rem]"
-      />
+        </div>
+      )}
     </section>
   );
 }

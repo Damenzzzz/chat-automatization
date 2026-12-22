@@ -7,6 +7,8 @@ import { Suspense, useEffect, useId, useRef, useState, type ReactNode } from "re
 import useSWR, { SWRConfig } from "swr";
 
 import { FestiveLayer, FestiveToggle } from "@/components/festive/festive-shell";
+import { isDark } from "@/components/scene/daylight";
+import { useShopHour } from "@/components/scene/use-shop-hour";
 import { LoadError } from "@/components/ui/page";
 import { api } from "@/lib/api/client";
 import { ApiError, errorText, unwrap } from "@/lib/api/errors";
@@ -86,9 +88,9 @@ function BotSwitch() {
   }
 
   return (
-    <div className="mx-3 mb-3 rounded-lg border border-paper/10 bg-white/[0.04] p-3 text-xs text-paper/70 short:flex short:flex-wrap short:items-center short:justify-between short:gap-x-2 short:py-1.5">
-      <p className="flex items-center gap-2 text-sm font-medium text-paper">
-        <span aria-hidden className={cn("size-2 rounded-full", paused ? "bg-sun" : "bg-teal")} />
+    <div className="mx-3 mb-3 rounded-lg bg-frame-hover p-3 text-xs text-frame-muted short:flex short:flex-wrap short:items-center short:justify-between short:gap-x-2 short:py-1.5">
+      <p className="flex items-center gap-2 text-sm font-semibold text-frame-ink">
+        <span aria-hidden className={cn("size-2.5 rounded-full", paused ? "bg-sun" : "bg-paper")} />
         {paused ? "Бот на паузе" : "Бот отвечает"}
       </p>
       <p className="mt-1 short:hidden">
@@ -101,7 +103,7 @@ function BotSwitch() {
           onClick={() => void toggle()}
           aria-label={action}
           title={action}
-          className="mt-2 flex min-h-9 items-center gap-1.5 rounded-md text-sm font-medium text-paper underline-offset-2 hover:underline disabled:opacity-60 short:mt-0 short:min-w-9 short:justify-center"
+          className="mt-2 flex min-h-9 items-center gap-1.5 rounded-md text-sm font-medium text-frame-ink underline-offset-2 hover:underline disabled:opacity-60 short:mt-0 short:min-w-9 short:justify-center"
         >
           {paused ? (
             <Play className="size-3.5" aria-hidden />
@@ -111,7 +113,7 @@ function BotSwitch() {
           <span className="short:hidden">{action}</span>
         </button>
       )}
-      {failed && <p className="mt-1 text-sun">{failed}</p>}
+      {failed && <p className="mt-1 font-medium text-frame-ink">{failed}</p>}
     </div>
   );
 }
@@ -135,11 +137,13 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
         <button
           type="button"
           onClick={openPalette}
-          className="flex min-h-11 w-full items-center gap-3 rounded-md border border-paper/10 bg-white/[0.04] px-3 text-sm text-paper/60 hover:border-paper/25 hover:text-paper sm:min-h-10"
+          className="flex min-h-11 w-full items-center gap-3 rounded-md bg-frame-hover px-3 text-sm text-frame-muted hover:text-frame-ink sm:min-h-10"
         >
           <Search className="size-4 shrink-0" aria-hidden />
           <span className="flex-1 text-left">Поиск</span>
-          <kbd className="rounded border border-paper/15 px-1.5 text-[11px] max-lg:hidden">⌘K</kbd>
+          <kbd className="rounded border border-frame-line px-1.5 text-[11px] max-lg:hidden">
+            ⌘K
+          </kbd>
         </button>
       </div>
       <nav
@@ -150,7 +154,7 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
           const labelId = `${navId}-${id}`;
           return (
             <div key={id}>
-              <p id={labelId} className="mb-1 px-3 text-xs font-medium text-paper/60">
+              <p id={labelId} className="mb-1 px-3 text-xs font-medium text-frame-muted">
                 {label}
               </p>
               <ul aria-labelledby={labelId} className="flex flex-col gap-0.5">
@@ -165,8 +169,8 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
                         className={cn(
                           "flex min-h-11 items-center gap-3 rounded-md px-3 text-sm transition-colors sm:min-h-10",
                           active
-                            ? "bg-white/10 font-semibold text-paper [&>svg]:text-glow"
-                            : "text-paper/70 hover:bg-white/[0.07] hover:text-paper",
+                            ? "bg-paper font-semibold text-ink [&>svg]:text-sky-deep"
+                            : "text-frame-ink hover:bg-frame-hover",
                         )}
                       >
                         <Icon className="size-4 shrink-0" aria-hidden />
@@ -183,9 +187,9 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
         })}
       </nav>
       <BotSwitch />
-      <div className="relative border-t border-paper/10 px-3 py-3">
+      <div className="relative border-t border-frame-line px-3 py-3">
         <div className="flex items-center justify-between gap-2 pl-3">
-          <p className="truncate text-sm font-medium text-paper">
+          <p className="truncate text-sm font-semibold text-frame-ink">
             {shop?.name ?? me?.tenant_name ?? ""}
           </p>
           <FestiveToggle className="-my-2 sm:size-9" />
@@ -193,7 +197,7 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
         <button
           type="button"
           onClick={() => void logout()}
-          className="mt-1 flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-sm text-paper/70 hover:bg-white/[0.07] hover:text-paper sm:min-h-9"
+          className="mt-1 flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-sm text-frame-ink hover:bg-frame-hover sm:min-h-9"
         >
           <LogOut className="size-4" aria-hidden />
           Выйти
@@ -203,7 +207,7 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-function MobileTabs() {
+function MobileTabs({ dark }: { dark: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const pathname = usePathname();
   const params = useSearchParams();
@@ -227,7 +231,7 @@ function MobileTabs() {
       <nav
         aria-label="Быстрые разделы"
         className={cn(
-          "on-ink fixed inset-x-0 bottom-0 z-20 flex border-t border-white/10 bg-night/95 pb-[env(safe-area-inset-bottom)] text-paper/65 backdrop-blur-xl lg:hidden",
+          "frame fixed inset-x-0 bottom-0 z-20 flex bg-frame pb-[env(safe-area-inset-bottom)] text-frame-muted lg:hidden",
           inThread && "hidden",
         )}
       >
@@ -239,7 +243,11 @@ function MobileTabs() {
               key={href}
               href={href}
               aria-current={active ? "page" : undefined}
-              className={cn(tab, active && "font-semibold text-glow")}
+              className={cn(
+                tab,
+                active &&
+                  "font-semibold text-frame-ink [&>svg]:rounded-full [&>svg]:bg-paper [&>svg]:p-0.5 [&>svg]:text-sky-deep",
+              )}
             >
               <Icon className="size-5" aria-hidden />
               {label}
@@ -257,7 +265,7 @@ function MobileTabs() {
         <button
           type="button"
           onClick={() => dialog.current?.showModal()}
-          className={cn(tab, more && "font-semibold text-glow")}
+          className={cn(tab, more && "font-semibold text-frame-ink")}
         >
           <Ellipsis className="size-5" aria-hidden />
           Ещё
@@ -266,19 +274,19 @@ function MobileTabs() {
       <dialog
         ref={dialog}
         aria-label="Меню"
-        className="on-ink m-0 ml-auto h-dvh max-h-none w-[min(20rem,85vw)] max-w-none bg-night text-paper"
+        className="frame m-0 ml-auto h-dvh max-h-none w-[min(20rem,85vw)] max-w-none bg-frame text-frame-ink"
         onClick={(event) => {
           if (event.target === dialog.current) dialog.current?.close();
         }}
       >
         <div className="flex h-full flex-col">
           <div className="flex h-14 shrink-0 items-center justify-between px-6">
-            <Wordmark tone="paper" />
+            <Wordmark tone={dark ? "paper" : "ink"} />
             <button
               type="button"
               onClick={() => dialog.current?.close()}
               aria-label="Закрыть меню"
-              className="-mr-2 flex size-11 items-center justify-center rounded-md hover:bg-ink-soft"
+              className="-mr-2 flex size-11 items-center justify-center rounded-md hover:bg-frame-hover"
             >
               <X className="size-5" aria-hidden />
             </button>
@@ -290,11 +298,11 @@ function MobileTabs() {
   );
 }
 
-function MobileHeader() {
+function MobileHeader({ dark }: { dark: boolean }) {
   return (
-    <header className="on-ink sticky top-0 z-20 flex h-14 items-center justify-between bg-night/90 px-4 text-paper backdrop-blur-xl lg:hidden">
+    <header className="frame sticky top-0 z-20 flex h-14 items-center justify-between bg-frame px-4 text-frame-ink lg:hidden">
       <Link href="/overview" aria-label="Satushy, на главную">
-        <Wordmark tone="paper" />
+        <Wordmark tone={dark ? "paper" : "ink"} />
       </Link>
       <button
         type="button"
@@ -388,19 +396,23 @@ function Frame({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (strayAdmin) router.replace("/admin");
   }, [strayAdmin, router]);
+  const hour = useShopHour();
+  const dark = hour !== null && isDark(hour);
   const waiting = useWaitingCount();
   useTitleCounter(waiting ?? 0);
   useAttention(waiting);
   return (
-    <div className="min-h-svh bg-canvas lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
+    <div
+      data-sky={dark ? "night" : "day"}
+      className="min-h-svh bg-frame lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]"
+    >
       <a
         href="#content"
         className="absolute top-2 left-2 z-50 -translate-y-20 rounded-md bg-ink px-3 py-2 text-sm text-paper focus:translate-y-0"
       >
         Перейти к содержимому
       </a>
-      <aside className="on-ink sticky top-0 hidden h-svh flex-col overflow-hidden border-r border-white/5 bg-night lg:flex">
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-48 ornament [mask-image:linear-gradient(to_top,black,transparent)] opacity-40" />
+      <aside className="frame sticky top-0 hidden h-svh flex-col overflow-hidden bg-frame lg:flex">
         <FestiveLayer
           garland
           density={4}
@@ -408,15 +420,15 @@ function Frame({ children }: { children: ReactNode }) {
         />
         <div className="relative px-6 pt-7 pb-5">
           <Link href="/overview" aria-label="Satushy, на главную">
-            <Wordmark tone="paper" />
+            <Wordmark tone={dark ? "paper" : "ink"} />
           </Link>
         </div>
         <Navigation />
       </aside>
-      <MobileHeader />
+      <MobileHeader dark={dark} />
       <div
         className={cn(
-          "flex min-w-0 flex-col lg:h-svh lg:overflow-y-auto",
+          "flex min-w-0 flex-col bg-canvas max-lg:min-h-[calc(100svh-3.5rem)] lg:h-svh lg:overflow-y-auto lg:rounded-l-xl",
           pathname !== "/dialogs" && "max-lg:pb-16",
         )}
       >
@@ -436,7 +448,7 @@ function Frame({ children }: { children: ReactNode }) {
         </main>
       </div>
       <Suspense fallback={null}>
-        <MobileTabs />
+        <MobileTabs dark={dark} />
       </Suspense>
       <CommandPalette />
       {me && !isAdmin && <InboxStream />}
