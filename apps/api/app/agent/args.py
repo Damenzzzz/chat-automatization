@@ -59,7 +59,7 @@ class SearchKbArgs(ToolArgs):
 
 
 class LeadItem(ToolArgs):
-    sku: str = Field(min_length=1, max_length=100)
+    sku: str = Field(min_length=1, max_length=500)
     qty: int = Field(1, ge=1)
 
     @field_validator("qty", mode="before")

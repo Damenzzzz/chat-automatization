@@ -8,6 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.catalog.embedding_text import product_text
+from app.catalog.normalize import name_hash
 from app.search.candidates import vector_literal
 
 WORD = re.compile(r"\w+")
@@ -86,11 +87,16 @@ async def make_shop(
             )
             await conn.execute(
                 text(
-                    "INSERT INTO products (tenant_id, sku, name, category, description, price,"
-                    " stock, embedding, embedding_stale) VALUES (:t, :sku, :name, :category,"
-                    " :description, :price, :stock, CAST(:v AS vector), false)"
+                    "INSERT INTO products (tenant_id, sku, name, name_hash, category, description,"
+                    " price, stock, embedding, embedding_stale) VALUES (:t, :sku, :name, :hash,"
+                    " :category, :description, :price, :stock, CAST(:v AS vector), false)"
                 ),
-                {"t": tenant_id, "v": vector_literal(vector), **row},
+                {
+                    "t": tenant_id,
+                    "v": vector_literal(vector),
+                    "hash": name_hash(row["name"]),
+                    **row,
+                },
             )
         for chunk in kb or []:
             vector = embed_text(f"{chunk['title']}\n{chunk['text']}")

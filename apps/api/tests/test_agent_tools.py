@@ -1,4 +1,5 @@
 import uuid
+from typing import Any
 
 import pytest
 from sqlalchemy import text
@@ -252,3 +253,22 @@ async def test_other_basket_or_closed_lead_creates_new(
         )
     await tools.create_lead([{"sku": "PN-001"}], "+77001234567")
     assert [total for _, total in await _leads(owner_engine, shop[0])] == [32000, 96000, 32000]
+
+
+async def test_lead_finds_item_without_sku_by_exact_name(owner_engine: AsyncEngine) -> None:
+    services: list[dict[str, Any]] = [
+        {"sku": None, "name": "Маникюр с покрытием", "price": 8000, "stock": None},
+        {"sku": "ST-1", "name": "Стрижка", "price": 5000, "stock": None},
+    ]
+    tenant_id = await make_shop(owner_engine, services)
+    _, conversation_id = await make_conversation(owner_engine, tenant_id)
+    tools, _ = box((tenant_id, conversation_id))
+    booked = await tools.create_lead(
+        [{"sku": "маникюр с  покрытием"}, {"sku": "st 1"}],
+        "+77001234567",
+        delivery_time="в субботу после 15:00",
+    )
+    assert booked.result["total_kzt"] == 13000
+    again = await tools.create_lead([{"sku": "Маникюр"}], "+77001234567")
+    assert "error" in again.result
+    assert len(await _leads(owner_engine, tenant_id)) == 1

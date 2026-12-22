@@ -5,13 +5,13 @@ from typing import Any
 
 import structlog
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.args import ARGS, MAX_QTY, explain
 from app.agent.prompt import money
 from app.auth.identity import normalize_phone
-from app.catalog.normalize import sku_norm
+from app.catalog.normalize import name_hash, sku_norm
 from app.core.poke import poke
 from app.core.queue import Queue
 from app.db.session import tenant_session
@@ -75,7 +75,10 @@ TOOLS = [
                     "items": {
                         "type": "object",
                         "properties": {
-                            "sku": {"type": "string"},
+                            "sku": {
+                                "type": "string",
+                                "description": "артикул; если его нет — точное название",
+                            },
                             "qty": {"type": "integer", "minimum": 1},
                         },
                         "required": ["sku"],
@@ -328,25 +331,39 @@ class ToolBox:
             phone = normalize_phone(contact_phone)
         except ValueError:
             return ToolOutcome({"error": "телефон не распознан, попроси номер в формате +7…"})
-        wanted = {
-            sku_norm(str(i.get("sku", ""))): min(MAX_QTY, max(1, int(i.get("qty") or 1)))
-            for i in items
-        }
-        wanted.pop(None, None)
+        # Ключ — артикул, а у позиции без артикула (обычно это услуга) — её точное название.
+        wanted: dict[str, int] = {}
+        titles: dict[str, str] = {}
+        for item in items:
+            raw = str(item.get("sku") or "")
+            if code := sku_norm(raw):
+                wanted[code] = min(MAX_QTY, max(1, int(item.get("qty") or 1)))
+                titles[name_hash(raw)] = code
         if not wanted:
             return ToolOutcome({"error": "в заявке нет товаров"})
         async with tenant_session(self.tenant_id) as session:
             rows = await session.scalars(
-                select(Product).where(Product.sku_norm.in_(list(wanted)), Product.is_active)
+                select(Product).where(
+                    or_(
+                        Product.sku_norm.in_(list(wanted)),
+                        and_(Product.sku_norm.is_(None), Product.name_hash.in_(list(titles))),
+                    ),
+                    Product.is_active,
+                )
             )
-            products = {p.sku_norm: p for p in rows}
+            products: dict[str, Product] = {}
+            for p in rows:
+                if p.sku_norm:
+                    products[p.sku_norm] = p
+                elif p.name_hash:
+                    products.setdefault(titles[p.name_hash], p)
             missing = [code for code in wanted if code not in products]
             if missing:
                 return ToolOutcome(
                     {"error": f"нет товаров с артикулами: {', '.join(map(str, missing))}"}
                 )
             short = [
-                f"{p.sku}: в наличии {p.stock}"
+                f"{p.sku or p.name}: в наличии {p.stock}"
                 for code, p in products.items()
                 if p.stock is not None and wanted[code] > p.stock
             ]
