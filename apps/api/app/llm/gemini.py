@@ -14,6 +14,7 @@ from google.genai import types as gt
 from pydantic import BaseModel, ValidationError
 
 from app.core.config import Settings
+from app.llm.deadline import time_left
 from app.llm.pricing import UnknownModelError, cost_usd
 from app.llm.types import (
     LLMError,
@@ -193,13 +194,17 @@ class GeminiLLM:
                 request_config = config.model_copy(
                     update={"thinking_config": gt.ThinkingConfig(thinking_level=level)}
                 )
+            left = time_left()
+            if left is not None and left <= 0:
+                log.warning("llm.out_of_time", model=model, attempt=attempt)
+                raise LLMError(f"{model}: время хода на модель вышло")
             started = time.perf_counter()
             try:
                 raw = await asyncio.wait_for(
                     self.client.aio.models.generate_content(
                         model=model, contents=contents, config=request_config
                     ),
-                    timeout=self.timeout,
+                    timeout=self.timeout if left is None else min(self.timeout, left),
                 )
             except Exception as exc:
                 if (
@@ -213,6 +218,10 @@ class GeminiLLM:
                     log.warning("llm.error", model=model, attempt=attempt, error=repr(exc))
                     raise LLMError(f"{model}: {exc!r}") from exc
                 delay = min(8.0, 0.5 * 2**attempt) * (0.5 + random.random() / 2)  # noqa: S311
+                left = time_left()
+                if left is not None and left <= delay:
+                    log.warning("llm.error", model=model, attempt=attempt, error=repr(exc))
+                    raise LLMError(f"{model}: {exc!r}") from exc
                 log.info("llm.retry", model=model, attempt=attempt, delay=round(delay, 2))
                 await self._sleep(delay)
                 attempt += 1

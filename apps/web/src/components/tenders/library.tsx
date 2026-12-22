@@ -127,7 +127,7 @@ export function DocumentLibrary() {
               <span className="min-w-0 flex-1 basis-60">
                 <DocumentBadge document={document} />
                 <span className="block text-xs text-steel">
-                  {document.file_name} · {fileSize(document.size_bytes)}
+                  {document.file_name}, {fileSize(document.size_bytes)}
                 </span>
               </span>
               <Button

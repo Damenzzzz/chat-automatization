@@ -13,12 +13,22 @@ import { count } from "@/lib/format";
 
 type Product = Schemas["CatalogProduct"];
 
-const INITIAL = { name: "", price: "", stock: "", sku: "", category: "", description: "" };
+const INITIAL = {
+  name: "",
+  price: "",
+  stock: "",
+  duration: "",
+  sku: "",
+  category: "",
+  description: "",
+};
 type Field = keyof typeof INITIAL;
 type FieldErrors = Partial<Record<Field, string>>;
 
 const PRICE_MAX = 1_000_000_000;
 const STOCK_MAX = 1_000_000;
+const DURATION_MIN = 5;
+const DURATION_MAX = 1440;
 const NAME_MAX = 300;
 const SKU_MAX = 100;
 const CATEGORY_MAX = 200;
@@ -41,8 +51,11 @@ export function ProductForm({
   onDone,
   onAdded,
   onClose,
+  service = false,
 }: {
   product?: Product;
+  /** Сфера услуг: вместо остатка — длительность для записи. */
+  service?: boolean;
   /** Подсказки для поля «Категория». */
   categories?: string[];
   onDone: () => void;
@@ -56,6 +69,7 @@ export function ProductForm({
           name: product.name,
           price: grouped(product.price?.toString() ?? "", PRICE_MAX),
           stock: grouped(product.stock?.toString() ?? "", STOCK_MAX),
+          duration: product.duration_min?.toString() ?? "",
           sku: product.sku ?? "",
           category: product.category ?? "",
           description: product.description ?? "",
@@ -84,7 +98,7 @@ export function ProductForm({
     };
   }
 
-  function amount(name: "price" | "stock", max: number) {
+  function amount(name: "price" | "stock" | "duration", max: number) {
     return {
       ...field(name),
       inputMode: "numeric" as const,
@@ -112,6 +126,8 @@ export function ProductForm({
     const description = draft.description.trim() || null;
     const price = changed("price") ? parseAmount(draft.price, PRICE_MAX) : undefined;
     const stock = changed("stock") ? parseAmount(draft.stock, STOCK_MAX) : undefined;
+    const duration =
+      service && changed("duration") ? parseAmount(draft.duration, DURATION_MAX) : undefined;
     const validation: FieldErrors = {};
     if (changed("name")) {
       if (!name) validation.name = "Укажите название товара.";
@@ -129,6 +145,13 @@ export function ProductForm({
     if (changed("stock") && stock === undefined) {
       validation.stock = "Укажите целое число от 0 до 1 000 000.";
     }
+    if (
+      service &&
+      changed("duration") &&
+      (duration === undefined || (duration !== null && duration < DURATION_MIN))
+    ) {
+      validation.duration = "Укажите минуты от 5 до 1440.";
+    }
     if (Object.keys(validation).length) {
       fail(validation);
       return;
@@ -142,6 +165,7 @@ export function ProductForm({
       ...(changed("description") && { description }),
       ...(price !== undefined && { price }),
       ...(stock !== undefined && { stock }),
+      ...(duration !== undefined && { duration_min: duration }),
     };
     if (product && !Object.keys(body).length) {
       onClose();
@@ -214,7 +238,16 @@ export function ProductForm({
         />
         <div className="grid grid-cols-2 gap-x-3 gap-y-4">
           <TextField label="Цена" unit="₸" {...amount("price", PRICE_MAX)} />
-          <TextField label="Остаток" unit="шт." {...amount("stock", STOCK_MAX)} />
+          {service ? (
+            <TextField
+              label="Длительность"
+              unit="мин"
+              hint="Сколько времени занимает запись."
+              {...amount("duration", DURATION_MAX)}
+            />
+          ) : (
+            <TextField label="Остаток" unit="шт." {...amount("stock", STOCK_MAX)} />
+          )}
           <TextField label="Артикул" autoComplete="off" spellCheck={false} {...field("sku")} />
           <TextField
             label="Категория"

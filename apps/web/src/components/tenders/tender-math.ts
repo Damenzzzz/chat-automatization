@@ -40,20 +40,73 @@ export function overBudget(price: number | null, amount: number | null): number 
   return price - amount;
 }
 
-export type Countdown = { text: string; urgent: boolean; over: boolean };
+export type TimeLeft = { value: string; unit: string; urgent: boolean; over: boolean };
 
-export function countdown(deadline: string | null, now = Date.now()): Countdown | null {
+/** Короткий срок для столбца списка: самая крупная единица, без остатка. */
+export function timeLeft(deadline: string | null, now = Date.now()): TimeLeft | null {
   if (!deadline) return null;
   const left = new Date(deadline).getTime() - now;
-  if (left <= 0) return { text: "Приём заявок закончился", urgent: false, over: true };
+  if (left <= 0) return { value: "", unit: "приём закончился", urgent: false, over: true };
   const minutes = Math.floor(left / 60_000);
   const hours = Math.floor(minutes / 60);
-  const days = Math.floor(hours / 24);
   const urgent = hours < 72;
-  if (minutes < 60) return { text: `Осталось ${Math.max(minutes, 1)} мин`, urgent, over: false };
-  if (hours < 24) return { text: `Осталось ${hours} ч ${minutes % 60} мин`, urgent, over: false };
-  return { text: `Осталось ${days} дн ${hours % 24} ч`, urgent, over: false };
+  if (minutes < 60)
+    return { value: String(Math.max(minutes, 1)), unit: "мин", urgent, over: false };
+  if (hours < 48) return { value: String(hours), unit: "ч", urgent, over: false };
+  return { value: String(Math.floor(hours / 24)), unit: "дн", urgent, over: false };
 }
+
+const DEADLINE = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: "Asia/Almaty",
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+const VALID = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: "UTC",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
+
+/** Срок действия документа — дата без времени: «25 декабря 2026 г.». */
+export function validDate(value: string): string {
+  return VALID.format(new Date(value.slice(0, 10)));
+}
+
+/** Дата приёма заявок по Алматы: «24 дек., 20:18». */
+export function deadlineDate(value: string): string {
+  return DEADLINE.format(new Date(value));
+}
+
+export type Decision = {
+  price: number | null;
+  profit: number | null;
+  percent: number | null;
+  reserve: number | null;
+  fromCalc: boolean;
+};
+
+/** Цифры для «берём или нет»: из расчёта по строкам, а без него — из быстрой оценки. */
+export function decision(tender: Schemas["TenderOut"]): Decision {
+  const calc = tender.calc;
+  const price = calc ? calc.offer_kzt : tender.our_price_kzt;
+  const cost = calc ? calc.cost_kzt : tender.cost_kzt;
+  const result = margin(price, cost);
+  return {
+    price,
+    profit: calc ? calc.profit_kzt : (result?.kzt ?? null),
+    percent: result?.percent ?? null,
+    reserve: price === null || tender.amount_kzt === null ? null : tender.amount_kzt - price,
+    fromCalc: Boolean(calc),
+  };
+}
+
+/** Порядок этапов на дорожке карточки; итог — развилка из двух. */
+export const TRACK: Stage[] = ["new", "watching", "preparing", "submitted"];
+export const FINALS: Stage[] = ["won", "lost"];
 
 /** Документы из разбора дописываются в чек-лист без повторов. */
 export function withDocuments(list: ChecklistItem[], documents: string[]): ChecklistItem[] {

@@ -1,14 +1,13 @@
-import asyncio
 import time
 import uuid
 
-import structlog
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog.embedding_text import product_text
 from app.core.config import get_settings
-from app.mlclient import MLError, RerankerDisabledError, get_ml_client
+from app.db.session import tenant_session
+from app.mlclient import get_ml_client
 from app.models import Product
 from app.search.candidates import (
     enable_iterative_scan,
@@ -21,17 +20,10 @@ from app.search.candidates import (
 from app.search.fusion import Fused, rrf
 from app.search.lang import detect_lang
 from app.search.log import record_search
+from app.search.ml import embed_query, rerank
 from app.search.types import ProductFilters, ProductHit, SearchML, SearchResult
 
-log = structlog.get_logger()
 SKU_LOOKUP_WORDS = 3
-
-
-async def current_tenant(session: AsyncSession) -> uuid.UUID:
-    value = await session.scalar(text("SELECT current_setting('app.tenant_id', true)"))
-    if not value:
-        raise RuntimeError("поиск вызывается только внутри tenant_session")
-    return uuid.UUID(value)
 
 
 async def candidate_lists(
@@ -39,28 +31,19 @@ async def candidate_lists(
     tenant_id: uuid.UUID,
     query: str,
     filters: ProductFilters,
-    ml: SearchML,
+    vector: list[float] | None,
 ) -> tuple[dict[str, list[uuid.UUID]], set[uuid.UUID]]:
     settings = get_settings()
     limit = settings.search_candidates
     lists: dict[str, list[uuid.UUID]] = {}
-    embedding = asyncio.ensure_future(ml.embed([query], "query"))
-    try:
-        lists["fts"] = await fts_products(session, tenant_id, query, filters, limit)
-        exact: set[uuid.UUID] = set()
-        codes = sku_codes(query)
-        if codes:
-            found = await sku_products(session, tenant_id, codes, filters, limit)
-            lists["sku"] = [item_id for item_id, _ in found]
-            exact = {item_id for item_id, is_exact in found if is_exact}
-    except BaseException:
-        embedding.cancel()
-        raise
-    try:
-        [vector] = await embedding
-    except MLError as exc:
-        log.warning("search.embed_failed", error=str(exc))
-    else:
+    lists["fts"] = await fts_products(session, tenant_id, query, filters, limit)
+    exact: set[uuid.UUID] = set()
+    codes = sku_codes(query)
+    if codes:
+        found = await sku_products(session, tenant_id, codes, filters, limit)
+        lists["sku"] = [item_id for item_id, _ in found]
+        exact = {item_id for item_id, is_exact in found if is_exact}
+    if vector is not None:
         await enable_iterative_scan(session, settings.search_ef_search)
         lists["vector"] = await vector_products(session, tenant_id, vector, filters, limit)
     return lists, exact
@@ -86,20 +69,8 @@ def _hit(
     )
 
 
-async def rerank(ml: SearchML, query: str, documents: list[str]) -> list[float] | None:
-    if not documents:
-        return []
-    try:
-        return await ml.rerank(query, documents)
-    except RerankerDisabledError:
-        return None
-    except MLError as exc:
-        log.warning("search.rerank_failed", error=str(exc))
-        return None
-
-
 async def search_products(
-    session: AsyncSession,
+    tenant_id: uuid.UUID,
     query: str,
     filters: ProductFilters | None = None,
     *,
@@ -113,15 +84,15 @@ async def search_products(
     started = time.perf_counter()
     settings = get_settings()
     filters = filters or ProductFilters()
-    tenant_id = await current_tenant(session)
     ml = ml or get_ml_client()
-    lists, exact = await candidate_lists(session, tenant_id, query, filters, ml)
-    fused = rrf(lists, settings.search_rrf_k)
-
-    rows = await session.scalars(
-        select(Product).where(Product.id.in_([f.id for f in fused]), Product.is_active)
-    )
-    products = {p.id: p for p in rows}
+    vector = await embed_query(ml, query)
+    async with tenant_session(tenant_id) as session:
+        lists, exact = await candidate_lists(session, tenant_id, query, filters, vector)
+        fused = rrf(lists, settings.search_rrf_k)
+        rows = await session.scalars(
+            select(Product).where(Product.id.in_([f.id for f in fused]), Product.is_active)
+        )
+        products = {p.id: p for p in rows}
     pool = [
         f
         for f in fused
@@ -148,17 +119,18 @@ async def search_products(
     lang = lang or detect_lang(query)
     latency_ms = round((time.perf_counter() - started) * 1000)
     if record:
-        await record_search(
-            session,
-            tenant_id,
-            kind="product",
-            query=query,
-            lang=lang,
-            items=hits,
-            latency_ms=latency_ms,
-            filters=filters,
-            conversation_id=conversation_id,
-        )
+        async with tenant_session(tenant_id) as session:
+            await record_search(
+                session,
+                tenant_id,
+                kind="product",
+                query=query,
+                lang=lang,
+                items=hits,
+                latency_ms=latency_ms,
+                filters=filters,
+                conversation_id=conversation_id,
+            )
     return SearchResult(
         items=hits,
         lang=lang,

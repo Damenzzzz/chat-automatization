@@ -97,8 +97,8 @@ it("расчёт по строкам показывает цену предло�
   renderView();
   const section = (await screen.findByRole("heading", { name: "Расчёт" })).closest("section")!;
   const scope = within(section);
-  await userEvent.type(scope.getByLabelText("Строка 1: наименование"), "Бумага А4");
-  const quantity = scope.getByLabelText("Количество");
+  await userEvent.type(scope.getByLabelText("Наименование, строка 1"), "Бумага А4");
+  const quantity = scope.getByLabelText("Количество, строка 1");
   await userEvent.clear(quantity);
   await userEvent.type(quantity, "10");
   await userEvent.type(scope.getByLabelText(/Закупочная цена за единицу/), "1500");

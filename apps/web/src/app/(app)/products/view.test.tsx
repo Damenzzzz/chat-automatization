@@ -16,6 +16,11 @@ vi.mock("@/lib/api/client", () => ({
   apiFetch: vi.fn(),
 }));
 
+vi.mock("@/lib/niches", () => ({
+  isServiceNiche: () => false,
+  useNiches: () => ({ niches: [], titles: [] }),
+}));
+
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
@@ -39,6 +44,7 @@ const product: Schemas["CatalogProduct"] = {
   images: [],
   price: 12000,
   stock: 4,
+  duration_min: null,
   indexed: true,
   updated_at: "2026-05-01T10:00:00Z",
 };
@@ -111,6 +117,21 @@ describe("ProductsView", () => {
     expect(await screen.findByText("Файл Excel или CSV")).toBeInTheDocument();
   });
 
+  it("даёт скачать каталог, только когда в нём есть товары", async () => {
+    getMock.mockResolvedValueOnce(catalog([product]));
+    const { unmount } = renderProducts();
+
+    const link = await screen.findByRole("link", { name: "Скачать CSV" });
+    expect(link).toHaveAttribute("href", "/api/products/export");
+    expect(link).toHaveAttribute("download");
+    unmount();
+
+    getMock.mockResolvedValueOnce(catalog([]));
+    renderProducts();
+    await screen.findByRole("button", { name: "Добавить вручную" });
+    expect(screen.queryByRole("link", { name: "Скачать CSV" })).toBeNull();
+  });
+
   it("показывает два пути для пустого каталога и обновляет список после создания", async () => {
     const user = userEvent.setup();
     const pending = { ...product, indexed: false };
@@ -147,6 +168,66 @@ describe("ProductsView", () => {
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(edit).toHaveFocus();
+  });
+
+  it("показывает товары без цены и остатка и фильтрует по ним", async () => {
+    const user = userEvent.setup();
+    const noPrice = { ...product, id: "p-2", name: "Қызғалдақ", price: null };
+    const noStock = { ...product, id: "p-3", name: "Лилия", stock: null };
+    getMock.mockResolvedValue(catalog([product, noPrice, noStock]));
+    renderProducts();
+
+    const list = await screen.findByRole("list", { name: "Товары каталога" });
+    expect(within(list).getByText("Нет цены")).toBeInTheDocument();
+    expect(within(list).getByText("Остаток не указан")).toBeInTheDocument();
+    const filters = screen.getByRole("group", { name: "Какие товары показать" });
+    await user.click(within(filters).getByRole("button", { name: /Без цены/ }));
+
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(list).getByText("Қызғалдақ")).toBeInTheDocument();
+  });
+
+  it("показывает у услуги длительность и не требует остаток", async () => {
+    getMock.mockResolvedValue(
+      catalog([{ ...product, name: "Стрижка", stock: null, duration_min: 60 }]),
+    );
+    renderProducts();
+    expect(await screen.findByText("60 мин")).toBeInTheDocument();
+    expect(screen.queryByText(/Остаток не указан/)).toBeNull();
+  });
+
+  it("открывает правку остатка нажатием на остаток и закрывает по Esc", async () => {
+    const user = userEvent.setup();
+    getMock.mockResolvedValue(catalog([product]));
+    renderProducts();
+
+    const stock = await screen.findByRole("button", { name: `Изменить остаток: ${product.name}` });
+    await user.click(stock);
+    expect(screen.getByLabelText("Цена, ₸")).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByLabelText("Цена, ₸")).not.toBeInTheDocument();
+    expect(stock).toHaveFocus();
+  });
+
+  it("догружает весь каталог страницами по 100", async () => {
+    const first = Array.from({ length: 100 }, (_, i) => ({ ...product, id: `a-${i}` }));
+    getMock
+      .mockResolvedValueOnce({
+        data: { total: 101, items: first },
+        response: new Response(null, { status: 200 }),
+      } as never)
+      .mockResolvedValueOnce({
+        data: { total: 101, items: [{ ...product, id: "last", name: "Последний", price: null }] },
+        response: new Response(null, { status: 200 }),
+      } as never);
+    renderProducts();
+
+    const filters = await screen.findByRole("group", { name: "Какие товары показать" });
+    expect(within(filters).getByRole("button", { name: /Без цены/ })).toHaveTextContent("1");
+    expect(getMock).toHaveBeenLastCalledWith("/products", {
+      params: { query: { q: undefined, offset: 100, limit: 100 } },
+    });
+    expect(screen.getByRole("button", { name: "Показать ещё 50" })).toBeInTheDocument();
   });
 
   it.each([

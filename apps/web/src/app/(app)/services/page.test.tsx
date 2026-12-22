@@ -6,7 +6,11 @@ import { api } from "@/lib/api/client";
 
 import ServicesPage, { metadata } from "./page";
 
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({ replace: vi.fn() }),
+  usePathname: () => "/services",
+}));
 vi.mock("@/lib/api/client", () => ({ api: { GET: vi.fn() } }));
 
 it("использует новое название страницы в заголовке, вкладке и пустом состоянии", async () => {

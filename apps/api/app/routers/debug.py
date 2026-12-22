@@ -67,10 +67,10 @@ async def debug_search(
     async with tenant_session(tenant_id) as session:
         if await session.scalar(select(Tenant.id).where(Tenant.id == tenant_id)) is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "tenant_not_found")
-        products = await search_products(
-            session, q, filters, ml=ml, limit=limit, use_reranker=rerank, record=False
-        )
-        kb = await search_kb(session, q, ml=ml, record=False)
+    products = await search_products(
+        tenant_id, q, filters, ml=ml, limit=limit, use_reranker=rerank, record=False
+    )
+    kb = await search_kb(tenant_id, q, ml=ml, record=False)
     return DebugSearchOut(
         query=q,
         lang=products.lang,

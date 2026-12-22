@@ -1,10 +1,12 @@
 import {
   BookOpen,
   Bot,
+  CalendarClock,
   ClipboardList,
   Landmark,
   Megaphone,
   MessagesSquare,
+  Newspaper,
   Package,
   Plug,
   Settings,
@@ -41,9 +43,11 @@ const NAV_GROUPS: NavGroup[] = [
     label: "Каждый день",
     items: [
       ...DAILY_TABS,
+      { href: "/schedule", label: "Запись", icon: CalendarClock },
       { href: "/customers", label: "Покупатели", icon: Users },
       { href: "/tenders", label: "Закупки", icon: Landmark },
       { href: "/marketing", label: "Рассылки", icon: Megaphone },
+      { href: "/posts", label: "Посты", icon: Newspaper },
     ],
   },
   {

@@ -1,8 +1,10 @@
+import csv
+import io
 import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -13,6 +15,7 @@ from app.core.queue import Queue, enqueue_reindex, get_queue
 from app.core.ratelimit import limit
 from app.core.redis import get_redis
 from app.models import Product
+from app.routers.leads import csv_cell
 
 router = APIRouter(prefix="/products", tags=["catalog"])
 
@@ -34,6 +37,7 @@ class CatalogProduct(BaseModel):
     attributes: dict[str, Any]
     price: int | None
     stock: int | None
+    duration_min: int | None
     images: list[str]
     indexed: bool
     updated_at: datetime
@@ -53,6 +57,7 @@ class ProductCreate(BaseModel):
     description: str | None = None
     price: int | None = Field(default=None, strict=True, ge=0, le=1_000_000_000)
     stock: int | None = Field(default=None, strict=True, ge=0, le=1_000_000)
+    duration_min: int | None = Field(default=None, strict=True, ge=5, le=1440)
 
 
 class ProductPatch(BaseModel):
@@ -65,6 +70,7 @@ class ProductPatch(BaseModel):
 
     price: int | None = Field(default=None, ge=0, le=1_000_000_000)
     stock: int | None = Field(default=None, ge=0, le=1_000_000)
+    duration_min: int | None = Field(default=None, ge=5, le=1440)
     is_active: bool | None = None
 
 
@@ -80,6 +86,7 @@ COLUMNS = (
     Product.attributes,
     Product.price,
     Product.stock,
+    Product.duration_min,
     Product.images,
     (Product.embedding.is_not(None) & Product.embedding_stale.is_(False)).label("indexed"),
     Product.updated_at,
@@ -154,6 +161,43 @@ async def list_products(
     )
 
 
+EXPORT_COLUMNS = ["Артикул", "Наименование", "Цена", "Остаток", "Категория", "Описание", "Фото"]
+
+
+@router.get("/export")
+async def export_products(principal: Member, db: TenantDb) -> Response:
+    products = (
+        await db.scalars(
+            select(Product).where(Product.is_active.is_(True)).order_by(Product.name, Product.id)
+        )
+    ).all()
+    extra = sorted({key for p in products for key in (p.attributes or {})} - set(EXPORT_COLUMNS))
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, delimiter=";")
+    writer.writerow([csv_cell(c) for c in EXPORT_COLUMNS + extra])
+    for p in products:
+        attributes = p.attributes or {}
+        cells = [
+            p.sku,
+            p.name,
+            p.price,
+            p.stock,
+            p.category,
+            p.description,
+            " ".join(p.images or []),
+            *(attributes.get(key) for key in extra),
+        ]
+        writer.writerow([csv_cell(cell) for cell in cells])
+    return Response(
+        content=buffer.getvalue().encode("utf-8-sig"),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": 'attachment; filename="catalog.csv"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_product(
     body: ProductCreate,
@@ -172,6 +216,7 @@ async def create_product(
         attributes={},
         price=body.price,
         stock=body.stock,
+        duration_min=body.duration_min,
     )
     _mark_for_reindex(product)
     db.add(product)

@@ -7,7 +7,9 @@ import useSWR, { useSWRConfig } from "swr";
 import { CHANNEL_NAMES } from "@/components/dialogs/labels";
 import {
   CAMPAIGN_STATUS,
+  FAIL_REASON_LABELS,
   SKIP_REASON_LABELS,
+  TEMPLATE_STATUS,
   renderPreviewText,
 } from "@/components/marketing/labels";
 import { Button } from "@/components/ui/button";
@@ -111,6 +113,7 @@ export function CampaignDetail({
 
   const stats = data.stats;
   const skipEntries = Object.entries(stats.skip_reasons ?? {});
+  const failEntries = Object.entries(stats.fail_reasons ?? {});
   const lang = data.lang === "kk" ? "kk" : "ru";
   const canCancel = isOwner && (data.status === "sending" || data.status === "scheduled");
 
@@ -151,6 +154,14 @@ export function CampaignDetail({
               ? `Запланирована на ${fullDate(data.scheduled_at)}`
               : `Создана ${fullDate(data.created_at)}`}
         </p>
+        {data.template && (
+          <p className="mt-2 text-sm text-steel">
+            Шаблон WhatsApp для тех, кто давно не писал: {data.template.title} ·{" "}
+            {TEMPLATE_STATUS[data.template.status] ?? data.template.status}
+            {stats.sent_via_template > 0 &&
+              `, отправлено шаблоном: ${count(stats.sent_via_template)}`}
+          </p>
+        )}
         {data.status === "scheduled" && data.scheduled_at && (
           <Notice kind="info" className="mt-4">
             Рассылка ждёт окончания тихих часов и начнётся {fullDate(data.scheduled_at)}.
@@ -174,6 +185,20 @@ export function CampaignDetail({
             />
             <MetricCard label="Отказались от рассылок" value={count(stats.opted_out)} />
           </div>
+
+          {failEntries.length > 0 && (
+            <div className="mt-4 border-t border-line pt-4">
+              <p className="mb-2 text-sm font-medium text-ink">Почему часть сообщений не дошла</p>
+              <ul className="flex flex-col gap-1.5 text-sm">
+                {failEntries.map(([reason, amount]) => (
+                  <li key={reason} className="flex items-baseline justify-between gap-3">
+                    <span className="text-steel">{FAIL_REASON_LABELS[reason] ?? reason}</span>
+                    <span className="shrink-0 font-medium tnum">{count(amount)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {skipEntries.length > 0 && (
             <div className="mt-4 border-t border-line pt-4">

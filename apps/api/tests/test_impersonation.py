@@ -1,12 +1,18 @@
 import uuid
 
+from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.auth.identity import IdentityIn
 from app.cli import SATUSHY_TENANT_ID, create_admin
+from app.llm import get_llm
+from app.llm.fake import FakeLLM
+from app.mlclient import get_ml_client
 from tests.conftest import FakeSender, create_user, login, random_phone
+from tests.fake_ml import FakeML
+from tests.test_conversations_api import _dialog
 
 
 async def _audit(engine: AsyncEngine, tenant_id: uuid.UUID) -> list[tuple[str, uuid.UUID]]:
@@ -47,6 +53,28 @@ async def test_admin_impersonation_is_audited(
         ("impersonation.start", admin_id),
         ("POST /team/invite", admin_id),
         ("impersonation.stop", admin_id),
+    ]
+
+
+async def test_draft_impersonation_is_audited_on_success(
+    client: AsyncClient, sender: FakeSender, owner_engine: AsyncEngine, app: FastAPI
+) -> None:
+    phone = random_phone()
+    admin_id = await create_admin(IdentityIn(phone=phone))
+    shop_id, *_ = await create_user(owner_engine)
+    conversation_id = await _dialog(owner_engine, shop_id)
+    await login(client, sender, phone)
+    assert (await client.post(f"/admin/impersonate/{shop_id}")).status_code == 200
+
+    path = f"/conversations/{conversation_id}/draft"
+    app.dependency_overrides[get_ml_client] = FakeML
+    assert (await client.post(path)).status_code == 503
+    app.dependency_overrides[get_llm] = lambda: FakeLLM(["Проверю наличие."])
+    assert (await client.post(path)).status_code == 200
+
+    assert await _audit(owner_engine, shop_id) == [
+        ("impersonation.start", admin_id),
+        (f"POST {path}", admin_id),
     ]
 
 
