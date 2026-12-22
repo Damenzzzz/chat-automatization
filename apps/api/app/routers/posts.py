@@ -298,7 +298,7 @@ async def _check_ready(
         if post.image_source is None:
             raise HTTPException(status.HTTP_409_CONFLICT, "post_image_required")
         if bot is None or not await _owner_linked(db):
-            raise HTTPException(status.HTTP_409_CONFLICT, "owner_telegram_not_linked")
+            raise HTTPException(status.HTTP_409_CONFLICT, "post_owner_not_linked")
 
 
 def _own_user(principal: Principal) -> uuid.UUID | None:
