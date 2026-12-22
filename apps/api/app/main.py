@@ -32,6 +32,7 @@ from app.routers import (
     sandbox,
     shop,
     team,
+    tenders,
     unanswered,
     webhooks,
     widget,
@@ -98,6 +99,7 @@ def create_app() -> FastAPI:
     app.include_router(leads.router)
     app.include_router(integrations.router)
     app.include_router(automations.router)
+    app.include_router(tenders.router)
     app.include_router(products.router)
     app.include_router(kb.router)
     app.include_router(shop.router)

@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     llm_timeout: float = 30.0
     llm_max_retries: int = 3
 
+    goszakup_token: SecretStr = SecretStr("")
+    goszakup_url: str = "https://ows.goszakup.gov.kz/v3/graphql"
+
     fernet_key: SecretStr
     lead_webhook_allow_http: bool = False
     jwt_secret: SecretStr = Field(min_length=32)

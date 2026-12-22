@@ -5,7 +5,9 @@ from app.automations.digest import Digest
 from app.automations.followup import FollowupService
 from app.automations.lead_reminders import LeadReminders
 from app.automations.stock import Stock
+from app.tenders.service import Tenders
 
 SERVICES: dict[str, Service[Any]] = {
-    service.kind: service for service in (Digest(), Stock(), FollowupService(), LeadReminders())
+    service.kind: service
+    for service in (Digest(), Stock(), FollowupService(), LeadReminders(), Tenders())
 }

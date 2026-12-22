@@ -30,12 +30,13 @@ from app.core.net import client_ip
 from app.core.ratelimit import limit
 from app.core.redis import get_redis
 from app.models import AutomationRun, Conversation, Customer, Followup, Tenant
+from app.tenders.service import TenderSettings
 
 router = APIRouter(tags=["automations"])
 
 Member = Annotated[Principal, Depends(require_role("owner", "manager"))]
 Owner = Annotated[Principal, Depends(require_role("owner"))]
-Kind = Literal["digest", "stock", "followup", "lead_reminders"]
+Kind = Literal["digest", "stock", "followup", "lead_reminders", "tenders"]
 FollowupStatus = Literal["pending", "sent", "rejected", "expired", "failed"]
 RUNS_PER_HOUR = 6
 PREVIEWS_PER_HOUR = 120
@@ -43,7 +44,9 @@ SENDS_PER_HOUR = 120
 FollowupText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=10, max_length=500)
 ]
-SettingsOut = DigestSettings | StockSettings | FollowupSettings | LeadReminderSettings
+SettingsOut = (
+    DigestSettings | StockSettings | FollowupSettings | LeadReminderSettings | TenderSettings
+)
 
 
 class RunOut(BaseModel):

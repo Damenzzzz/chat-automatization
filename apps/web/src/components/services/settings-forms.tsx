@@ -12,6 +12,7 @@ import {
   type Kind,
   type LeadReminderSettings,
   type StockSettings,
+  type TenderSettings,
 } from "./catalog";
 
 type FormProps<T> = { value: T; onChange: (next: T) => void; disabled: boolean };
@@ -336,6 +337,34 @@ function LeadRemindersForm({ value, onChange, disabled }: FormProps<LeadReminder
   );
 }
 
+function TendersForm({ value, onChange, disabled }: FormProps<TenderSettings>) {
+  return (
+    <>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <TextField
+          label="Напомнить о конце приёма заявок за"
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={14}
+          value={value.remind_days}
+          disabled={disabled}
+          onChange={(event) =>
+            onChange({ ...value, remind_days: clamp(event.target.value, 1, 14) })
+          }
+          hint="Дней. Только по лотам, за которыми вы следите или готовите заявку."
+        />
+        <Recipients
+          value={value.recipients}
+          disabled={disabled}
+          onChange={(recipients) => onChange({ ...value, recipients })}
+        />
+      </div>
+      <p className="text-sm text-steel">Что искать, задаётся на странице «Закупки».</p>
+    </>
+  );
+}
+
 export function SettingsForm({
   kind,
   value,
@@ -360,6 +389,9 @@ export function SettingsForm({
           onChange={change}
           disabled={disabled}
         />
+      )}
+      {kind === "tenders" && (
+        <TendersForm value={value as TenderSettings} onChange={change} disabled={disabled} />
       )}
     </div>
   );

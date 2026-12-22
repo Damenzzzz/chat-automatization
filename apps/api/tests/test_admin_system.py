@@ -5,6 +5,7 @@ import uuid
 
 import httpx
 import pytest
+from alembic.script import ScriptDirectory
 from arq.constants import default_queue_name, health_check_key_suffix
 from fastapi import FastAPI
 from httpx import AsyncClient
@@ -17,7 +18,7 @@ from app.core.config import get_settings
 from app.db.session import tenant_session
 from app.mlclient import MLClient, get_ml_client
 from tests.billing_helpers import login_admin
-from tests.conftest import FakeSender, create_user
+from tests.conftest import FakeSender, alembic_config, create_user
 
 
 async def test_owner_cannot_read_system(client: AsyncClient, owner: uuid.UUID) -> None:
@@ -67,7 +68,8 @@ async def test_system_status_happy_path_and_no_secrets(
     assert body["postgres"]["ok"] is True
     assert body["postgres"]["latency_ms"] >= 0
     assert body["postgres"]["db_size_bytes"] > 0
-    assert body["postgres"]["migration_version"] == "0027"
+    head = ScriptDirectory.from_config(alembic_config()).get_current_head()
+    assert body["postgres"]["migration_version"] == head
 
     assert body["redis"]["ok"] is True
     assert body["redis"]["latency_ms"] >= 0
