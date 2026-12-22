@@ -1,13 +1,13 @@
 "use client";
 
-import { Download, Plus, Trash2 } from "lucide-react";
+import { Download, Plus } from "lucide-react";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import useSWR from "swr";
 
 import { Button } from "@/components/ui/button";
 import { FormFooter } from "@/components/ui/form-footer";
-import { SelectField, TextArea, TextField, focusFirstError } from "@/components/ui/field";
+import { SelectField, TextField, focusFirstError } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { FormError, Section } from "@/components/ui/page";
 import { api } from "@/lib/api/client";
@@ -16,6 +16,7 @@ import { money } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { downloadFile } from "./files";
+import { LineRow, LinesHead } from "./calc-lines";
 import { MoneyField, type Tender } from "./forms";
 import {
   MARGIN_MAX,
@@ -69,10 +70,19 @@ function Total({
   tone?: "alert";
 }) {
   return (
-    <div className="flex items-baseline justify-between gap-4 py-1">
-      <dt className="text-sm text-steel">{label}</dt>
+    <div
+      className={cn(
+        "flex items-baseline justify-between gap-4 py-1.5",
+        strong && "mt-1 border-t border-line pt-3",
+      )}
+    >
+      <dt className={cn("text-sm", strong ? "font-semibold text-ink" : "text-steel")}>{label}</dt>
       <dd
-        className={cn("tnum", strong && "text-lg font-semibold", tone === "alert" && "text-alert")}
+        className={cn(
+          "whitespace-nowrap tnum",
+          strong && "display text-[1.75rem] leading-none font-extrabold sm:text-[2rem]",
+          tone === "alert" && "font-semibold text-alert",
+        )}
       >
         {value}
       </dd>
@@ -225,77 +235,30 @@ export function CalcSection({
 
   return (
     <Section
+      id="calc"
       title="Расчёт"
       description="Что поставляете, почём закупаете и какую маржу хотите. Цена предложения считается сама."
     >
       <form noValidate onSubmit={(event) => void submit(event)}>
-        <ol className="flex flex-col gap-3">
-          {draft.lines.map((line, index) => {
-            const errors = checked ? lineErrors(line) : {};
-            const cost = totals?.lineCosts[index];
-            return (
-              <li key={line.key} className="rounded-md border border-line p-3 sm:p-4">
-                <div className="flex items-start gap-2">
-                  <TextField
-                    label={`Строка ${index + 1}: наименование`}
-                    className="min-w-0 flex-1"
-                    value={line.name}
-                    maxLength={300}
-                    error={errors.name}
-                    onChange={(event) => setLine(line.key, { name: event.target.value })}
-                  />
-                  <Button
-                    variant="ghost"
-                    className="mt-6 w-11 shrink-0 px-0"
-                    aria-label={`Убрать строку ${index + 1}`}
-                    disabled={draft.lines.length === 1}
-                    onClick={() =>
-                      update({ lines: draft.lines.filter((other) => other.key !== line.key) })
-                    }
-                  >
-                    <Trash2 aria-hidden />
-                  </Button>
-                </div>
-                <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-[6rem_8rem_1fr]">
-                  <TextField
-                    label="Ед."
-                    value={line.unit}
-                    maxLength={20}
-                    onChange={(event) => setLine(line.key, { unit: event.target.value })}
-                  />
-                  <TextField
-                    label="Количество"
-                    inputMode="decimal"
-                    autoComplete="off"
-                    value={line.quantity}
-                    maxLength={16}
-                    error={errors.quantity}
-                    onChange={(event) => setLine(line.key, { quantity: event.target.value })}
-                  />
-                  <div className="col-span-2 sm:col-span-1">
-                    <MoneyField
-                      label="Закупочная цена за единицу"
-                      value={line.unitCost}
-                      onChange={(value) => setLine(line.key, { unitCost: value })}
-                    />
-                  </div>
-                </div>
-                <TextArea
-                  label="Характеристики для спецификации"
-                  optional
-                  className="mt-3"
-                  rows={2}
-                  maxLength={2000}
-                  value={line.spec}
-                  onChange={(event) => setLine(line.key, { spec: event.target.value })}
-                />
-                <p className="mt-2 text-sm text-steel tnum">
-                  Закупка по строке: {cost === null || cost === undefined ? "—" : money(cost)}
-                </p>
-              </li>
-            );
-          })}
-        </ol>
+        <div className="-mx-5 sm:-mx-6">
+          <LinesHead />
+          <ol className="divide-y divide-line border-b border-line max-md:border-t">
+            {draft.lines.map((line, index) => (
+              <LineRow
+                key={line.key}
+                line={line}
+                index={index}
+                cost={totals?.lineCosts[index]}
+                errors={checked ? lineErrors(line) : {}}
+                removable={draft.lines.length > 1}
+                onChange={(patch) => setLine(line.key, patch)}
+                onRemove={() =>
+                  update({ lines: draft.lines.filter((other) => other.key !== line.key) })
+                }
+              />
+            ))}
+          </ol>
+        </div>
         <div className="mt-3 flex flex-wrap items-end gap-3">
           <Button
             variant="secondary"
@@ -330,51 +293,54 @@ export function CalcSection({
             </SelectField>
           )}
         </div>
-        <div className="mt-5 grid gap-4 border-t border-line pt-4 sm:grid-cols-2">
-          <MoneyField
-            label="Доставка"
-            value={draft.delivery}
-            onChange={(value) => update({ delivery: value })}
-          />
-          <MoneyField
-            label="Налоги"
-            value={draft.taxes}
-            hint="Посчитайте по своему режиму налогообложения: ставки здесь не подставляются."
-            onChange={(value) => update({ taxes: value })}
-          />
-          <MoneyField
-            label="Прочие расходы"
-            value={draft.other}
-            hint="Обеспечение заявки, банковская гарантия, упаковка."
-            onChange={(value) => update({ other: value })}
-          />
-          <TextField
-            label="Желаемая маржа"
-            optional
-            unit="%"
-            inputMode="decimal"
-            autoComplete="off"
-            maxLength={6}
-            value={draft.margin}
-            error={checked ? marginError : undefined}
-            hint="Доля прибыли в цене предложения."
-            onChange={(event) => update({ margin: event.target.value })}
-          />
+        <div className="mt-6 grid gap-x-10 gap-y-6 md:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+          <div className="grid content-start gap-4 sm:grid-cols-2">
+            <MoneyField
+              label="Доставка"
+              value={draft.delivery}
+              onChange={(value) => update({ delivery: value })}
+            />
+            <MoneyField
+              label="Налоги"
+              value={draft.taxes}
+              hint="Посчитайте по своему режиму налогообложения: ставки здесь не подставляются."
+              onChange={(value) => update({ taxes: value })}
+            />
+            <MoneyField
+              label="Прочие расходы"
+              value={draft.other}
+              hint="Обеспечение заявки, банковская гарантия, упаковка."
+              onChange={(value) => update({ other: value })}
+            />
+            <TextField
+              label="Желаемая маржа"
+              optional
+              unit="%"
+              inputMode="decimal"
+              autoComplete="off"
+              maxLength={6}
+              value={draft.margin}
+              error={checked ? marginError : undefined}
+              hint="Доля прибыли в цене предложения."
+              onChange={(event) => update({ margin: event.target.value })}
+            />
+          </div>
+          {totals && (
+            <dl className="self-end">
+              <Total label="Товары" value={money(totals.goods)} />
+              <Total label="Себестоимость" value={money(totals.cost)} />
+              <Total label="Прибыль" value={money(totals.profit)} />
+              <Total label="Цена предложения" value={money(totals.offer)} strong />
+              {totals.reserve !== null && (
+                <Total
+                  label={totals.over ? "Выше суммы лота на" : "Запас до суммы лота"}
+                  value={money(Math.abs(totals.reserve))}
+                  tone={totals.over ? "alert" : undefined}
+                />
+              )}
+            </dl>
+          )}
         </div>
-        {totals && (
-          <dl className="mt-5 max-w-md border-t border-line pt-3">
-            <Total label="Себестоимость" value={money(totals.cost)} />
-            <Total label="Цена предложения" value={money(totals.offer)} strong />
-            <Total label="Прибыль" value={money(totals.profit)} />
-            {totals.reserve !== null && (
-              <Total
-                label={totals.over ? "Выше суммы лота на" : "Запас до суммы лота"}
-                value={money(Math.abs(totals.reserve))}
-                tone={totals.over ? "alert" : undefined}
-              />
-            )}
-          </dl>
-        )}
         {totals?.over && (
           <Notice kind="error" className="mt-3">
             Цена предложения выше суммы лота: такую заявку заказчик не примет. Снизьте маржу или
