@@ -7,7 +7,7 @@ from datetime import UTC, datetime, time, timedelta
 from typing import Any, Literal
 
 import structlog
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.analytics.period import shop_timezone
@@ -15,7 +15,7 @@ from app.channels.outbound import Outbound
 from app.channels.types import ChannelError, OutgoingMessage
 from app.core.poke import poke
 from app.core.queue import Queue
-from app.db.session import tenant_session
+from app.db.session import get_sessionmaker, tenant_session
 from app.marketing.audience import check_recipient_at_send
 from app.marketing.text import render_campaign_message
 from app.models import Campaign, CampaignRecipient, Conversation, Message, Tenant
@@ -28,6 +28,7 @@ QUIET_END = 9
 BATCH_SIZE = 50
 SEND_DELAY_SECONDS = 0.25
 LEASE_SECONDS = 120
+STALLED_MINUTES = 10
 
 RememberFn = Callable[[uuid.UUID, str], Awaitable[None]]
 NowFn = Callable[[], datetime]
@@ -345,3 +346,20 @@ async def process_campaign(
         await deps.queue.enqueue(SEND_CAMPAIGN, str(tenant_id), str(campaign_id), defer_by=1.0)
         return "continued"
     return "done"
+
+
+async def resume_stalled_campaigns(queue: Queue) -> int:
+    """Повторный запуск безопасен: получателя закрепляет база, второй раз ему не напишут."""
+    async with get_sessionmaker()() as session:
+        rows = await session.execute(
+            text("SELECT tenant_id, campaign_id FROM stalled_campaigns(:minutes)"),
+            {"minutes": STALLED_MINUTES},
+        )
+        stalled = [(str(row.tenant_id), str(row.campaign_id)) for row in rows]
+    for tenant_id, campaign_id in stalled:
+        await queue.enqueue(
+            SEND_CAMPAIGN, tenant_id, campaign_id, job_id=f"campaign:{campaign_id}:resume"
+        )
+    if stalled:
+        log.warning("campaign.resumed", count=len(stalled))
+    return len(stalled)

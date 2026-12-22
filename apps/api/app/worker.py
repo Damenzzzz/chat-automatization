@@ -32,7 +32,12 @@ from app.core.redis import get_redis
 from app.core.storage import get_storage
 from app.integrations.delivery import DELIVER_WEBHOOK, MAX_ATTEMPTS, deliver_lead_webhook
 from app.llm import get_llm
-from app.marketing.sender import SEND_CAMPAIGN, SenderDeps, process_campaign
+from app.marketing.sender import (
+    SEND_CAMPAIGN,
+    SenderDeps,
+    process_campaign,
+    resume_stalled_campaigns,
+)
 from app.mlclient import get_ml_client
 
 _settings = get_settings()
@@ -183,6 +188,10 @@ async def sweep_inbox(ctx: dict[str, Any], stale_seconds: int = STALE_BUFFER_SEC
     return swept
 
 
+async def resume_campaigns(ctx: dict[str, Any]) -> int:
+    return await resume_stalled_campaigns(ArqQueue(_settings.redis_url, pool=ctx["redis"]))
+
+
 class WorkerSettings:
     on_startup = startup
     on_shutdown = shutdown
@@ -202,6 +211,7 @@ class WorkerSettings:
         cron(release_idle, minute=set(range(5, 60, 10))),
         cron(sweep_inbox, minute=set(range(1, 60, 2))),
         cron(run_automations, minute=set(range(7, 60, 10))),
+        cron(resume_campaigns, minute=set(range(3, 60, 10))),
         cron(housekeeping, hour={22}, minute={30}),
     ]
     job_timeout = 1800

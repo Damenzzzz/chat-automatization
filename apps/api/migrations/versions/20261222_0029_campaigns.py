@@ -8,11 +8,31 @@ from sqlalchemy.dialects.postgresql import JSONB
 from app.core.config import get_settings
 
 revision: str = "0029"
-down_revision: str | None = "0027"
+down_revision: str | None = "0028"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 CURRENT_TENANT = "nullif(current_setting('app.tenant_id', true), '')::uuid"
+
+# Задача на отправку живёт в Redis. Если она потерялась, рассылку находит этот запрос.
+STALLED = """
+    CREATE FUNCTION stalled_campaigns(idle_minutes integer)
+    RETURNS TABLE (tenant_id uuid, campaign_id uuid)
+    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+        SELECT c.tenant_id, c.id FROM campaigns c
+        WHERE (
+            c.status = 'sending'
+            OR (c.status = 'scheduled' AND c.scheduled_at <= now())
+        )
+        AND greatest(c.updated_at, c.scheduled_at)
+            < now() - make_interval(mins => idle_minutes)
+        AND NOT EXISTS (
+            SELECT 1 FROM campaign_recipients r
+            WHERE r.campaign_id = c.id
+              AND r.updated_at >= now() - make_interval(mins => idle_minutes)
+        )
+    $$
+"""
 
 
 def tenant_columns(table: str) -> list[sa.Column[Any] | sa.Constraint]:
@@ -149,9 +169,13 @@ def upgrade() -> None:
             f"USING (tenant_id = {CURRENT_TENANT}) WITH CHECK (tenant_id = {CURRENT_TENANT})"
         )
         op.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON {table} TO {role}")
+    op.execute(STALLED)
+    op.execute("REVOKE ALL ON FUNCTION stalled_campaigns(integer) FROM PUBLIC")
+    op.execute(f"GRANT EXECUTE ON FUNCTION stalled_campaigns(integer) TO {role}")
 
 
 def downgrade() -> None:
+    op.execute("DROP FUNCTION stalled_campaigns(integer)")
     op.drop_table("campaign_recipients")
     op.drop_table("campaigns")
     op.drop_column("customers", "marketing_opt_out_at")

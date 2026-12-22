@@ -14,6 +14,7 @@ from app.marketing.sender import (
     is_quiet_hours,
     next_allowed_time,
     process_campaign,
+    resume_stalled_campaigns,
 )
 from app.marketing.text import OPT_OUT_FOOTER_RU
 from app.worker import WorkerSettings
@@ -367,3 +368,64 @@ async def test_send_rechecks_window_and_opt_out_live(owner_engine: AsyncEngine, 
     by_customer = {row.customer_id: (row.status, row.reason) for row in rows}
     assert by_customer[customer_ids[0]] == ("skipped", "window_24h")
     assert by_customer[customer_ids[1]] == ("skipped", "opt_out")
+
+
+async def _age(
+    engine: AsyncEngine, campaign_id: uuid.UUID, *, campaign: timedelta, recipients: timedelta
+) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE campaigns SET updated_at = now() - CAST(:age AS interval) WHERE id = :id"),
+            {"age": campaign, "id": campaign_id},
+        )
+        await conn.execute(
+            text(
+                "UPDATE campaign_recipients SET updated_at = now() - CAST(:age AS interval)"
+                " WHERE campaign_id = :id"
+            ),
+            {"age": recipients, "id": campaign_id},
+        )
+
+
+async def test_lost_job_is_resumed_only_for_stalled_campaigns(owner_engine: AsyncEngine) -> None:
+    now = datetime.now(UTC)
+    old, fresh = timedelta(minutes=30), timedelta(minutes=1)
+
+    first_tenant, lost, _ = await _setup_campaign(owner_engine, recipients=1, now=now)
+    await _age(owner_engine, lost, campaign=old, recipients=old)
+
+    second_tenant, overdue, _ = await _setup_campaign(
+        owner_engine, recipients=1, status="scheduled", now=now
+    )
+    await _age(owner_engine, overdue, campaign=old, recipients=old)
+
+    _, working, _ = await _setup_campaign(owner_engine, recipients=1, now=now)
+    await _age(owner_engine, working, campaign=old, recipients=fresh)
+
+    _, future, _ = await _setup_campaign(owner_engine, recipients=1, status="scheduled", now=now)
+    await _age(owner_engine, future, campaign=old, recipients=old)
+
+    _, finished, _ = await _setup_campaign(owner_engine, recipients=1, status="done", now=now)
+    await _age(owner_engine, finished, campaign=old, recipients=old)
+
+    async with owner_engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE campaigns SET scheduled_at = :at WHERE id = :id"),
+            [
+                {"at": now - timedelta(minutes=30), "id": overdue},
+                {"at": now + timedelta(hours=3), "id": future},
+            ],
+        )
+
+    queue = RecordingQueue()
+    assert await resume_stalled_campaigns(queue) == 2
+    assert sorted(queue.jobs) == sorted(
+        [
+            (SEND_CAMPAIGN, (str(first_tenant), str(lost))),
+            (SEND_CAMPAIGN, (str(second_tenant), str(overdue))),
+        ]
+    )
+
+
+def test_worker_resumes_stalled_campaigns_on_schedule() -> None:
+    assert "cron:resume_campaigns" in {job.name for job in WorkerSettings.cron_jobs}
