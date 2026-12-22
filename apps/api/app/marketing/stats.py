@@ -18,6 +18,8 @@ class CampaignStats(BaseModel):
     failed: int = 0
     skipped: int = 0
     skip_reasons: dict[str, int] = Field(default_factory=dict)
+    fail_reasons: dict[str, int] = Field(default_factory=dict)
+    sent_via_template: int = 0
     replied_3d: int = 0
     leads_3d: int = 0
     leads_3d_total_kzt: int = 0
@@ -30,17 +32,20 @@ async def campaign_stats(db: AsyncSession, campaign_id: uuid.UUID) -> CampaignSt
             select(
                 CampaignRecipient.status,
                 CampaignRecipient.reason,
+                CampaignRecipient.via,
                 func.count(CampaignRecipient.id),
             )
             .where(CampaignRecipient.campaign_id == campaign_id)
-            .group_by(CampaignRecipient.status, CampaignRecipient.reason)
+            .group_by(CampaignRecipient.status, CampaignRecipient.reason, CampaignRecipient.via)
         )
     ).all()
 
     counts = {"pending": 0, "sending": 0, "sent": 0, "failed": 0, "skipped": 0}
     skip_reasons: dict[str, int] = {}
+    fail_reasons: dict[str, int] = {}
+    sent_via_template = 0
     total = 0
-    for status_name, reason, cnt in rows:
+    for status_name, reason, via, cnt in rows:
         n = int(cnt or 0)
         total += n
         if status_name in counts:
@@ -48,6 +53,11 @@ async def campaign_stats(db: AsyncSession, campaign_id: uuid.UUID) -> CampaignSt
         if status_name == "skipped":
             key = reason or "unknown"
             skip_reasons[key] = skip_reasons.get(key, 0) + n
+        if status_name == "failed":
+            key = reason or "unknown"
+            fail_reasons[key] = fail_reasons.get(key, 0) + n
+        if status_name == "sent" and via == "template":
+            sent_via_template += n
 
     replied_3d = 0
     leads_3d = 0
@@ -129,6 +139,8 @@ async def campaign_stats(db: AsyncSession, campaign_id: uuid.UUID) -> CampaignSt
         failed=counts["failed"],
         skipped=counts["skipped"],
         skip_reasons=skip_reasons,
+        fail_reasons=fail_reasons,
+        sent_via_template=sent_via_template,
         replied_3d=replied_3d,
         leads_3d=leads_3d,
         leads_3d_total_kzt=leads_3d_total_kzt,

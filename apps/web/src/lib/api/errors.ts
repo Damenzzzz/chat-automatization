@@ -34,8 +34,18 @@ const MESSAGES: Record<string, string> = {
   llm_unavailable: "Модель сейчас недоступна. На сервере не задан ключ GEMINI_API_KEY.",
   llm_failed: "Модель не ответила. Попробуйте ещё раз через минуту.",
   file_too_large: "Файл больше 20 МБ. Разделите его на части или удалите лишние колонки.",
-  only_xlsx_or_csv: "Подойдёт только файл .xlsx или .csv.",
+  only_xlsx_or_csv: "Подойдёт файл Excel (.xlsx, .xls) или .csv.",
   empty_file: "Файл пустой. Проверьте, что в нём есть строки с товарами.",
+  bad_csv:
+    "Не удалось прочитать CSV. Сохраните таблицу из Excel как .xlsx или CSV и загрузите снова.",
+  bad_xlsx:
+    "Не удалось открыть Excel-файл. Откройте его в Excel, сохраните как .xlsx и загрузите снова.",
+  unknown_encoding: "Кодировка файла не распознана. Сохраните CSV в UTF-8 или Windows-1251.",
+  no_header: "В файле не найдена строка с названиями колонок.",
+  no_data_rows: "В файле есть только названия колонок — добавьте строки с товарами.",
+  encrypted: "Файл защищён паролем. Снимите пароль в Excel и загрузите снова.",
+  ods: "Это файл LibreOffice (.ods). Сохраните его как .xlsx и загрузите снова.",
+  markup: "Это веб-страница, а не таблица Excel. Откройте файл в Excel и сохраните как .xlsx.",
   sheet_download_failed:
     "Не удалось открыть таблицу. Откройте доступ по ссылке и попробуйте снова.",
   job_in_progress: "Этот файл уже загружается. Дождитесь окончания.",
@@ -69,6 +79,11 @@ const MESSAGES: Record<string, string> = {
   assignee_not_found: "Этого сотрудника нет в команде магазина.",
   assignee_invalid: "Ответственный указан неверно.",
   nothing_to_update: "Выберите, что изменить в отмеченных заявках.",
+  slot_taken: "Это время у мастера уже занято. Выберите другое.",
+  staff_not_found: "Мастер не найден. Обновите страницу.",
+  appointment_not_found: "Запись не найдена. Обновите страницу.",
+  exception_not_found: "Этот выходной уже удалён. Обновите страницу.",
+  period_invalid: "Слишком длинный период: выберите не больше месяца.",
   product_not_found: "Товар не найден: возможно, его уже сняли с продажи. Обновите страницу.",
   product_name_required: "Укажите название товара.",
   product_name_taken: "Товар без артикула с таким названием уже есть в каталоге.",
@@ -100,11 +115,49 @@ const MESSAGES: Record<string, string> = {
   campaign_audience_changed:
     "Число получателей изменилось. Проверьте аудиторию и подтвердите снова.",
   campaign_no_recipients: "Нет покупателей, которым можно отправить это сообщение.",
+  campaign_template_not_approved:
+    "Шаблон WhatsApp ещё не одобрен Meta. Дождитесь одобрения или уберите шаблон из рассылки.",
+  template_not_found: "Шаблон не найден. Обновите список.",
+  template_not_marketing: "Для рассылки подходит только рекламный шаблон.",
+  template_not_editable: "Шаблон на проверке или одобрен, его уже нельзя изменить.",
+  template_not_deletable: "Удалить можно только черновик или отклонённый шаблон.",
+  template_lang_locked: "Язык шаблона, отправленного в Meta, изменить нельзя. Создайте новый.",
+  template_not_submitted: "Шаблон ещё не отправлен на проверку.",
+  template_channel_not_whatsapp: "Шаблоны нужны только для WhatsApp. Выберите канал WhatsApp.",
+  template_channel_unavailable: "Канал WhatsApp отключён или не найден.",
+  template_waba_missing:
+    "У канала нет WhatsApp Business Account ID. Переподключите WhatsApp на странице «Каналы».",
+  template_meta_unavailable: "Meta сейчас не отвечает. Попробуйте через минуту.",
+  template_body_empty: "Напишите текст шаблона.",
+  template_unknown_variable: "В шаблоне можно использовать только {имя}, без других скобок.",
+  template_variable_at_edge: "Meta не принимает {имя} в самом начале или в самом конце текста.",
+  template_variables_adjacent: "Два {имя} подряд Meta не примет. Разделите их словами.",
+  template_body_too_long: "Текст шаблона длиннее 1024 знаков.",
   campaign_text_invalid:
     "Модель указала неподходящую цену или выдумала условия. Попробуйте ещё раз или напишите текст вручную.",
   owner_telegram_not_linked:
     "Не удалось отправить себе: подключите Telegram-бота и привяжите свой чат в настройках.",
   audience_filter_invalid: "Проверьте диапазон дней последнего сообщения.",
+  post_not_found: "Пост не найден. Обновите план.",
+  post_not_editable: "Пост уже публикуется или вышел, его нельзя изменить.",
+  post_not_cancellable: "Снять можно только запланированный пост.",
+  post_body_empty: "Сначала напишите текст поста.",
+  post_image_required: "Для Instagram нужна картинка.",
+  post_channel_not_connected: "Подключите Telegram-канал выше на этой странице.",
+  post_time_invalid: "Выберите время в будущем, не дальше трёх месяцев.",
+  post_confirm_required: "Подтвердите публикацию.",
+  post_text_invalid:
+    "Модель указала цену не из каталога или выдумала скидку. Попробуйте ещё раз или напишите текст сами.",
+  post_channel_not_found:
+    "Канал не найден. Проверьте адрес и что бот магазина добавлен в канал администратором.",
+  post_channel_no_rights: "Бот есть в канале, но не может публиковать. Дайте ему право публикации.",
+  telegram_bot_missing: "Сначала подключите Telegram-бота магазина в разделе «Каналы».",
+  product_image_missing: "У товара нет фото в каталоге.",
+  image_invalid_type: "Подойдёт фото в JPEG, PNG или WEBP.",
+  image_too_large: "Фото больше 8 МБ. Уменьшите его и загрузите снова.",
+  post_owner_not_linked:
+    "Привяжите свой Telegram в настройках: туда придёт напоминание для Instagram.",
+  plan_start_invalid: "План можно составить с сегодняшнего дня и не дальше трёх месяцев.",
 };
 
 export function apiMessage(code: string | null): string | null {

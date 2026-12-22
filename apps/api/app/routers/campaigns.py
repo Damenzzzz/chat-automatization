@@ -28,8 +28,9 @@ from app.marketing.audience import (
 from app.marketing.copy import CampaignTextRejectedError, suggest_campaign_text
 from app.marketing.sender import SEND_CAMPAIGN, is_quiet_hours, next_allowed_time
 from app.marketing.stats import CampaignStats, campaign_stats, list_campaign_counts
+from app.marketing.templates import approved_template
 from app.marketing.text import render_campaign_message
-from app.models import Campaign, CampaignRecipient, Tenant, User
+from app.models import Campaign, CampaignRecipient, MessageTemplate, Tenant, User
 
 router = APIRouter(prefix="/campaigns", tags=["campaigns"])
 
@@ -59,6 +60,7 @@ class CampaignIn(BaseModel):
     body: str = Field(min_length=1, max_length=2000)
     lang: CampaignLang = "ru"
     audience_filter: AudienceFilter = Field(default_factory=AudienceFilter)
+    template_id: uuid.UUID | None = None
 
     @field_validator("name", "body")
     @classmethod
@@ -73,6 +75,7 @@ class CampaignPatch(BaseModel):
     body: str | None = Field(default=None, min_length=1, max_length=2000)
     lang: CampaignLang | None = None
     audience_filter: AudienceFilter | None = None
+    template_id: uuid.UUID | None = None
 
     @field_validator("name", "body")
     @classmethod
@@ -100,12 +103,21 @@ class CampaignList(BaseModel):
     items: list[CampaignRow]
 
 
+class CampaignTemplate(BaseModel):
+    id: uuid.UUID
+    title: str
+    status: str
+    lang: str
+
+
 class CampaignDetail(BaseModel):
     id: uuid.UUID
     name: str
     body: str
     lang: str
     audience_filter: AudienceFilter
+    template_id: uuid.UUID | None
+    template: CampaignTemplate | None
     status: str
     scheduled_at: datetime | None
     sent_at: datetime | None
@@ -180,12 +192,21 @@ async def _campaign_detail(
     now = datetime.now(UTC)
     quiet, next_at = await _quiet_info(db, tenant_id, now)
     stats = await campaign_stats(db, campaign.id)
+    template = await db.get(MessageTemplate, campaign.template_id) if campaign.template_id else None
     return CampaignDetail(
         id=campaign.id,
         name=campaign.name,
         body=campaign.body,
         lang=campaign.lang,
         audience_filter=AudienceFilter.model_validate(campaign.audience_filter or {}),
+        template_id=campaign.template_id,
+        template=(
+            CampaignTemplate(
+                id=template.id, title=template.title, status=template.status, lang=template.lang
+            )
+            if template
+            else None
+        ),
         status=campaign.status,
         scheduled_at=campaign.scheduled_at,
         sent_at=campaign.sent_at,
@@ -241,11 +262,13 @@ async def preview_audience(
     principal: Member,
     db: TenantDb,
     redis: Annotated[Redis, Depends(get_redis)],
+    template_id: Annotated[uuid.UUID | None, Query()] = None,
 ) -> CampaignPreviewOut:
     key = f"rl:campaign-preview:{principal.tenant_id}:{client_ip(request)}"
     await limit(redis, key, PREVIEWS_PER_HOUR, 3600)
     now = datetime.now(UTC)
-    candidates = await select_candidates(db, body, now)
+    template = await approved_template(db, template_id)
+    candidates = await select_candidates(db, body, now, template.channel_id if template else None)
     summary = summarize_candidates(candidates)
     quiet, next_at = await _quiet_info(db, principal.tenant_id, now)
     return CampaignPreviewOut(
@@ -301,14 +324,26 @@ async def test_send_campaign(
     return TestSendOut(sent=sent)
 
 
+async def _check_template(db: AsyncSession, template_id: uuid.UUID | None) -> None:
+    if template_id is None:
+        return
+    template = await db.get(MessageTemplate, template_id)
+    if template is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "template_not_found")
+    if template.category != "MARKETING":
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "template_not_marketing")
+
+
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_campaign(body: CampaignIn, principal: Owner, db: TenantDb) -> CampaignDetail:
+    await _check_template(db, body.template_id)
     campaign = Campaign(
         tenant_id=principal.tenant_id,
         name=body.name,
         body=body.body,
         lang=body.lang,
         audience_filter=body.audience_filter.model_dump(mode="json"),
+        template_id=body.template_id,
         status="draft",
         created_by=_own_user(principal),
     )
@@ -344,6 +379,9 @@ async def update_campaign(
         campaign.lang = body.lang
     if "audience_filter" in fields and body.audience_filter is not None:
         campaign.audience_filter = body.audience_filter.model_dump(mode="json")
+    if "template_id" in fields:
+        await _check_template(db, body.template_id)
+        campaign.template_id = body.template_id
     campaign.updated_at = datetime.now(UTC)
     await db.flush()
     return await _campaign_detail(db, principal.tenant_id, campaign)
@@ -368,8 +406,11 @@ async def launch_campaign(
         raise HTTPException(status.HTTP_409_CONFLICT, "campaign_not_sendable")
 
     now = datetime.now(UTC)
+    template = await approved_template(db, campaign.template_id)
+    if campaign.template_id is not None and template is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "campaign_template_not_approved")
     flt = AudienceFilter.model_validate(campaign.audience_filter or {})
-    candidates = await select_candidates(db, flt, now)
+    candidates = await select_candidates(db, flt, now, template.channel_id if template else None)
     eligible = sum(1 for c in candidates if c.skip_reason is None)
     if eligible == 0:
         raise HTTPException(status.HTTP_409_CONFLICT, "campaign_no_recipients")

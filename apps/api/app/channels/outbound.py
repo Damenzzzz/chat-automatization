@@ -11,6 +11,7 @@ from app.channels.types import (
     IncomingMessage,
     Media,
     OutgoingMessage,
+    TemplateMessage,
 )
 
 log = structlog.get_logger()
@@ -36,6 +37,15 @@ class Outbound:
     ) -> None:
         channel, adapter = await self._resolve(channel_id)
         await adapter.send(channel, customer_external_id, message)
+
+    async def send_template(
+        self, channel_id: uuid.UUID, customer_external_id: str, message: TemplateMessage
+    ) -> None:
+        channel, adapter = await self._resolve(channel_id)
+        send = getattr(adapter, "send_template", None)
+        if send is None:
+            raise ChannelError(f"канал {channel.type} не отправляет шаблоны")
+        await send(channel, customer_external_id, message)
 
     async def download(self, channel_id: uuid.UUID, media: Media) -> bytes:
         channel, adapter = await self._resolve(channel_id)

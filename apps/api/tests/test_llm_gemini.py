@@ -10,6 +10,7 @@ from structlog.testing import capture_logs
 
 from app.core.config import get_settings
 from app.llm import GeminiLLM, LLMError, Message, Tool, Usage
+from app.llm.deadline import llm_deadline
 
 
 def _response(*parts: gt.Part, prompt: int = 100, out: int = 20, cached: int = 40) -> Any:
@@ -219,3 +220,17 @@ async def test_tool_round_trip_keeps_thought_signature() -> None:
     assert responses[0].name == "get_product"
     assert responses[0].response == {"price": 32000}
     assert responses[1].response == {"result": "не json"}
+
+
+async def test_turn_deadline_stops_retries() -> None:
+    models = FakeModels(*["hang"] * 10)
+    llm, sleeps = _llm(models, llm_timeout=0.05, llm_max_retries=3)
+
+    with llm_deadline(0.08), pytest.raises(LLMError):
+        await llm.generate("gemini-3.5-flash-lite", USER)
+    with llm_deadline(0.08), pytest.raises(LLMError, match="время хода"):
+        await asyncio.sleep(0.1)
+        await llm.generate("gemini-3.5-flash-lite", USER)
+
+    assert len(models.calls) == 1
+    assert sleeps == []

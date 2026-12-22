@@ -12,6 +12,11 @@ export const FILTERS: { id: ProductFilter; label: string; problem: boolean }[] =
   { id: "indexing", label: "Бот ещё не находит", problem: false },
 ];
 
+/** У услуги вместо остатка — сколько она длится. */
+export function isService(product: Product): boolean {
+  return product.duration_min !== null && product.duration_min !== undefined;
+}
+
 export function matches(product: Product, filter: ProductFilter): boolean {
   switch (filter) {
     case "all":
@@ -19,7 +24,7 @@ export function matches(product: Product, filter: ProductFilter): boolean {
     case "no-price":
       return product.price === null || product.price === undefined;
     case "no-stock":
-      return product.stock === null || product.stock === undefined;
+      return !isService(product) && (product.stock === null || product.stock === undefined);
     case "sold-out":
       return product.stock === 0;
     case "indexing":

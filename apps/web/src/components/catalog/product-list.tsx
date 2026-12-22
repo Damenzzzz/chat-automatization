@@ -9,7 +9,7 @@ import { count, money } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { ProductEditor } from "./product-editor";
-import { FILTERS, type ProductFilter } from "./product-issues";
+import { FILTERS, isService, type ProductFilter } from "./product-issues";
 
 type Product = Schemas["CatalogProduct"];
 
@@ -48,6 +48,9 @@ function PriceValue({ product }: { product: Product }) {
 }
 
 function StockValue({ product }: { product: Product }) {
+  if (isService(product)) {
+    return <span className="whitespace-nowrap text-steel tnum">{product.duration_min} мин</span>;
+  }
   if (product.stock === null || product.stock === undefined) {
     return (
       <Missing>

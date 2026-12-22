@@ -26,7 +26,11 @@ async def test_job_status_with_stats_and_row_errors(
         "skipped_empty": 1,
         "errors": 4,
     }
-    assert {"row": 7, "reason": "цена не распознана: «договорная»"} in body["errors"]
+    assert {
+        "row": 7,
+        "sheet": None,
+        "reason": "цена «договорная» не похожа на число — укажите цену цифрами, например 12990",
+    } in body["errors"]
     assert body["started_at"] and body["finished_at"]
 
 
@@ -58,14 +62,22 @@ async def test_csv_cp1251_and_row_limit(
 
     assert (stats.created, stats.errors) == (2, 1)
     body = (await client.get(f"/ingest-jobs/{job_id}")).json()
-    assert body["errors"] == [{"row": 4, "reason": "превышен лимит 2 строк, остальные пропущены"}]
+    assert body["errors"] == [
+        {
+            "row": 4,
+            "sheet": None,
+            "reason": "в файле больше 2 товаров — эта и следующие строки не загружены; "
+            "разделите файл на части",
+        }
+    ]
 
 
 async def test_broken_file_marks_job_failed(
     client: AsyncClient, owner: uuid.UUID, storage: MemoryStorage
 ) -> None:
     upload = await client.post(
-        "/catalog/uploads", files={"file": ("p.xlsx", b"not a zip", "application/octet-stream")}
+        "/catalog/uploads",
+        files={"file": ("p.xlsx", b"PK\x03\x04 broken", "application/octet-stream")},
     )
     job_id = upload.json()["id"]
     await run_ingest(owner, uuid.UUID(job_id), storage)
@@ -73,7 +85,7 @@ async def test_broken_file_marks_job_failed(
     body = (await client.get(f"/ingest-jobs/{job_id}")).json()
     assert body["status"] == "failed"
     assert body["errors"][0]["row"] is None
-    assert "bad_xlsx" in body["errors"][0]["reason"]
+    assert body["errors"][0]["reason"].startswith("Excel-файл повреждён")
 
 
 async def test_other_tenant_job_is_hidden(

@@ -1,6 +1,9 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach } from "vitest";
+
+// Экран с динамическим импортом на занятой машине не успевает за секунду по умолчанию.
+configure({ asyncUtilTimeout: 5000 });
 
 afterEach(() => {
   cleanup();

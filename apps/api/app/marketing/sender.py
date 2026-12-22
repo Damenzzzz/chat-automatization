@@ -12,13 +12,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.analytics.period import shop_timezone
 from app.channels.outbound import Outbound
-from app.channels.types import ChannelError, OutgoingMessage
+from app.channels.types import ChannelError, OutgoingMessage, TemplateMessage
 from app.core.poke import poke
 from app.core.queue import Queue
 from app.db.session import get_sessionmaker, tenant_session
 from app.marketing.audience import check_recipient_at_send
+from app.marketing.templates import approved_template, render_template_text, template_message
 from app.marketing.text import render_campaign_message
-from app.models import Campaign, CampaignRecipient, Conversation, Message, Tenant
+from app.models import (
+    Campaign,
+    CampaignRecipient,
+    Conversation,
+    Customer,
+    Message,
+    MessageTemplate,
+    Tenant,
+)
 
 log = structlog.get_logger()
 
@@ -29,6 +38,15 @@ BATCH_SIZE = 50
 SEND_DELAY_SECONDS = 0.25
 LEASE_SECONDS = 120
 STALLED_MINUTES = 10
+# Коды ошибок Graph API при отправке: причина получателя и новый статус шаблона.
+META_SEND_ERRORS: dict[int, tuple[str, str | None]] = {
+    131047: ("window_24h", None),
+    131049: ("meta_limit", None),
+    131050: ("opt_out", None),
+    132001: ("template_unavailable", None),
+    132015: ("template_unavailable", "paused"),
+    132016: ("template_unavailable", "disabled"),
+}
 
 RememberFn = Callable[[uuid.UUID, str], Awaitable[None]]
 NowFn = Callable[[], datetime]
@@ -55,6 +73,9 @@ class _Claimed:
     channel_id: uuid.UUID
     external_id: str
     rendered_text: str
+    customer_id: uuid.UUID
+    template: TemplateMessage | None = None
+    template_id: uuid.UUID | None = None
 
 
 def lease_key(recipient_id: uuid.UUID) -> str:
@@ -194,8 +215,19 @@ async def process_campaign(
                     await _finalize_if_complete(session, campaign, now)
                     stop_result = "done"
                 else:
-                    skip_reason, customer, conversation, channel = await check_recipient_at_send(
-                        session, recipient.customer_id, recipient.conversation_id, now
+                    template = await approved_template(session, campaign.template_id)
+                    (
+                        skip_reason,
+                        customer,
+                        conversation,
+                        channel,
+                        via_template,
+                    ) = await check_recipient_at_send(
+                        session,
+                        recipient.customer_id,
+                        recipient.conversation_id,
+                        now,
+                        template.channel_id if template else None,
                     )
                     if (
                         skip_reason is not None
@@ -215,19 +247,33 @@ async def process_campaign(
                         recipient.channel_id = channel.id
                         recipient.channel = channel.type
                         recipient.updated_at = now
-                        rendered = render_campaign_message(
-                            campaign.body,
-                            customer.name,
-                            campaign_lang=campaign.lang,
-                            customer_lang=customer.lang,
-                        )
-                        claimed = _Claimed(
-                            recipient_id=recipient.id,
-                            conversation_id=conversation.id,
-                            channel_id=channel.id,
-                            external_id=customer.external_id,
-                            rendered_text=rendered,
-                        )
+                        if via_template and template is not None:
+                            recipient.via = "template"
+                            claimed = _Claimed(
+                                recipient_id=recipient.id,
+                                conversation_id=conversation.id,
+                                channel_id=channel.id,
+                                external_id=customer.external_id,
+                                rendered_text=render_template_text(template, customer.name),
+                                customer_id=customer.id,
+                                template=template_message(template, customer.name),
+                                template_id=template.id,
+                            )
+                        else:
+                            recipient.via = "text"
+                            claimed = _Claimed(
+                                recipient_id=recipient.id,
+                                conversation_id=conversation.id,
+                                channel_id=channel.id,
+                                external_id=customer.external_id,
+                                rendered_text=render_campaign_message(
+                                    campaign.body,
+                                    customer.name,
+                                    campaign_lang=campaign.lang,
+                                    customer_lang=customer.lang,
+                                ),
+                                customer_id=customer.id,
+                            )
 
         if stop_result == "deferred_quiet_hours" and defer_until is not None:
             delay = max(1.0, (defer_until - now).total_seconds())
@@ -252,15 +298,26 @@ async def process_campaign(
             continue
 
         delivery: Literal["sent", "failed", "uncertain"]
+        fail_reason = "send_failed"
+        template_status: str | None = None
         try:
             try:
-                await deps.outbound.send(
-                    claimed.channel_id,
-                    claimed.external_id,
-                    OutgoingMessage(text=claimed.rendered_text),
-                )
+                if claimed.template is not None:
+                    await deps.outbound.send_template(
+                        claimed.channel_id, claimed.external_id, claimed.template
+                    )
+                else:
+                    await deps.outbound.send(
+                        claimed.channel_id,
+                        claimed.external_id,
+                        OutgoingMessage(text=claimed.rendered_text),
+                    )
                 delivery = "sent"
             except ChannelError as exc:
+                code = getattr(exc, "code", None)
+                fail_reason, template_status = META_SEND_ERRORS.get(
+                    code if isinstance(code, int) else 0, ("send_failed", None)
+                )
                 log.warning(
                     "campaign.send_failed",
                     campaign_id=str(campaign_id),
@@ -309,7 +366,22 @@ async def process_campaign(
                         )
                     elif delivery == "failed":
                         row.status = "failed"
-                        row.reason = "send_failed"
+                        row.reason = fail_reason
+                        if fail_reason == "opt_out":
+                            await session.execute(
+                                update(Customer)
+                                .where(
+                                    Customer.id == claimed.customer_id,
+                                    Customer.marketing_opt_out.is_(False),
+                                )
+                                .values(marketing_opt_out=True, marketing_opt_out_at=finish_at)
+                            )
+                        if template_status and claimed.template_id:
+                            await session.execute(
+                                update(MessageTemplate)
+                                .where(MessageTemplate.id == claimed.template_id)
+                                .values(status=template_status, updated_at=finish_at)
+                            )
                     else:
                         row.status = "failed"
                         row.reason = "uncertain"

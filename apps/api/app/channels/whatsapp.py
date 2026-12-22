@@ -16,6 +16,7 @@ from app.channels.types import (
     Media,
     OutgoingMessage,
     ProductCard,
+    TemplateMessage,
 )
 from app.core.config import get_settings
 
@@ -31,6 +32,9 @@ ATTACHMENTS = {
     "location": "геолокацию",
     "contacts": "контакт",
 }
+OPT_OUT_PAYLOAD = "satushy_opt_out"
+OPT_OUT_BUTTONS = {"ru": "Отписаться", "kk": "Тоқта"}
+TEMPLATE_FIELDS = "id,name,language,category,status,rejected_reason"
 CHECK_ERRORS = {
     190: "Токен недействителен или истёк: выпустите постоянный токен заново (шаг 5 инструкции).",
     100: "Phone number ID не найден или у токена нет к нему доступа: проверьте ID (шаг 4) "
@@ -118,7 +122,10 @@ class WhatsAppAdapter:
         elif kind == "interactive":
             text = _interactive_text(message["interactive"])
         elif kind == "button":
-            text = message.get("button", {}).get("text", "")
+            button = message.get("button", {})
+            text = button.get("text", "")
+            if button.get("payload") == OPT_OUT_PAYLOAD and text not in OPT_OUT_BUTTONS.values():
+                text = "стоп"
         elif kind in ATTACHMENTS:
             text = message.get(kind, {}).get("caption", "") if kind != "contacts" else ""
             text = text or f"[покупатель отправил {ATTACHMENTS[kind]}]"
@@ -144,6 +151,60 @@ class WhatsAppAdapter:
             )
         for card in message.cards:
             await self._send_card(channel, base, card)
+
+    async def send_template(
+        self, channel: ChannelConfig, customer_external_id: str, message: TemplateMessage
+    ) -> None:
+        components: list[dict[str, Any]] = []
+        if message.params:
+            parameters = [{"type": "text", "text": value} for value in message.params]
+            components.append({"type": "body", "parameters": parameters})
+        if message.opt_out_payload:
+            components.append(
+                {
+                    "type": "button",
+                    "sub_type": "quick_reply",
+                    "index": "0",
+                    "parameters": [{"type": "payload", "payload": message.opt_out_payload}],
+                }
+            )
+        template: dict[str, Any] = {"name": message.name, "language": {"code": message.lang}}
+        if components:
+            template["components"] = components
+        await self._message(
+            channel,
+            {
+                "recipient_type": "individual",
+                "to": customer_external_id,
+                "type": "template",
+                "template": template,
+            },
+        )
+
+    def _waba(self, channel: ChannelConfig) -> str:
+        waba_id = channel.credentials.get("waba_id")
+        if not waba_id:
+            raise ChannelError("whatsapp: у канала нет WhatsApp Business Account ID")
+        return quote(waba_id, safe="")
+
+    async def create_template(
+        self, channel: ChannelConfig, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = await self._call(
+            channel, "POST", f"{self._waba(channel)}/message_templates", json=payload
+        )
+        return body
+
+    async def edit_template(
+        self, channel: ChannelConfig, meta_id: str, payload: dict[str, Any]
+    ) -> None:
+        await self._call(channel, "POST", quote(meta_id, safe=""), json=payload)
+
+    async def get_template(self, channel: ChannelConfig, meta_id: str) -> dict[str, Any]:
+        body: dict[str, Any] = await self._call(
+            channel, "GET", quote(meta_id, safe=""), params={"fields": TEMPLATE_FIELDS}
+        )
+        return body
 
     async def _send_card(
         self, channel: ChannelConfig, base: dict[str, str], card: ProductCard
@@ -189,3 +250,28 @@ class WhatsAppAdapter:
             return CheckResult(ok=False, error=f"Meta не отвечает, повторите позже ({exc})")
         name = info.get("verified_name") or info.get("display_phone_number")
         return CheckResult(ok=True, display_name=name)
+
+
+def template_status_updates(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        change.get("value") or {}
+        for entry in payload.get("entry", [])
+        for change in entry.get("changes", [])
+        if change.get("field") == "message_template_status_update"
+    ]
+
+
+def marketing_stops(payload: dict[str, Any]) -> list[str]:
+    stops = []
+    for entry in payload.get("entry", []):
+        for change in entry.get("changes", []):
+            if change.get("field") != "user_preferences":
+                continue
+            for item in (change.get("value") or {}).get("user_preferences", []):
+                if (
+                    item.get("category") == "marketing_messages"
+                    and item.get("value") == "stop"
+                    and item.get("wa_id")
+                ):
+                    stops.append(str(item["wa_id"]))
+    return stops

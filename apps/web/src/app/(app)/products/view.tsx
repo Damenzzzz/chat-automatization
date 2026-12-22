@@ -1,6 +1,6 @@
 "use client";
 
-import { Search } from "lucide-react";
+import { Download, Search } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -10,12 +10,13 @@ import { countBy, matches, type ProductFilter } from "@/components/catalog/produ
 import { ProductFilters, ProductListHead, ProductRow } from "@/components/catalog/product-list";
 import { plainKey } from "@/components/dialogs/keys";
 import { useSession } from "@/components/shell/session";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { control } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { Empty, LoadError, Loading, Page, PageHeader } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
+import { isServiceNiche, useNiches } from "@/lib/niches";
 import { count, plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -61,7 +62,9 @@ export function ProductsView() {
 }
 
 function Products({ query, upload }: { query: string; upload: boolean }) {
-  const { me, isOwner } = useSession();
+  const { me, shop, isOwner } = useSession();
+  const { niches } = useNiches();
+  const service = isServiceNiche(niches, shop?.niche);
   const editable = isOwner && !me?.demo;
   const [input, setInput] = useState(query);
   const [q, setQ] = useState(query);
@@ -127,6 +130,16 @@ function Products({ query, upload }: { query: string; upload: boolean }) {
             >
               {importing ? "Скрыть загрузку" : "Загрузить файл"}
             </Button>
+            {data && total > 0 && (
+              <a
+                href="/api/products/export"
+                download
+                className={buttonVariants({ variant: "secondary" })}
+              >
+                <Download aria-hidden />
+                Скачать CSV
+              </a>
+            )}
             {editable && (
               <Button ref={addButton} onClick={(event) => openEditor("new", event.currentTarget)}>
                 {noCatalog ? "Добавить вручную" : "Добавить товар"}
@@ -143,6 +156,7 @@ function Products({ query, upload }: { query: string; upload: boolean }) {
         <ProductForm
           product={editor === "new" ? undefined : editor}
           categories={categories}
+          service={service}
           onAdded={() => void mutate()}
           onClose={() => setEditor(null)}
           onDone={() => {
