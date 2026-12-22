@@ -164,7 +164,7 @@ function Products({ query, upload }: { query: string; upload: boolean }) {
         </section>
       )}
       {!noCatalog && (
-        <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
+        <div className="mb-4 flex flex-col gap-3">
           <div className="relative w-full max-w-sm shrink-0">
             <label htmlFor="product-search" className="sr-only">
               Поиск по названию или артикулу
