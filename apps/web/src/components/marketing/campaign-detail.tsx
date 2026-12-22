@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Pencil, Square } from "lucide-react";
+import { ChevronLeft, Pencil, Square } from "lucide-react";
 import { useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
 
@@ -20,12 +20,14 @@ import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { count, fullDate, money } from "@/lib/format";
 
-function MetricCard({ label, value, detail }: { label: string; value: string; detail?: string }) {
+function Outcome({ label, value, detail }: { label: string; value: string; detail?: string }) {
   return (
-    <div className="rounded-lg border border-line bg-paper p-4">
-      <p className="text-xs text-steel">{label}</p>
-      <p className="display mt-1 text-2xl tnum">{value}</p>
-      {detail && <p className="mt-0.5 text-xs text-steel tnum">{detail}</p>}
+    <div className="flex items-baseline justify-between gap-4 py-3">
+      <dt className="text-steel">{label}</dt>
+      <dd className="text-right">
+        <span className="text-lg font-semibold tnum">{value}</span>
+        {detail && <span className="block text-sm text-steel tnum">{detail}</span>}
+      </dd>
     </div>
   );
 }
@@ -120,8 +122,8 @@ export function CampaignDetail({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Button variant="ghost" onClick={onBack}>
-          <ArrowLeft aria-hidden />
+        <Button variant="ghost" className="-ml-3" onClick={onBack}>
+          <ChevronLeft aria-hidden />
           Все рассылки
         </Button>
         <div className="flex flex-wrap gap-2">
@@ -156,7 +158,7 @@ export function CampaignDetail({
         </p>
         {data.template && (
           <p className="mt-2 text-sm text-steel">
-            Шаблон WhatsApp для тех, кто давно не писал: {data.template.title} ·{" "}
+            Шаблон WhatsApp для тех, кто давно не писал: {data.template.title},{" "}
             {TEMPLATE_STATUS[data.template.status] ?? data.template.status}
             {stats.sent_via_template > 0 &&
               `, отправлено шаблоном: ${count(stats.sent_via_template)}`}
@@ -171,20 +173,55 @@ export function CampaignDetail({
 
       {data.status !== "draft" && (
         <Section title="Итоги рассылки">
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-            <MetricCard label="Отправлено" value={count(stats.sent)} />
-            <MetricCard label="Не дошло или неизвестно" value={count(stats.failed)} />
-            <MetricCard label="Пропущено" value={count(stats.skipped)} />
-            <MetricCard label="Ответили за 3 дня после рассылки" value={count(stats.replied_3d)} />
-            <MetricCard
+          {(() => {
+            const total = Math.max(stats.sent + stats.failed + stats.skipped, 1);
+            return (
+              <div className="mb-5">
+                <p className="flex flex-wrap items-baseline gap-x-2">
+                  <span className="display text-[2.5rem] leading-none tnum">
+                    {count(stats.sent)}
+                  </span>
+                  <span className="text-steel">
+                    отправлено из {count(stats.sent + stats.failed + stats.skipped)}
+                  </span>
+                </p>
+                <span
+                  aria-hidden
+                  className="mt-3 flex h-2 w-full max-w-xl overflow-hidden rounded-full bg-mist"
+                >
+                  <span className="bg-sky" style={{ width: `${(stats.sent / total) * 100}%` }} />
+                  <span
+                    className="bg-alert"
+                    style={{ width: `${(stats.failed / total) * 100}%` }}
+                  />
+                  <span
+                    className="bg-haze"
+                    style={{ width: `${(stats.skipped / total) * 100}%` }}
+                  />
+                </span>
+                <p className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+                  <span>
+                    Не дошло или неизвестно:{" "}
+                    <span className="font-semibold tnum">{count(stats.failed)}</span>
+                  </span>
+                  <span>
+                    Пропущено: <span className="font-semibold tnum">{count(stats.skipped)}</span>
+                  </span>
+                </p>
+              </div>
+            );
+          })()}
+          <dl className="max-w-xl divide-y divide-line border-y border-line">
+            <Outcome label="Ответили за 3 дня после рассылки" value={count(stats.replied_3d)} />
+            <Outcome
               label="Заявки за 3 дня после рассылки"
               value={count(stats.leads_3d)}
               detail={
                 stats.leads_3d > 0 ? `На сумму ${money(stats.leads_3d_total_kzt)}` : undefined
               }
             />
-            <MetricCard label="Отказались от рассылок" value={count(stats.opted_out)} />
-          </div>
+            <Outcome label="Отказались от рассылок" value={count(stats.opted_out)} />
+          </dl>
 
           {failEntries.length > 0 && (
             <div className="mt-4 border-t border-line pt-4">
@@ -219,8 +256,10 @@ export function CampaignDetail({
       )}
 
       <Section title="Текст сообщения">
-        <div className="max-w-xl rounded-2xl bg-sky-soft p-4 text-sm whitespace-pre-wrap text-ink">
-          {renderPreviewText(data.body, "Айгерим", lang)}
+        <div className="max-w-xl rounded-[18px] bg-canvas p-3">
+          <p className="max-w-[92%] rounded-[16px] rounded-tl-[4px] bg-paper px-3 py-2 text-sm whitespace-pre-wrap text-ink">
+            {renderPreviewText(data.body, "Айгерим", lang)}
+          </p>
         </div>
         <p className="mt-2 text-xs text-steel">
           Язык: {lang === "kk" ? "казахский" : "русский"}. Показан пример с именем «Айгерим».

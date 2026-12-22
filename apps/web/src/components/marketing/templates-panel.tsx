@@ -10,6 +10,7 @@ import {
   TEMPLATE_BODY_LIMIT,
   TEMPLATE_CATEGORY,
   TEMPLATE_OPT_OUT_BUTTON,
+  TEMPLATE_NEXT,
   TEMPLATE_STATUS,
   renderTemplatePreview,
   templateProblems,
@@ -55,10 +56,12 @@ export function TemplatePreview({
   category: string;
 }) {
   return (
-    <div className="max-w-md rounded-2xl bg-sky-soft p-4 text-sm text-ink">
-      <p className="whitespace-pre-wrap">{renderTemplatePreview(body, "Айгерим", lang) || "…"}</p>
+    <div className="max-w-md rounded-[18px] bg-canvas p-3 text-sm text-ink">
+      <p className="rounded-[14px] rounded-tl-[4px] bg-paper px-3 py-2 whitespace-pre-wrap">
+        {renderTemplatePreview(body, "Айгерим", lang) || "…"}
+      </p>
       {category === "MARKETING" && (
-        <p className="mt-3 border-t border-line pt-2 text-center text-sm font-medium">
+        <p className="mt-1 rounded-[14px] bg-paper px-3 py-2 text-center font-medium text-sky-deep">
           {TEMPLATE_OPT_OUT_BUTTON[lang]}
         </p>
       )}
@@ -271,60 +274,63 @@ function TemplateCard({
   }
 
   return (
-    <li className="panel p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="text-base wrap-anywhere">{template.title}</h3>
-          <p className="mt-0.5 text-xs text-steel">
-            {template.channel_name ?? "WhatsApp"} · {template.lang === "kk" ? "қазақша" : "русский"}{" "}
-            · {TEMPLATE_CATEGORY[template.category] ?? template.category}
-          </p>
+    <li className="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h3 className="text-lg wrap-anywhere">{template.title}</h3>
+          <StatusBadge status={template.status} />
         </div>
-        <StatusBadge status={template.status} />
-      </div>
-      <p className="mt-3 text-sm whitespace-pre-wrap text-ink">{template.body}</p>
-      {template.rejection_reason && (
-        <Notice kind="error" className="mt-3">
-          {template.status === "rejected"
-            ? `Причина отказа: ${template.rejection_reason}`
-            : template.rejection_reason}
-        </Notice>
-      )}
-      {template.status === "paused" && (
-        <p className="mt-3 text-sm text-steel">
-          Meta приостановила шаблон из-за жалоб или низкой оценки. Рассылки по нему не уходят.
+        <p className="mt-1 flex flex-wrap gap-x-3 text-sm text-steel">
+          <span>{template.channel_name ?? "WhatsApp"}</span>
+          <span>{template.lang === "kk" ? "қазақша" : "русский"}</span>
+          <span>{TEMPLATE_CATEGORY[template.category] ?? template.category}</span>
         </p>
-      )}
-      <div className="mt-2">
-        <FormError error={error} />
-      </div>
-      {isOwner && (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {editable && (
-            <>
-              <Button loading={busy === "submit"} onClick={() => void run("submit")}>
-                Отправить на проверку
-              </Button>
-              <Button variant="secondary" onClick={onEdit}>
-                Изменить
-              </Button>
-              <Button variant="ghost" onClick={() => setConfirmDelete(true)}>
-                Удалить
-              </Button>
-            </>
-          )}
-          {template.submitted && (
-            <Button
-              variant="secondary"
-              loading={busy === "refresh"}
-              onClick={() => void run("refresh")}
-            >
-              <RefreshCw aria-hidden />
-              Обновить статус
-            </Button>
-          )}
+        {TEMPLATE_NEXT[template.status] && (
+          <p className="mt-3 max-w-xl text-sm">{TEMPLATE_NEXT[template.status]}</p>
+        )}
+        {template.rejection_reason && (
+          <Notice kind="error" className="mt-3">
+            {template.status === "rejected"
+              ? `Причина отказа: ${template.rejection_reason}`
+              : template.rejection_reason}
+          </Notice>
+        )}
+        <div className="mt-2">
+          <FormError error={error} />
         </div>
-      )}
+        {isOwner && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {editable && (
+              <>
+                <Button loading={busy === "submit"} onClick={() => void run("submit")}>
+                  Отправить на проверку
+                </Button>
+                <Button variant="secondary" onClick={onEdit}>
+                  Изменить
+                </Button>
+                <Button variant="ghost" onClick={() => setConfirmDelete(true)}>
+                  Удалить
+                </Button>
+              </>
+            )}
+            {template.submitted && (
+              <Button
+                variant="secondary"
+                loading={busy === "refresh"}
+                onClick={() => void run("refresh")}
+              >
+                <RefreshCw aria-hidden />
+                Обновить статус
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+      <TemplatePreview
+        body={template.body}
+        lang={template.lang === "kk" ? "kk" : "ru"}
+        category={template.category}
+      />
       {confirmDelete && (
         <Modal
           title="Удалить шаблон?"
@@ -373,10 +379,14 @@ export function TemplatesPanel({ isOwner }: { isOwner: boolean }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <Notice kind="info">
-        Покупателю, который не писал больше 23 часов, WhatsApp разрешает отправить только шаблон,
-        заранее одобренный Meta. {META_PRICE_NOTE}
-      </Notice>
+      <div className="max-w-3xl text-sm">
+        <p>
+          Покупателю, который не писал больше 23 часов, WhatsApp разрешает отправить только шаблон,
+          заранее одобренный Meta. Напишите текст, отправьте на проверку и выберите шаблон в
+          рассылке.
+        </p>
+        <p className="mt-1 text-steel">{META_PRICE_NOTE}</p>
+      </div>
 
       {editing ? (
         <Section title={editing === "new" ? "Новый шаблон" : "Изменить шаблон"} className="mb-0">
@@ -425,7 +435,7 @@ export function TemplatesPanel({ isOwner }: { isOwner: boolean }) {
       )}
 
       {templates.data && templates.data.length > 0 && (
-        <ul className="flex flex-col gap-3">
+        <ul className="divide-y divide-line panel">
           {templates.data.map((template) => (
             <TemplateCard
               key={template.id}
