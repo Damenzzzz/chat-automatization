@@ -27,7 +27,7 @@ export function Chip({
           type="button"
           onClick={onRemove}
           aria-label={removeLabel ?? "Убрать"}
-          className="-mr-1 flex size-6 shrink-0 items-center justify-center rounded-full hover:bg-line"
+          className="relative -mr-1 flex size-6 shrink-0 items-center justify-center rounded-full after:absolute after:-inset-2.5 hover:bg-line"
         >
           <X className="size-3" aria-hidden />
         </button>
