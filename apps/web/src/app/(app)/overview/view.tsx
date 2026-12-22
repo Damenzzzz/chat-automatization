@@ -267,7 +267,7 @@ export function OverviewView() {
             <Loading />
           )}
         </Section>
-        <div className="grid gap-x-10 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <div className="grid gap-x-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
           <Section title="Что ищут покупатели">
             {queries.data ? (
               <TopQueries items={queries.data} />
