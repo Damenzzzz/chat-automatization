@@ -3,6 +3,7 @@ import {
   Bot,
   ClipboardList,
   Landmark,
+  Megaphone,
   MessagesSquare,
   Package,
   Plug,
@@ -42,6 +43,7 @@ const NAV_GROUPS: NavGroup[] = [
       ...DAILY_TABS,
       { href: "/customers", label: "Покупатели", icon: Users },
       { href: "/tenders", label: "Закупки", icon: Landmark },
+      { href: "/marketing", label: "Рассылки", icon: Megaphone },
     ],
   },
   {

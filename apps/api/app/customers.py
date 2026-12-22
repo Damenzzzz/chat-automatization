@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import HTTPException, status
@@ -22,6 +22,7 @@ class LeadBrief(BaseModel):
 class CustomerIn(BaseModel):
     note: str | None = Field(default=None, max_length=2000)
     tags: list[Annotated[str, Field(max_length=100)]] | None = Field(default=None, max_length=50)
+    marketing_opt_out: bool | None = None
 
 
 class CustomerPatch(CustomerIn):
@@ -58,3 +59,10 @@ def apply_customer_patch(customer: Customer, body: CustomerIn) -> None:
         customer.note = (body.note or "").strip() or None
     if body.tags is not None:
         customer.tags = clean_tags(body.tags)
+    if (
+        "marketing_opt_out" in fields
+        and body.marketing_opt_out is not None
+        and body.marketing_opt_out != customer.marketing_opt_out
+    ):
+        customer.marketing_opt_out = body.marketing_opt_out
+        customer.marketing_opt_out_at = datetime.now(UTC) if body.marketing_opt_out else None

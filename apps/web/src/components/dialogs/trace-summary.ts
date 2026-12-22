@@ -347,6 +347,8 @@ export function describeStep(step: TraceStep, { sandbox = false } = {}): TraceLi
       }
       return null;
     }
+    case "campaign":
+      return { text: "Сообщение из раздела «Рассылки».", tone: "normal" };
     case "followup":
       return step.user_id
         ? {

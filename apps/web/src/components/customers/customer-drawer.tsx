@@ -9,6 +9,7 @@ import {
   CustomerLeadsList,
   CustomerMeta,
   CustomerNoteField,
+  CustomerOptOutField,
   CustomerTagsField,
   customerInitial,
   invalidateCustomerQueries,
@@ -133,6 +134,17 @@ function DrawerBody({ customerId }: { customerId: string }) {
     invalidateCustomerQueries(mutateGlobal, `/customers/${customerId}`);
   }
 
+  async function saveOptOut(marketing_opt_out: boolean) {
+    const updated = await unwrap(
+      api.PATCH("/customers/{customer_id}", {
+        params: { path: { customer_id: customerId } },
+        body: { marketing_opt_out },
+      }),
+    );
+    void mutate(updated, { revalidate: false });
+    invalidateCustomerQueries(mutateGlobal, `/customers/${customerId}`);
+  }
+
   return (
     <div className="flex flex-col gap-5 text-sm">
       <div className="flex items-center gap-3">
@@ -164,6 +176,16 @@ function DrawerBody({ customerId }: { customerId: string }) {
         customer={data}
         onUpdated={(updated) => void mutate(updated, { revalidate: false })}
       />
+
+      <div className="border-t border-line pt-4">
+        <CustomerOptOutField
+          key={`optout-${data.id}`}
+          customerId={data.id}
+          optedOut={data.marketing_opt_out}
+          optedOutAt={data.marketing_opt_out_at}
+          onToggle={saveOptOut}
+        />
+      </div>
 
       <div className="border-t border-line pt-4">
         <CustomerTagsField

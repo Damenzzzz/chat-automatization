@@ -1131,6 +1131,127 @@ export interface paths {
         patch: operations["update_customer_customers__customer_id__patch"];
         trace?: never;
     };
+    "/campaigns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Campaigns */
+        get: operations["list_campaigns_campaigns_get"];
+        put?: never;
+        /** Create Campaign */
+        post: operations["create_campaign_campaigns_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/campaigns/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Audience */
+        post: operations["preview_audience_campaigns_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/campaigns/suggest-text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Suggest Text */
+        post: operations["suggest_text_campaigns_suggest_text_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/campaigns/test-send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test Send Campaign */
+        post: operations["test_send_campaign_campaigns_test_send_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/campaigns/{campaign_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Campaign */
+        get: operations["get_campaign_campaigns__campaign_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Campaign */
+        patch: operations["update_campaign_campaigns__campaign_id__patch"];
+        trace?: never;
+    };
+    "/campaigns/{campaign_id}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Launch Campaign */
+        post: operations["launch_campaign_campaigns__campaign_id__send_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/campaigns/{campaign_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Campaign */
+        post: operations["cancel_campaign_campaigns__campaign_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/leads": {
         parameters: {
             query?: never;
@@ -2061,6 +2182,19 @@ export interface components {
              */
             created_at: string;
         };
+        /** AudienceFilter */
+        AudienceFilter: {
+            /** Tags */
+            tags?: string[];
+            /** Channels */
+            channels?: ("telegram" | "whatsapp" | "instagram" | "web")[];
+            /** Last Contact Min Days */
+            last_contact_min_days?: number | null;
+            /** Last Contact Max Days */
+            last_contact_max_days?: number | null;
+            /** Has Leads */
+            has_leads?: boolean | null;
+        };
         /** AutomationIn */
         AutomationIn: {
             /** Enabled */
@@ -2132,6 +2266,196 @@ export interface components {
         BulkOut: {
             /** Updated */
             updated: number;
+        };
+        /** CampaignDetail */
+        CampaignDetail: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Body */
+            body: string;
+            /** Lang */
+            lang: string;
+            audience_filter: components["schemas"]["AudienceFilter"];
+            /** Status */
+            status: string;
+            /** Scheduled At */
+            scheduled_at: string | null;
+            /** Sent At */
+            sent_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            stats: components["schemas"]["CampaignStats"];
+            /** Quiet Hours Now */
+            quiet_hours_now: boolean;
+            /** Next Allowed At */
+            next_allowed_at: string | null;
+        };
+        /** CampaignIn */
+        CampaignIn: {
+            /** Name */
+            name: string;
+            /** Body */
+            body: string;
+            /**
+             * Lang
+             * @default ru
+             * @enum {string}
+             */
+            lang: "ru" | "kk";
+            audience_filter?: components["schemas"]["AudienceFilter"];
+        };
+        /** CampaignList */
+        CampaignList: {
+            /** Total */
+            total: number;
+            /** Items */
+            items: components["schemas"]["CampaignRow"][];
+        };
+        /** CampaignPatch */
+        CampaignPatch: {
+            /** Name */
+            name?: string | null;
+            /** Body */
+            body?: string | null;
+            /** Lang */
+            lang?: ("ru" | "kk") | null;
+            audience_filter?: components["schemas"]["AudienceFilter"] | null;
+        };
+        /** CampaignPreviewOut */
+        CampaignPreviewOut: {
+            /** Total Matched */
+            total_matched: number;
+            /** Eligible */
+            eligible: number;
+            /** Skipped */
+            skipped: number;
+            /** Skip Reasons */
+            skip_reasons: {
+                [key: string]: number;
+            };
+            /** By Channel */
+            by_channel: {
+                [key: string]: number;
+            };
+            /** Sample Customer Name */
+            sample_customer_name: string | null;
+            /** Quiet Hours Now */
+            quiet_hours_now: boolean;
+            /** Next Allowed At */
+            next_allowed_at: string | null;
+        };
+        /** CampaignRow */
+        CampaignRow: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Lang */
+            lang: string;
+            /** Status */
+            status: string;
+            /** Scheduled At */
+            scheduled_at: string | null;
+            /** Sent At */
+            sent_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Total */
+            total: number;
+            /** Pending */
+            pending: number;
+            /** Sent */
+            sent: number;
+            /** Failed */
+            failed: number;
+            /** Skipped */
+            skipped: number;
+        };
+        /** CampaignSendIn */
+        CampaignSendIn: {
+            /**
+             * Confirm
+             * @default false
+             */
+            confirm: boolean;
+            /** Expected Recipients */
+            expected_recipients: number;
+        };
+        /** CampaignStats */
+        CampaignStats: {
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Pending
+             * @default 0
+             */
+            pending: number;
+            /**
+             * Sending
+             * @default 0
+             */
+            sending: number;
+            /**
+             * Sent
+             * @default 0
+             */
+            sent: number;
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /**
+             * Skipped
+             * @default 0
+             */
+            skipped: number;
+            /** Skip Reasons */
+            skip_reasons?: {
+                [key: string]: number;
+            };
+            /**
+             * Replied 3D
+             * @default 0
+             */
+            replied_3d: number;
+            /**
+             * Leads 3D
+             * @default 0
+             */
+            leads_3d: number;
+            /**
+             * Leads 3D Total Kzt
+             * @default 0
+             */
+            leads_3d_total_kzt: number;
+            /**
+             * Opted Out
+             * @default 0
+             */
+            opted_out: number;
         };
         /** CardOut */
         CardOut: {
@@ -2466,6 +2790,10 @@ export interface components {
              * Format: date-time
              */
             first_seen_at: string;
+            /** Marketing Opt Out */
+            marketing_opt_out: boolean;
+            /** Marketing Opt Out At */
+            marketing_opt_out_at: string | null;
             /** Conversations */
             conversations: components["schemas"]["CustomerConversationBrief"][];
             /** Leads */
@@ -2477,6 +2805,8 @@ export interface components {
             note?: string | null;
             /** Tags */
             tags?: string[] | null;
+            /** Marketing Opt Out */
+            marketing_opt_out?: boolean | null;
         };
         /** CustomerList */
         CustomerList: {
@@ -2504,6 +2834,10 @@ export interface components {
             note: string | null;
             /** Tags */
             tags: string[];
+            /** Marketing Opt Out */
+            marketing_opt_out: boolean;
+            /** Marketing Opt Out At */
+            marketing_opt_out_at: string | null;
             /**
              * First Seen At
              * Format: date-time
@@ -2520,6 +2854,8 @@ export interface components {
             note?: string | null;
             /** Tags */
             tags?: string[] | null;
+            /** Marketing Opt Out */
+            marketing_opt_out?: boolean | null;
             /** Name */
             name?: string | null;
             /** Phone */
@@ -3670,6 +4006,24 @@ export interface components {
              */
             recipients: "owner" | "team";
         };
+        /** SuggestTextIn */
+        SuggestTextIn: {
+            /** Occasion */
+            occasion: string;
+            /** Product Ids */
+            product_ids?: string[];
+            /**
+             * Lang
+             * @default ru
+             * @enum {string}
+             */
+            lang: "ru" | "kk";
+        };
+        /** SuggestTextOut */
+        SuggestTextOut: {
+            /** Text */
+            text: string;
+        };
         /** TagCount */
         TagCount: {
             /** Tag */
@@ -4038,6 +4392,24 @@ export interface components {
             lost: number;
             /** Skipped */
             skipped: number;
+        };
+        /** TestSendIn */
+        TestSendIn: {
+            /** Body */
+            body: string;
+            /**
+             * Lang
+             * @default ru
+             * @enum {string}
+             */
+            lang: "ru" | "kk";
+            /** Sample Name */
+            sample_name?: string | null;
+        };
+        /** TestSendOut */
+        TestSendOut: {
+            /** Sent */
+            sent: number;
         };
         /** TopQueryOut */
         TopQueryOut: {
@@ -6645,6 +7017,320 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CustomerDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_campaigns_campaigns_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CampaignList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_campaign_campaigns_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CampaignIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CampaignDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_audience_campaigns_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AudienceFilter"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CampaignPreviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    suggest_text_campaigns_suggest_text_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuggestTextIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestTextOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_send_campaign_campaigns_test_send_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestSendIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestSendOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_campaign_campaigns__campaign_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                campaign_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CampaignDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_campaign_campaigns__campaign_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                campaign_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CampaignPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CampaignDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    launch_campaign_campaigns__campaign_id__send_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                campaign_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CampaignSendIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CampaignDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_campaign_campaigns__campaign_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                campaign_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CampaignDetail"];
                 };
             };
             /** @description Validation Error */

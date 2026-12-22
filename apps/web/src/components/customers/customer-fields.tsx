@@ -218,3 +218,57 @@ export function CustomerNoteField({
     </div>
   );
 }
+
+export function CustomerOptOutField({
+  customerId,
+  optedOut,
+  optedOutAt,
+  onToggle,
+}: {
+  customerId: string;
+  optedOut: boolean;
+  optedOutAt: string | null | undefined;
+  onToggle: (next: boolean) => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  async function toggle() {
+    setBusy(true);
+    setError(null);
+    try {
+      await onToggle(!optedOut);
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="font-medium text-ink">Рассылки</p>
+          <p className="text-xs text-steel">
+            {optedOut
+              ? optedOutAt
+                ? `Отказался от рассылок (${shortDay(optedOutAt)})`
+                : "Отказался от рассылок"
+              : "Может получать рассылки"}
+          </p>
+        </div>
+        <button
+          id={`optout-${customerId}`}
+          type="button"
+          disabled={busy}
+          onClick={() => void toggle()}
+          className="inline-flex min-h-11 items-center rounded-md border border-line bg-paper px-3 text-xs font-medium text-ink hover:border-control hover:bg-mist disabled:text-steel sm:min-h-9"
+        >
+          {optedOut ? "Разрешить рассылки" : "Запретить рассылки"}
+        </button>
+      </div>
+      <FormError error={error} />
+    </div>
+  );
+}

@@ -42,6 +42,8 @@ class Customer(IdMixin, TimestampMixin, TenantMixin, Base):
     lang: Mapped[str | None] = mapped_column(String(8))
     note: Mapped[str | None] = mapped_column(Text)
     tags: Mapped[list[str]] = mapped_column(ARRAY(String(40)), server_default=sql_text("'{}'"))
+    marketing_opt_out: Mapped[bool] = mapped_column(Boolean, server_default=sql_text("false"))
+    marketing_opt_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Conversation(IdMixin, TimestampMixin, TenantMixin, Base):
