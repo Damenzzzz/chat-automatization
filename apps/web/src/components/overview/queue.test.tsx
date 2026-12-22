@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SWRConfig } from "swr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +10,7 @@ import { Queue } from "./queue";
 vi.mock("@/lib/api/client", () => ({
   api: {
     GET: vi.fn(),
+    PATCH: vi.fn(),
   },
 }));
 
@@ -96,5 +97,77 @@ describe("Queue", () => {
     const action = await screen.findByRole("link", { name: "Ответить" });
     expect(action).toHaveClass("min-h-11");
     expect(screen.getByText(/Айгерим Құрманғалиева/)).not.toHaveClass("truncate");
+  });
+
+  it("ставит срочное сверху и даёт взять заявку в работу прямо в строке", async () => {
+    const user = userEvent.setup();
+    const soon = new Date(Date.now() + 5 * 3_600_000).toISOString();
+    const lead = {
+      id: "lead-1",
+      number: 12,
+      status: "new",
+      contact_name: "Дана",
+      contact_phone: "+77010000000",
+      total_kzt: 18_000,
+      remind_at: null,
+      note: null,
+      conversation_id: null,
+      updated_at: "2026-12-20T10:00:00Z",
+    };
+    getMock.mockImplementation((path, options) => {
+      const query = (options as { params?: { query?: Record<string, unknown> } } | undefined)
+        ?.params?.query;
+      const ok = (data: unknown) =>
+        Promise.resolve({ data, response: new Response(null, { status: 200 }) }) as never;
+      if (path === "/balance") return ok({ balance_kzt: 0, days_left: 0 });
+      if (path === "/leads" && query?.status === "new") return ok({ items: [lead] });
+      if (path === "/tenders") {
+        return ok({
+          items: [
+            { id: "t1", title: "Бумага А4", stage: "preparing", deadline_at: soon, amount_kzt: 9 },
+          ],
+        });
+      }
+      if (path === "/conversations") {
+        return ok({
+          items: [
+            {
+              id: "conv-1",
+              waiting: true,
+              channel: "telegram",
+              customer_name: "Ерлан",
+              preview: "Есть доставка?",
+              last_message_at: new Date().toISOString(),
+            },
+          ],
+        });
+      }
+      return ok({ items: [], groups: [], total: 0 });
+    });
+    vi.mocked(api.PATCH).mockResolvedValue({
+      data: { ...lead, status: "in_progress", assignee_id: null, assignee_name: null },
+      response: new Response(null, { status: 200 }),
+    } as never);
+
+    renderQueue();
+
+    await screen.findByText("Закупка: Бумага А4");
+    const titles = screen.getAllByRole("listitem").map((row) => row.textContent ?? "");
+    expect(titles[0]).toMatch(/Баланс закончился/);
+    expect(titles[1]).toMatch(/Ерлан/);
+    expect(titles.findIndex((text) => text.includes("Дана"))).toBeLessThan(
+      titles.findIndex((text) => text.includes("Закупка")),
+    );
+
+    const leadRow = screen.getByText(/Новая заявка № 12/).closest("li")!;
+    await user.click(within(leadRow).getByRole("button", { name: "Взять в работу: заявка 12" }));
+    expect(api.PATCH).toHaveBeenCalledWith("/leads/{lead_id}", {
+      params: { path: { lead_id: "lead-1" } },
+      body: { status: "in_progress" },
+    });
+    expect(screen.getByRole("link", { name: "Открыть лот" })).toHaveAttribute(
+      "href",
+      "/tenders?id=t1",
+    );
   });
 });
