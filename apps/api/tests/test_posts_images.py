@@ -6,8 +6,11 @@ from PIL import Image
 
 from app.posts.images import (
     CARD_SIZE,
+    LAYOUTS,
     MAX_UPLOAD_BYTES,
     ImageRejectedError,
+    _font,
+    _wrap,
     fetch_public_image,
     normalize_upload,
     render_card,
@@ -41,16 +44,49 @@ def test_upload_rejects_bad_files(data: bytes, code: str) -> None:
         normalize_upload(data)
 
 
-def test_card_has_instagram_size_with_and_without_photo() -> None:
-    for photo in (picture(), None, b"broken"):
-        card = render_card(
-            name="Гүлдер шоғы «Әсем» — қызғылт пиондар және ақ раушандар, һәм іріктелген",
-            price=32000,
-            shop_name="Цветы Пион",
-            photo=photo,
-        )
-        image = Image.open(io.BytesIO(card))
-        assert (image.format, image.size) == ("JPEG", CARD_SIZE)
+LONG_KK = "Гүлдер шоғы «Әсем» — қызғылт пиондар және ақ раушандар, һәм іріктелген жасыл бұтақтар"
+
+
+@pytest.mark.parametrize("layout", [*LAYOUTS, None])
+@pytest.mark.parametrize("photo", [picture(), picture("JPEG", (600, 1400)), None, b"broken"])
+def test_card_has_instagram_size_for_every_layout(layout: str | None, photo: bytes | None) -> None:
+    card = render_card(
+        name=LONG_KK,
+        price=1_249_990,
+        shop_name="Өнер мен гүлдер дүкені",
+        photo=photo,
+        layout=layout,
+    )
+    image = Image.open(io.BytesIO(card))
+    assert (image.format, image.size) == ("JPEG", CARD_SIZE)
+
+
+def test_card_without_price_and_with_odd_names() -> None:
+    for name in ("", "Электрогенераторнаяустановкадизельнаясверхмощная" * 3, "Мы   открылись"):
+        card = render_card(name=name, price=None, shop_name="  Ұлы Дала  ", photo=picture())
+        assert Image.open(io.BytesIO(card)).size == CARD_SIZE
+
+
+def test_auto_layout_is_stable_for_one_product() -> None:
+    first = render_card(name="Пионы", price=32000, shop_name="Цветы Пион", photo=picture())
+    second = render_card(name="Пионы", price=32000, shop_name="Цветы Пион", photo=picture())
+    assert first == second
+
+
+def test_fonts_have_kazakh_letters_and_tenge() -> None:
+    for display in (True, False):
+        font = _font(40, display=display)
+        missing = font.getmask("\U0010fffd").getbbox()
+        for char in "әғқңөұүһіӘҒҚҢӨҰҮҺІ₸":
+            assert font.getmask(char).getbbox() != missing, char
+
+
+def test_wrap_keeps_every_line_inside_width() -> None:
+    font = _font(76)
+    for text in (LONG_KK, "Электрогенераторнаяустановкадизельнаясверхмощная"):
+        lines, _ = _wrap(text, font, 600, 3)
+        assert 1 <= len(lines) <= 3
+        assert all(font.getlength(line) <= 600 for line in lines)
 
 
 async def test_fetch_refuses_private_addresses() -> None:
