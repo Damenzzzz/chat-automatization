@@ -371,11 +371,11 @@ function Dawn({ standalone }: { standalone: boolean }) {
     >
       <div className={cn(WRAP, "pt-24 pb-20 sm:pt-40 sm:pb-28")}>
         {standalone ? (
-          <div className="grid gap-x-16 gap-y-10 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:items-end">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-x-16 gap-y-10 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:items-end">
             <div className="text-ink">
               <h2
                 id="dawn-title"
-                className="text-[2.5rem] leading-[1.02] font-extrabold sm:text-[4rem]"
+                className="text-[2.125rem] leading-[1.05] font-extrabold sm:text-[3.25rem]"
               >
                 Расскажите, что хотите автоматизировать
               </h2>
@@ -384,9 +384,7 @@ function Dawn({ standalone }: { standalone: boolean }) {
                 свяжемся с вами по контакту, который вы оставите.
               </p>
             </div>
-            <div className="panel rounded-[28px] p-5 sm:p-8">
-              <ContactForm />
-            </div>
+            <ContactForm />
           </div>
         ) : (
           <div className="max-w-3xl text-ink">
