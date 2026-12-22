@@ -16,7 +16,7 @@ import { Notice } from "@/components/ui/notice";
 import { Empty, LoadError, Loading, Page, PageHeader } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
-import { count, money, plural } from "@/lib/format";
+import { count, plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const CatalogImport = dynamic(
