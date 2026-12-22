@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { RemindField } from "./lead-fields";
+import { NextStepButton, RemindField } from "./lead-fields";
 import type { LeadRow } from "./use-lead";
 
 const baseLead: LeadRow = {
@@ -60,5 +60,22 @@ describe("RemindField", () => {
     const input = screen.getByLabelText("Напомнить");
     expect(input).toBeDisabled();
     expect(input).toHaveAccessibleDescription("Напоминание ставится только на открытую заявку.");
+  });
+});
+
+describe("NextStepButton", () => {
+  it("переводит новую заявку в работу одним нажатием", async () => {
+    const save = vi.fn().mockResolvedValue(undefined);
+    render(<NextStepButton lead={{ ...baseLead, status: "new" }} save={save} />);
+
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "Взять в работу: заявка 101" }));
+    expect(save).toHaveBeenCalledWith({ status: "in_progress" });
+  });
+
+  it("у закрытой заявки кнопки нет", () => {
+    render(<NextStepButton lead={{ ...baseLead, status: "done" }} save={vi.fn()} />);
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });

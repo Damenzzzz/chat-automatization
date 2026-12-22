@@ -266,7 +266,7 @@ export function CustomerDrawer({
       onClick={(event) => {
         if (event.target === dialog.current) dialog.current?.close();
       }}
-      className="m-0 ml-auto h-dvh max-h-none w-full max-w-md border-l border-line bg-paper p-0 text-ink backdrop:bg-ink/60"
+      className="m-0 ml-auto h-dvh max-h-none w-full max-w-md bg-paper p-0 text-ink backdrop:bg-ink/25"
     >
       <div className="flex h-full flex-col">
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-5 py-4">

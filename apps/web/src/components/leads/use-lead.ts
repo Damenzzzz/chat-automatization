@@ -103,3 +103,41 @@ export function useLeadEdit(source: LeadRow) {
 
   return { lead, error, save };
 }
+
+export type LeadGroup = "overdue" | "new" | "in_progress" | "closed";
+
+export const GROUP_TITLES: Record<LeadGroup, string> = {
+  overdue: "Пора напомнить",
+  new: "Новые",
+  in_progress: "В работе",
+  closed: "Закрытые",
+};
+
+const GROUP_ORDER: LeadGroup[] = ["overdue", "new", "in_progress", "closed"];
+
+export function leadGroup(lead: Pick<LeadRow, "status" | "remind_at">): LeadGroup {
+  if (isOverdue(lead)) return "overdue";
+  if (lead.status === "new" || lead.status === "in_progress") return lead.status;
+  return "closed";
+}
+
+/** Доска дня: сначала то, что требует действия, внутри группы порядок сервера. */
+export function groupLeads<T extends Pick<LeadRow, "status" | "remind_at">>(
+  rows: T[],
+): { group: LeadGroup; rows: T[] }[] {
+  return GROUP_ORDER.map((group) => ({
+    group,
+    rows: rows.filter((lead) => leadGroup(lead) === group),
+  })).filter((item) => item.rows.length > 0);
+}
+
+/** Следующий шаг заявки одним нажатием. */
+export function nextStep(status: string): { status: LeadStatus; label: string } | null {
+  if (status === "new") return { status: "in_progress", label: "Взять в работу" };
+  if (status === "in_progress") return { status: "done", label: "Заказ выполнен" };
+  return null;
+}
+
+export function sum(rows: Pick<LeadRow, "total_kzt">[]): number {
+  return rows.reduce((total, lead) => total + (lead.total_kzt ?? 0), 0);
+}

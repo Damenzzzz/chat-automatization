@@ -28,12 +28,14 @@ function renderDialogs() {
 }
 
 describe("DialogsView", () => {
+  let listed: unknown[];
   let waiting: number;
   let failed: boolean;
   const cursor = "2026-12-15T12:00:00Z";
 
   beforeEach(() => {
     waiting = 0;
+    listed = [];
     failed = false;
     push.mockClear();
     params.delete("id");
@@ -42,7 +44,7 @@ describe("DialogsView", () => {
       async (path, options?: { params?: { query?: { limit?: number; before?: string } } }) => {
         let data: unknown = {
           counts: { waiting },
-          items: [],
+          items: listed,
           next_before: null,
         };
         const query = options?.params?.query;
@@ -122,5 +124,29 @@ describe("DialogsView", () => {
 
     expect(screen.getByText("Открытый диалог recent")).toBeInTheDocument();
     expect(screen.queryByText("Выберите диалог слева.")).toBeNull();
+  });
+
+  it("ставит ждущих первыми и листает их клавишами J и K", async () => {
+    const row = { tags: [], channel: "telegram", preview: "Здравствуйте", mode: "bot" };
+    listed = [
+      { ...row, id: "calm", customer_name: "Айгерим", waiting: false, last_message_at: cursor },
+      { ...row, id: "urgent", customer_name: "Нурлан", waiting: true, last_message_at: cursor },
+    ];
+    renderDialogs();
+    const groups = await screen.findAllByRole("region");
+    expect(groups.map((group) => group.getAttribute("aria-label"))).toEqual([
+      "Ждут ответа",
+      "Остальные",
+    ]);
+    expect(groups[0]).toHaveTextContent("Нурлан");
+
+    const user = userEvent.setup();
+    await user.keyboard("j");
+    expect(push).toHaveBeenLastCalledWith("/dialogs?id=urgent");
+
+    await user.click(screen.getByRole("searchbox", { name: "Поиск по диалогам" }));
+    push.mockClear();
+    await user.keyboard("j");
+    expect(push).not.toHaveBeenCalled();
   });
 });

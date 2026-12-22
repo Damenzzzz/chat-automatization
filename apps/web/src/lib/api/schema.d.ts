@@ -1526,6 +1526,145 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tenders/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Profile */
+        get: operations["get_profile_tenders_profile_get"];
+        /** Save Profile */
+        put: operations["save_profile_tenders_profile_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenders/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Documents */
+        get: operations["list_documents_tenders_documents_get"];
+        put?: never;
+        /** Upload Document */
+        post: operations["upload_document_tenders_documents_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenders/documents/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Document */
+        delete: operations["delete_document_tenders_documents__document_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Document */
+        patch: operations["update_document_tenders_documents__document_id__patch"];
+        trace?: never;
+    };
+    "/tenders/documents/{document_id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Document */
+        get: operations["download_document_tenders_documents__document_id__file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenders/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Summary */
+        get: operations["summary_tenders_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenders/board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Board */
+        get: operations["board_tenders_board_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenders/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export */
+        get: operations["export_tenders_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenders/{tender_id}/paper": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Paper */
+        get: operations["paper_tenders__tender_id__paper_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenders/source": {
         parameters: {
             query?: never;
@@ -1630,6 +1769,24 @@ export interface paths {
         head?: never;
         /** Update Tender */
         patch: operations["update_tender_tenders__tender_id__patch"];
+        trace?: never;
+    };
+    "/tenders/{tender_id}/calc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save Calc */
+        put: operations["save_calc_tenders__tender_id__calc_put"];
+        post?: never;
+        /** Clear Calc */
+        delete: operations["clear_calc_tenders__tender_id__calc_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/tenders/{tender_id}/analyze": {
@@ -2253,6 +2410,17 @@ export interface components {
             /** Source Id */
             source_id?: string | null;
         };
+        /** Body_upload_document_tenders_documents_post */
+        Body_upload_document_tenders_documents_post: {
+            /** File */
+            file: string;
+            /** Title */
+            title?: string | null;
+            /** Valid Until */
+            valid_until?: string | null;
+            /** Tender Id */
+            tender_id?: string | null;
+        };
         /** BulkIn */
         BulkIn: {
             /** Ids */
@@ -2266,6 +2434,98 @@ export interface components {
         BulkOut: {
             /** Updated */
             updated: number;
+        };
+        /** CalcIn */
+        CalcIn: {
+            /** Lines */
+            lines: components["schemas"]["CalcLineIn"][];
+            /**
+             * Delivery Kzt
+             * @default 0
+             */
+            delivery_kzt: number;
+            /**
+             * Taxes Kzt
+             * @default 0
+             */
+            taxes_kzt: number;
+            /**
+             * Other Kzt
+             * @default 0
+             */
+            other_kzt: number;
+            /**
+             * Margin Percent
+             * @default 0
+             */
+            margin_percent: number | string;
+        };
+        /** CalcLineIn */
+        CalcLineIn: {
+            /** Product Id */
+            product_id?: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Unit
+             * @default шт.
+             */
+            unit: string;
+            /** Quantity */
+            quantity: number | string;
+            /** Unit Cost Kzt */
+            unit_cost_kzt: number;
+            /** Spec */
+            spec?: string | null;
+        };
+        /** CalcLineOut */
+        CalcLineOut: {
+            /** Product Id */
+            product_id?: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Unit
+             * @default шт.
+             */
+            unit: string;
+            /** Quantity */
+            quantity: string;
+            /** Unit Cost Kzt */
+            unit_cost_kzt: number;
+            /** Spec */
+            spec?: string | null;
+            /** Cost Kzt */
+            cost_kzt: number;
+            /** Offer Kzt */
+            offer_kzt: number;
+            /** Unit Price */
+            unit_price: string;
+        };
+        /** CalcOut */
+        CalcOut: {
+            /** Lines */
+            lines: components["schemas"]["CalcLineOut"][];
+            /** Delivery Kzt */
+            delivery_kzt: number;
+            /** Taxes Kzt */
+            taxes_kzt: number;
+            /** Other Kzt */
+            other_kzt: number;
+            /** Margin Percent */
+            margin_percent: string;
+            /** Goods Kzt */
+            goods_kzt: number;
+            /** Cost Kzt */
+            cost_kzt: number;
+            /** Offer Kzt */
+            offer_kzt: number;
+            /** Profit Kzt */
+            profit_kzt: number;
+            /** Reserve Kzt */
+            reserve_kzt: number | null;
+            /** Over Amount */
+            over_amount: boolean;
         };
         /** CampaignDetail */
         CampaignDetail: {
@@ -3443,6 +3703,13 @@ export interface components {
             /** Next Before */
             next_before: string | null;
         };
+        /** LossReason */
+        LossReason: {
+            /** Reason */
+            reason: string;
+            /** Count */
+            count: number;
+        };
         /** MLModelStatus */
         MLModelStatus: {
             /** Backend */
@@ -4059,6 +4326,15 @@ export interface components {
             /** Spec Text */
             spec_text?: string | null;
         };
+        /** TenderBoardColumn */
+        TenderBoardColumn: {
+            /** Stage */
+            stage: string;
+            /** Total */
+            total: number;
+            /** Items */
+            items: components["schemas"]["TenderRow"][];
+        };
         /** TenderCheckOut */
         TenderCheckOut: {
             /** Searches */
@@ -4079,6 +4355,8 @@ export interface components {
              * @default false
              */
             done: boolean;
+            /** Document Id */
+            document_id?: string | null;
         };
         /** TenderCreate */
         TenderCreate: {
@@ -4113,6 +4391,42 @@ export interface components {
              * @enum {string}
              */
             stage: "new" | "watching" | "preparing" | "submitted" | "won" | "lost" | "skipped";
+        };
+        /** TenderDocumentOut */
+        TenderDocumentOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Tender Id */
+            tender_id: string | null;
+            /** Title */
+            title: string;
+            /** File Name */
+            file_name: string;
+            /** Content Type */
+            content_type: string;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Valid Until */
+            valid_until: string | null;
+            /** Warning */
+            warning?: ("expired" | "before_deadline" | "soon") | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** TenderDocumentPatch */
+        TenderDocumentPatch: {
+            /** Title */
+            title?: string | null;
+            /** Valid Until */
+            valid_until?: string | null;
+            /** Library */
+            library?: boolean | null;
         };
         /** TenderFile */
         TenderFile: {
@@ -4200,6 +4514,15 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            calc: components["schemas"]["CalcOut"] | null;
+            /** Result Amount Kzt */
+            result_amount_kzt: number | null;
+            /** Loss Reason */
+            loss_reason: string | null;
+            /** Decided At */
+            decided_at: string | null;
+            /** Documents */
+            documents: components["schemas"]["TenderDocumentOut"][];
         };
         /** TenderPatch */
         TenderPatch: {
@@ -4213,6 +4536,10 @@ export interface components {
             note?: string | null;
             /** Checklist */
             checklist?: components["schemas"]["TenderChecklistItem"][] | null;
+            /** Result Amount Kzt */
+            result_amount_kzt?: number | null;
+            /** Loss Reason */
+            loss_reason?: string | null;
             /** Title */
             title?: string | null;
             /** Description */
@@ -4245,6 +4572,53 @@ export interface components {
             price: number | null;
             /** Stock */
             stock: number | null;
+        };
+        /** TenderProfileIn */
+        TenderProfileIn: {
+            /** Name */
+            name: string;
+            /** Bin */
+            bin: string;
+            /** Address */
+            address?: string | null;
+            /** Bank */
+            bank?: string | null;
+            /** Iik */
+            iik?: string | null;
+            /** Bik */
+            bik?: string | null;
+            /** Director */
+            director?: string | null;
+            /** Phone */
+            phone?: string | null;
+            /** Email */
+            email?: string | null;
+        };
+        /** TenderProfileOut */
+        TenderProfileOut: {
+            /** Name */
+            name: string;
+            /** Bin */
+            bin: string;
+            /** Address */
+            address?: string | null;
+            /** Bank */
+            bank?: string | null;
+            /** Iik */
+            iik?: string | null;
+            /** Bik */
+            bik?: string | null;
+            /** Director */
+            director?: string | null;
+            /** Phone */
+            phone?: string | null;
+            /** Email */
+            email?: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** TenderRow */
         TenderRow: {
@@ -4392,6 +4766,27 @@ export interface components {
             lost: number;
             /** Skipped */
             skipped: number;
+        };
+        /** TenderSummary */
+        TenderSummary: {
+            /** Days */
+            days: number | null;
+            /** Decided */
+            decided: number;
+            /** Won */
+            won: number;
+            /** Lost */
+            lost: number;
+            /** Win Rate */
+            win_rate: string | null;
+            /** Won Amount Kzt */
+            won_amount_kzt: number;
+            /** Submitted */
+            submitted: number;
+            /** Preparing */
+            preparing: number;
+            /** Reasons */
+            reasons: components["schemas"]["LossReason"][];
         };
         /** TestSendIn */
         TestSendIn: {
@@ -7958,6 +8353,366 @@ export interface operations {
             };
         };
     };
+    get_profile_tenders_profile_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenderProfileOut"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_profile_tenders_profile_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TenderProfileIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenderProfileOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_documents_tenders_documents_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenderDocumentOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_document_tenders_documents_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_document_tenders_documents_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenderDocumentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_document_tenders_documents__document_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_document_tenders_documents__document_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TenderDocumentPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenderDocumentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_document_tenders_documents__document_id__file_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    summary_tenders_summary_get: {
+        parameters: {
+            query?: {
+                days?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenderSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    board_tenders_board_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenderBoardColumn"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_tenders_export_get: {
+        parameters: {
+            query?: {
+                stage?: ("new" | "watching" | "preparing" | "submitted" | "won" | "lost" | "skipped") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    paper_tenders__tender_id__paper_get: {
+        parameters: {
+            query?: {
+                kind?: "offer" | "spec";
+                format?: "pdf" | "docx";
+            };
+            header?: never;
+            path: {
+                tender_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     source_state_tenders_source_get: {
         parameters: {
             query?: never;
@@ -8161,6 +8916,9 @@ export interface operations {
                 q?: string | null;
                 search_id?: string | null;
                 sort?: "new" | "deadline";
+                deadline_from?: string | null;
+                deadline_to?: string | null;
+                open_only?: boolean;
                 limit?: number;
                 offset?: number;
             };
@@ -8276,6 +9034,76 @@ export interface operations {
                 "application/json": components["schemas"]["TenderPatch"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenderOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_calc_tenders__tender_id__calc_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tender_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CalcIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenderOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_calc_tenders__tender_id__calc_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tender_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

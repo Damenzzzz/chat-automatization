@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import useSWR from "swr";
 
 import { CustomerDrawer } from "@/components/customers/customer-drawer";
+import { plainKey } from "@/components/dialogs/keys";
 import { CHANNEL_NAMES } from "@/components/dialogs/labels";
 import { useSession } from "@/components/shell/session";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -35,9 +36,16 @@ function toQuery(filters: Filters): string {
   return params.toString();
 }
 
-function leadsSummary(row: Row): string {
-  if (row.leads_count === 0) return "Нет";
-  return `${count(row.leads_count)} · ${money(row.leads_total_kzt)}`;
+function LeadsSummary({ row }: { row: Row }) {
+  if (row.leads_count === 0) return <span className="text-sm text-steel">нет заявок</span>;
+  return (
+    <span className="inline-flex items-baseline gap-2">
+      <span className="font-semibold">{money(row.leads_total_kzt)}</span>
+      <span className="text-xs text-steel">
+        {count(row.leads_count)} {plural(row.leads_count, "заявка", "заявки", "заявок")}
+      </span>
+    </span>
+  );
 }
 
 function CustomerTags({ tags }: { tags: string[] }) {
@@ -55,9 +63,11 @@ function CustomerTags({ tags }: { tags: string[] }) {
 
 function CustomersTable({
   rows,
+  activeId,
   onOpen,
 }: {
   rows: Row[];
+  activeId: string | null;
   onOpen: (id: string, trigger: HTMLButtonElement) => void;
 }) {
   const heading = "py-2.5 pr-3 font-normal";
@@ -71,10 +81,10 @@ function CustomersTable({
               Покупатель
             </th>
             <th scope="col" className={heading}>
-              Канал
+              Телефон
             </th>
             <th scope="col" className={heading}>
-              Телефон
+              Канал
             </th>
             <th scope="col" className={heading}>
               Метки
@@ -91,14 +101,17 @@ function CustomersTable({
           {rows.map((row) => (
             <tr
               key={row.id}
-              className="cursor-pointer border-b border-line align-top last:border-b-0 hover:bg-mist"
+              className={cn(
+                "cursor-pointer border-b border-line last:border-b-0 hover:bg-mist",
+                row.id === activeId && "bg-sky-soft hover:bg-sky-soft",
+              )}
               onClick={(event) => {
                 if ((event.target as HTMLElement).closest("a, button")) return;
                 const button = event.currentTarget.querySelector("button");
                 if (button) onOpen(row.id, button);
               }}
             >
-              <th scope="row" className="py-3 pr-3 pl-4 text-left font-medium">
+              <th scope="row" className="py-1 pr-3 pl-4 text-left font-semibold">
                 <button
                   type="button"
                   onClick={(event) => onOpen(row.id, event.currentTarget)}
@@ -107,24 +120,24 @@ function CustomersTable({
                   {row.name || "Без имени"}
                 </button>
               </th>
-              <td className="py-3 pr-3 whitespace-nowrap text-steel">
-                {CHANNEL_NAMES[row.channel] ?? row.channel}
-              </td>
-              <td className="py-3 pr-3 whitespace-nowrap tnum">
-                {row.phone ? (
-                  <a href={`tel:${row.phone}`} className="underline underline-offset-2">
+              <td className="py-1 pr-3 whitespace-nowrap tnum">
+                {row.phone && (
+                  <a href={`tel:${row.phone}`} className="underline-offset-2 hover:underline">
                     {row.phone}
                   </a>
-                ) : (
-                  <span className="text-steel">—</span>
                 )}
               </td>
-              <td className="max-w-56 py-3 pr-3">
+              <td className="py-1 pr-3 whitespace-nowrap text-steel">
+                {CHANNEL_NAMES[row.channel] ?? row.channel}
+              </td>
+              <td className="max-w-56 py-1 pr-3">
                 <CustomerTags tags={row.tags} />
               </td>
-              <td className="py-3 pr-3 text-right whitespace-nowrap tnum">{leadsSummary(row)}</td>
-              <td className="py-3 pr-4 text-right whitespace-nowrap text-steel tnum">
-                {whenShort(row.last_message_at) || "—"}
+              <td className="py-1 pr-3 text-right whitespace-nowrap tnum">
+                <LeadsSummary row={row} />
+              </td>
+              <td className="py-1 pr-4 text-right whitespace-nowrap text-steel tnum">
+                {whenShort(row.last_message_at)}
               </td>
             </tr>
           ))}
@@ -142,23 +155,24 @@ function CustomerCards({
   onOpen: (id: string, trigger: HTMLButtonElement) => void;
 }) {
   return (
-    <ul className="flex flex-col gap-3 md:hidden">
+    <ul className="divide-y divide-line overflow-hidden rounded-[20px] bg-paper md:hidden">
       {rows.map((row) => (
-        <li key={row.id} className="panel p-4">
+        <li key={row.id} className="px-4 py-3">
           <div className="flex items-start justify-between gap-3">
             <button
               type="button"
               onClick={(event) => onOpen(row.id, event.currentTarget)}
-              className="min-h-11 flex-1 text-left font-medium break-words underline-offset-2 hover:underline"
+              className="min-h-11 flex-1 text-left font-semibold break-words underline-offset-2 hover:underline"
             >
               {row.name || "Без имени"}
             </button>
-            <span className="shrink-0 pt-2.5 text-xs text-steel tnum">
-              {whenShort(row.last_message_at) || "—"}
+            <span className="shrink-0 pt-3 tnum">
+              <LeadsSummary row={row} />
             </span>
           </div>
-          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-steel">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-steel">
             <span>{CHANNEL_NAMES[row.channel] ?? row.channel}</span>
+            <span className="tnum">{whenShort(row.last_message_at)}</span>
             {row.phone && (
               <a href={`tel:${row.phone}`} className="text-ink tnum underline underline-offset-2">
                 {row.phone}
@@ -170,10 +184,6 @@ function CustomerCards({
               <CustomerTags tags={row.tags} />
             </div>
           )}
-          <div className="mt-3 flex items-center justify-between border-t border-line pt-2.5 text-sm">
-            <span className="text-steel">Заявки</span>
-            <span className="tnum">{leadsSummary(row)}</span>
-          </div>
         </li>
       ))}
     </ul>
@@ -185,11 +195,13 @@ function CustomersList({
   filters,
   filtered,
   onReset,
+  activeId,
   onOpen,
 }: {
   data: Schemas["CustomerList"];
   filters: Filters;
   filtered: boolean;
+  activeId: string | null;
   onReset: () => void;
   onOpen: (id: string, trigger: HTMLButtonElement) => void;
 }) {
@@ -245,7 +257,7 @@ function CustomersList({
 
   return (
     <>
-      <CustomersTable rows={rows} onOpen={onOpen} />
+      <CustomersTable rows={rows} activeId={activeId} onOpen={onOpen} />
       <CustomerCards rows={rows} onOpen={onOpen} />
       <FormError error={loadError} />
       {rows.length < data.total && (
@@ -273,7 +285,19 @@ export function CustomersView() {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const lastTrigger = useRef<HTMLButtonElement | null>(null);
 
+  const searchField = useRef<HTMLInputElement>(null);
+
   useEffect(() => () => clearTimeout(timer.current), []);
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (plainKey(event) !== "/") return;
+      event.preventDefault();
+      searchField.current?.focus();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const { data, error, isLoading, mutate } = useSWR(
     `/customers?${query}`,
@@ -337,8 +361,8 @@ export function CustomersView() {
           : "Все, кто писал магазину в мессенджерах или на сайте."}
       </PageHeader>
 
-      <div className="mb-4 flex flex-col gap-3">
-        <div className="relative w-full max-w-sm">
+      <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
+        <div className="relative w-full max-w-sm shrink-0">
           <Search
             className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-steel"
             aria-hidden
@@ -348,6 +372,7 @@ export function CustomersView() {
           </label>
           <input
             id="customer-search"
+            ref={searchField}
             type="search"
             value={input}
             maxLength={100}
@@ -364,10 +389,8 @@ export function CustomersView() {
               aria-pressed={!filters.tag}
               onClick={() => go({ ...filters, tag: undefined })}
               className={cn(
-                "flex min-h-9 items-center rounded-full border px-3 text-xs",
-                !filters.tag
-                  ? "border-ink bg-ink text-paper"
-                  : "border-line text-ink hover:bg-haze",
+                "flex min-h-9 items-center rounded-full px-3 text-xs",
+                !filters.tag ? "bg-ink text-paper" : "bg-haze text-ink hover:bg-line",
               )}
             >
               Все
@@ -381,8 +404,8 @@ export function CustomersView() {
                   aria-pressed={active}
                   onClick={() => go({ ...filters, tag: active ? undefined : item.tag })}
                   className={cn(
-                    "flex min-h-9 max-w-full items-center gap-1 rounded-full border px-3 text-xs",
-                    active ? "border-ink bg-ink text-paper" : "border-line text-ink hover:bg-haze",
+                    "flex min-h-9 max-w-full items-center gap-1 rounded-full px-3 text-xs",
+                    active ? "bg-ink text-paper" : "bg-haze text-ink hover:bg-line",
                   )}
                 >
                   <span className="truncate">{item.tag}</span>
@@ -404,6 +427,7 @@ export function CustomersView() {
           data={data}
           filters={filters}
           filtered={query !== ""}
+          activeId={activeId}
           onReset={() => {
             setInput("");
             go({ q: "" });

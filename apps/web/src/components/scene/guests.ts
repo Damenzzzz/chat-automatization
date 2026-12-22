@@ -59,6 +59,14 @@ function isRecent(row: Row, now: number): boolean {
   return now - new Date(row.last_message_at).getTime() <= DAY_MS;
 }
 
+/** В демо время не идёт: сутки считаем от последнего сообщения, иначе у лавки пусто. */
+export function lastMessage(rows: Pick<Row, "last_message_at">[]): number | undefined {
+  const times = rows.flatMap((row) =>
+    row.last_message_at ? [new Date(row.last_message_at).getTime()] : [],
+  );
+  return times.length ? Math.max(...times) : undefined;
+}
+
 /** Покупатели за сутки и все, кто ждёт. Считаем всех, показываем самых важных. */
 export function gather(rows: Row[], now = Date.now()): Crowd {
   const totals: Record<GuestTone, number> = { waiting: 0, human: 0, bot: 0, done: 0 };

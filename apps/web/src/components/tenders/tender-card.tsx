@@ -1,12 +1,12 @@
 "use client";
 
-import { ArrowLeft, ExternalLink, FileText, Plus, Sparkles, Trash2 } from "lucide-react";
+import { ArrowLeft, ExternalLink, FileText, Plus, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import useSWR, { useSWRConfig } from "swr";
 
 import { Button, buttonVariants } from "@/components/ui/button";
-import { SelectField, TextArea, TextField } from "@/components/ui/field";
+import { SelectField, TextArea } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { Empty, FormError, LoadError, Loading, Page, Section } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
@@ -14,7 +14,10 @@ import { unwrap } from "@/lib/api/errors";
 import { count, fullDate, money } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
+import { CalcSection } from "./calc-section";
+import { ChecklistSection } from "./checklist-section";
 import { MoneyField, type Tender } from "./forms";
+import { Outcome } from "./outcome";
 import {
   PORTALS,
   STAGE_KEYS,
@@ -27,7 +30,7 @@ import {
   readAnalysis,
   withDocuments,
   type Analysis,
-  type ChecklistItem,
+  type AnalysisPoint,
   type Stage,
 } from "./tender-math";
 import { placeNames } from "./regions";
@@ -90,8 +93,8 @@ function Prices({ tender, save }: { tender: Tender; save: (patch: Patch) => Prom
 
   return (
     <Section
-      title="Расчёт"
-      description="Цена, которую вы предложите, и сколько стоит поставка вам."
+      title="Быстрая оценка"
+      description="Если считать по строкам не нужно — впишите цену, которую предложите, и сколько стоит поставка вам."
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <MoneyField label="Наша цена" value={price} onChange={setPrice} />
@@ -122,88 +125,35 @@ function Prices({ tender, save }: { tender: Tender; save: (patch: Patch) => Prom
   );
 }
 
-function Checklist({
-  items,
-  save,
-}: {
-  items: ChecklistItem[];
-  save: (patch: Patch) => Promise<void>;
-}) {
-  const [draft, setDraft] = useState("");
+type PointKey = "requirements" | "documents" | "delivery" | "risks";
 
-  async function add() {
-    const text = draft.trim();
-    if (!text) return;
-    await save({ checklist: [...items, { text, done: false }] });
-    setDraft("");
-  }
-
-  return (
-    <Section title="Чек-лист" description="Что собрать до подачи заявки.">
-      {items.length === 0 && <p className="text-sm text-steel">Пока пусто.</p>}
-      <ul className="flex flex-col gap-1">
-        {items.map((item, index) => (
-          <li key={`${index}-${item.text}`} className="flex items-start gap-2">
-            <label className="flex min-h-11 flex-1 items-start gap-2 py-2 sm:min-h-10">
-              <input
-                type="checkbox"
-                className="mt-1 size-4 shrink-0"
-                checked={item.done}
-                onChange={() =>
-                  void save({
-                    checklist: items.map((other, at) =>
-                      at === index ? { ...other, done: !other.done } : other,
-                    ),
-                  })
-                }
-              />
-              <span className={cn("wrap-anywhere", item.done && "text-steel line-through")}>
-                {item.text}
-              </span>
-            </label>
-            <Button
-              variant="ghost"
-              className="w-11 shrink-0 px-0"
-              aria-label={`Убрать «${item.text}»`}
-              onClick={() => void save({ checklist: items.filter((_, at) => at !== index) })}
-            >
-              <Trash2 aria-hidden />
-            </Button>
-          </li>
-        ))}
-      </ul>
-      <form
-        className="mt-3 flex flex-wrap items-end gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void add();
-        }}
-      >
-        <TextField
-          label="Новый пункт"
-          className="min-w-0 flex-1 basis-56"
-          value={draft}
-          maxLength={300}
-          onChange={(event) => setDraft(event.target.value)}
-        />
-        <Button type="submit" variant="secondary" disabled={!draft.trim() || items.length >= 50}>
-          <Plus aria-hidden />
-          Добавить
-        </Button>
-      </form>
-    </Section>
-  );
-}
-
-type ListKey = Exclude<keyof Analysis, "summary" | "with_spec" | "created_at">;
-
-const ANALYSIS_PARTS: [ListKey, string][] = [
+const ANALYSIS_PARTS: [PointKey, string][] = [
   ["requirements", "Требования к товару"],
   ["documents", "Документы"],
   ["delivery", "Сроки и условия поставки"],
   ["risks", "Риски"],
-  ["missing", "Чего не хватает в тексте"],
 ];
+
+function Point({ point }: { point: AnalysisPoint }) {
+  return (
+    <li className="wrap-anywhere">
+      {point.text}
+      {point.found && point.quote ? (
+        <blockquote className="mt-1 mb-2 border-l-2 border-line pl-2 text-xs text-steel">
+          <span className="sr-only">Цитата из лота: </span>«{point.quote}»
+        </blockquote>
+      ) : (
+        <span className="ml-1.5 rounded-sm bg-haze px-1 text-xs whitespace-nowrap text-ink">
+          проверьте сами
+        </span>
+      )}
+    </li>
+  );
+}
+
+function hasPoints(analysis: Analysis): boolean {
+  return ANALYSIS_PARTS.some(([key]) => analysis[key].length > 0) || analysis.missing.length > 0;
+}
 
 function AnalysisSection({
   tender,
@@ -222,7 +172,10 @@ function AnalysisSection({
   const analysis = readAnalysis(tender.analysis);
   const checklist = tender.checklist;
   const toAdd = analysis
-    ? withDocuments(checklist, analysis.documents).length - checklist.length
+    ? withDocuments(
+        checklist,
+        analysis.documents.map((point) => point.text),
+      ).length - checklist.length
     : 0;
 
   async function run() {
@@ -282,14 +235,30 @@ function AnalysisSection({
               <div key={key}>
                 <h3 className="text-sm font-semibold">{label}</h3>
                 <ul className="mt-1 list-disc pl-5 text-sm">
-                  {analysis[key].map((item) => (
-                    <li key={item} className="wrap-anywhere">
-                      {item}
-                    </li>
+                  {analysis[key].map((point) => (
+                    <Point key={point.text} point={point} />
                   ))}
                 </ul>
               </div>
             ) : null,
+          )}
+          {analysis.missing.length > 0 && (
+            <div>
+              <h3 className="text-sm font-semibold">Чего не хватает в тексте</h3>
+              <ul className="mt-1 list-disc pl-5 text-sm">
+                {analysis.missing.map((item) => (
+                  <li key={item} className="wrap-anywhere">
+                    {item}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {hasPoints(analysis) && (
+            <p className="text-xs text-steel">
+              Под пунктом — цитата из текста лота. Где цитаты нет, модель не нашла точного места:
+              проверьте сами.
+            </p>
           )}
           {analysis.created_at && (
             <p className="text-xs text-steel">
@@ -302,7 +271,14 @@ function AnalysisSection({
             <Button
               variant="secondary"
               className="self-start"
-              onClick={() => void save({ checklist: withDocuments(checklist, analysis.documents) })}
+              onClick={() =>
+                void save({
+                  checklist: withDocuments(
+                    checklist,
+                    analysis.documents.map((point) => point.text),
+                  ),
+                })
+              }
             >
               <Plus aria-hidden />
               Добавить документы в чек-лист ({toAdd})
@@ -508,8 +484,30 @@ export function TenderCard({ id, analysis }: { id: string; analysis: boolean }) 
               пароли.
             </p>
           </Section>
-          <Prices key={`${data.our_price_kzt}-${data.cost_kzt}`} tender={data} save={save} />
-          <Checklist items={data.checklist} save={save} />
+          {(data.stage === "won" || data.stage === "lost") && (
+            <Outcome
+              key={`${data.stage}-${data.result_amount_kzt}-${data.loss_reason}`}
+              tender={data}
+              save={save}
+            />
+          )}
+          <CalcSection
+            tender={data}
+            onSaved={(next) => {
+              void mutate(next, { revalidate: false });
+              refreshList();
+            }}
+          />
+          {!data.calc && (
+            <Prices key={`${data.our_price_kzt}-${data.cost_kzt}`} tender={data} save={save} />
+          )}
+          <ChecklistSection
+            tender={data}
+            save={save}
+            refresh={async () => {
+              await mutate();
+            }}
+          />
           <AnalysisSection
             tender={data}
             available={analysis}

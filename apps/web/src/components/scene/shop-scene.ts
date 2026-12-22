@@ -294,6 +294,7 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
       const x = (spot.x * 0.5 + 0.5) * width;
       const y = (-spot.y * 0.5 + 0.5) * height;
       element.style.visibility = spot.z < 1 ? "visible" : "hidden";
+      element.dataset.side = x > width * 0.6 ? "end" : "start";
       element.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     }
   }
