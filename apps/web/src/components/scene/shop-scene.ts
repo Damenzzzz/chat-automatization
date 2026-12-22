@@ -24,6 +24,7 @@ import { COLORS, createFelt } from "./felt";
 import { makeGoods } from "./goods";
 import { buildLand } from "./land";
 import { placeOf, type Display, type Framing, type Guest, type GuestTone } from "./layout";
+import { createQuality, follow, moving, snap, type Spring } from "./motion";
 import { buildPerson, buildSeller, type Person } from "./people";
 import { buildYurt, COUNTER } from "./yurt";
 
@@ -103,6 +104,7 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
   renderer.toneMapping = NeutralToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
+  renderer.shadowMap.autoUpdate = options.reducedMotion;
 
   const scene = new Scene();
   const fog = new Fog(0xffffff, 26, 84);
@@ -146,11 +148,14 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
   let hour = wrapHour(options.hour);
   let hourGoal = hour;
   let framing: Required<Framing> = { x: 0, y: 0, distance: 14 };
-  let distance = framing.distance;
-  let yaw = HOME_YAW;
-  let pitch = HOME_PITCH;
-  let yawGoal = yaw;
-  let pitchGoal = pitch;
+  const distance: Spring = { value: framing.distance, speed: 0 };
+  const yaw: Spring = { value: HOME_YAW, speed: 0 };
+  const pitch: Spring = { value: HOME_PITCH, speed: 0 };
+  const lookX: Spring = { value: 0, speed: 0 };
+  const lookY: Spring = { value: 0, speed: 0 };
+  const look = { x: 0, y: 0 };
+  let yawGoal = HOME_YAW;
+  let pitchGoal = HOME_PITCH;
   let width = 1;
   let height = 1;
   let handle = 0;
@@ -159,13 +164,14 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
   let onScreen = false;
   let visible = false;
   let lively = 0;
-  let slow = 0;
-  let ratio = Math.min(window.devicePixelRatio || 1, 1.75);
+  let tick = 0;
+  let stirring = true;
+  let mouse: { x: number; y: number; over: boolean } | null = null;
+  const quality = createQuality(Math.min(window.devicePixelRatio || 1, 1.75));
   let hovered: string | null = null;
   let selected: string | null = null;
   let hoveredItem: Item | null = null;
   let pointer: { id: number; x: number; y: number; moved: number } | null = null;
-  let look = { x: 0, y: 0 };
 
   function paintHour() {
     const light = daylightAt(hour);
@@ -254,12 +260,13 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
 
   function aim() {
     const lean = options.reducedMotion ? 0 : 1;
-    const y = yaw + look.x * 0.05 * lean;
-    const p = Math.min(PITCH_MAX, Math.max(PITCH_MIN, pitch + look.y * 0.03 * lean));
+    const y = yaw.value + lookX.value * 0.06 * lean;
+    const p = Math.min(PITCH_MAX, Math.max(PITCH_MIN, pitch.value + lookY.value * 0.035 * lean));
+    const away = distance.value;
     camera.position.set(
-      Math.sin(y) * Math.cos(p) * distance,
-      1.55 + Math.sin(p) * distance,
-      Math.cos(y) * Math.cos(p) * distance,
+      Math.sin(y) * Math.cos(p) * away,
+      1.55 + Math.sin(p) * away,
+      Math.cos(y) * Math.cos(p) * away,
     );
     camera.lookAt(0, 1.55, 0);
     camera.updateMatrixWorld();
@@ -269,7 +276,7 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
     const box = canvas.getBoundingClientRect();
     width = Math.max(1, box.width);
     height = Math.max(1, box.height);
-    renderer.setPixelRatio(ratio);
+    renderer.setPixelRatio(quality.ratio);
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.setViewOffset(width, height, -framing.x * width, -framing.y * height, width, height);
@@ -318,6 +325,7 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
     const away = spot.copy(actor.goal).sub(actor.at);
     const left = away.length();
     const walking = left > 0.04;
+    if (walking || actor.scale < 0.98) stirring = true;
     if (calm) actor.at.copy(actor.goal);
     else if (walking) actor.at.addScaledVector(away.normalize(), Math.min(left, seconds * 4.2));
     const growing = actor.leaving && !walking ? 0 : 1;
@@ -348,6 +356,7 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
   }
 
   function moveItem(item: Item, seconds: number) {
+    if (item.leaving || item.drop < 1 || item.hop > 0) stirring = true;
     if (item.leaving) {
       const next = item.group.scale.x - seconds * (options.reducedMotion ? 99 : 4);
       item.group.scale.setScalar(Math.max(0.001, next));
@@ -367,6 +376,7 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
   function moveSeller(seconds: number) {
     const size = seller.group.scale.x;
     if (Math.abs(sellerGoal - size) > 0.002) {
+      stirring = true;
       const next = options.reducedMotion
         ? sellerGoal
         : size + (sellerGoal - size) * Math.min(1, seconds * 5);
@@ -398,32 +408,37 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
   function draw(now: number) {
     handle = 0;
     if (!visible) return;
-    // Пока никто не трогает сцену, хватает 30 кадров в секунду.
-    if (last && lively <= 0 && now - last < 30) {
+    // Пока в сцене ничего не происходит, хватает 30 кадров в секунду.
+    const busy = lively > 0 || stirring || settling();
+    if (last && !busy && now - last < 30) {
       handle = requestAnimationFrame(draw);
       return;
     }
     const seconds = last ? Math.min(0.06, (now - last) / 1000) : 0.016;
-    if (last && now - last > 48 && now - last < 400) slow += 1;
-    else slow = Math.max(0, slow - 0.25);
-    if (slow > 24 && ratio > 1) {
-      ratio = 1;
-      slow = 0;
-      renderer.shadowMap.autoUpdate = false;
-      resize();
-    }
+    if (last && busy && quality.note(now - last)) resize();
     last = now;
     clock += seconds;
     lively = Math.max(0, lively - seconds);
 
-    const ease = options.reducedMotion ? 1 : Math.min(1, seconds * 6);
-    yaw += (yawGoal - yaw) * ease;
-    pitch += (pitchGoal - pitch) * ease;
-    distance += (framing.distance - distance) * ease;
+    readMouse();
+    if (options.reducedMotion) {
+      snap(yaw, yawGoal);
+      snap(pitch, pitchGoal);
+      snap(distance, framing.distance);
+    } else {
+      const pace = pointer ? 0.09 : 0.4;
+      follow(yaw, yawGoal, pace, seconds);
+      follow(pitch, pitchGoal, pace, seconds);
+      follow(distance, framing.distance, 0.7, seconds);
+      follow(lookX, look.x, 0.34, seconds);
+      follow(lookY, look.y, 0.34, seconds);
+    }
+    stirring = false;
     let turn = hourGoal - hour;
     if (turn > 12) turn -= 24;
     if (turn < -12) turn += 24;
     if (Math.abs(turn) > 0.004) {
+      stirring = true;
       hour = wrapHour(hour + turn * (options.reducedMotion ? 1 : Math.min(1, seconds * 3.4)));
       paintHour();
     }
@@ -442,9 +457,40 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
     }
     moveSeller(seconds);
     if (!options.reducedMotion) land.drift(seconds, clock);
+    // Тени — половина работы кадра, а меняются медленно: полная частота им не нужна.
+    tick += 1;
+    if (tick % (busy && !stirring ? 4 : 2) === 1) renderer.shadowMap.needsUpdate = true;
     renderer.render(scene, camera);
     placeLabels();
     if (!options.reducedMotion) handle = requestAnimationFrame(draw);
+  }
+
+  function settling(): boolean {
+    return (
+      moving(yaw, yawGoal) ||
+      moving(pitch, pitchGoal) ||
+      moving(distance, framing.distance, 0.01) ||
+      moving(lookX, look.x, 0.004) ||
+      moving(lookY, look.y, 0.004)
+    );
+  }
+
+  /** Мышь разбирается раз в кадр, сколько бы событий ни пришло. */
+  function readMouse() {
+    if (!mouse || pointer) return;
+    const box = canvas.getBoundingClientRect();
+    const x = mouse.x - box.left;
+    const y = mouse.y - box.top;
+    const inside = x >= 0 && y >= 0 && x <= box.width && y <= box.height;
+    look.x = inside ? (x / width) * 2 - 1 : 0;
+    look.y = inside ? (y / height) * 2 - 1 : 0;
+    const found = mouse.over && inside ? pick(x, y) : { guest: null, item: null };
+    mouse = null;
+    const before = hovered;
+    hovered = found.guest;
+    hoveredItem = found.item;
+    canvas.style.cursor = hovered || hoveredItem ? "pointer" : "grab";
+    if (hovered || before) options.onHover?.(hovered, x, y);
   }
 
   function invalidate() {
@@ -475,20 +521,20 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
     lively = 2;
   }
 
+  /** Слушаем окно, а не холст: над кнопками и текстом поверх сцены взгляд не сбивается. */
+  function onMouse(event: PointerEvent) {
+    if (event.pointerType !== "mouse" || !visible) return;
+    mouse = { x: event.clientX, y: event.clientY, over: event.target === canvas };
+    lively = Math.max(lively, 0.5);
+    invalidate();
+  }
+
+  function onScroll() {
+    lively = Math.max(lively, 0.4);
+  }
+
   function onMove(event: PointerEvent) {
-    const at = local(event);
-    lively = 1.5;
-    if (!pointer || pointer.id !== event.pointerId) {
-      if (event.pointerType !== "mouse") return;
-      look = { x: (at.x / width) * 2 - 1, y: (at.y / height) * 2 - 1 };
-      const found = pick(at.x, at.y);
-      hovered = found.guest;
-      hoveredItem = found.item;
-      canvas.style.cursor = hovered || hoveredItem ? "pointer" : "grab";
-      options.onHover?.(hovered, at.x, at.y);
-      invalidate();
-      return;
-    }
+    if (!pointer || pointer.id !== event.pointerId) return;
     const dx = event.clientX - pointer.x;
     const dy = event.clientY - pointer.y;
     pointer.x = event.clientX;
@@ -511,7 +557,11 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
     const tapped = pointer.moved < 5;
     pointer = null;
     canvas.style.cursor = "grab";
-    if (!tapped) return;
+    if (!tapped) {
+      // Юрта докручивается по инерции, как если бы её толкнули.
+      if (!options.reducedMotion) turnBy(yaw.speed * 0.16, pitch.speed * 0.16);
+      return;
+    }
     const at = local(event);
     const found = pick(at.x, at.y);
     if (found.item) found.item.hop = 1;
@@ -524,11 +574,14 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
   }
 
   function onLeave() {
-    if (pointer) return;
+    look.x = 0;
+    look.y = 0;
+    mouse = null;
+    if (hovered) options.onHover?.(null, 0, 0);
     hovered = null;
     hoveredItem = null;
-    look = { x: 0, y: 0 };
-    options.onHover?.(null, 0, 0);
+    lively = Math.max(lively, 0.5);
+    invalidate();
   }
 
   function onVisibility() {
@@ -549,7 +602,9 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
   canvas.addEventListener("pointermove", onMove);
   canvas.addEventListener("pointerup", onUp);
   canvas.addEventListener("pointercancel", onCancel);
-  canvas.addEventListener("pointerleave", onLeave);
+  window.addEventListener("pointermove", onMouse, { passive: true });
+  window.addEventListener("scroll", onScroll, { passive: true });
+  document.documentElement.addEventListener("pointerleave", onLeave);
   canvas.style.cursor = "grab";
 
   put(options.display, true);
@@ -617,7 +672,9 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
       canvas.removeEventListener("pointermove", onMove);
       canvas.removeEventListener("pointerup", onUp);
       canvas.removeEventListener("pointercancel", onCancel);
-      canvas.removeEventListener("pointerleave", onLeave);
+      window.removeEventListener("pointermove", onMouse);
+      window.removeEventListener("scroll", onScroll);
+      document.documentElement.removeEventListener("pointerleave", onLeave);
       for (const actor of actors.values()) actor.dispose();
       scene.traverse((child) => {
         if (child instanceof Mesh) child.geometry.dispose();
