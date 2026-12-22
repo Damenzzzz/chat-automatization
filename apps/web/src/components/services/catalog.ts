@@ -1,6 +1,7 @@
 import {
   BellRing,
   Bot,
+  CalendarClock,
   Landmark,
   MessageCircleReply,
   PackageSearch,
@@ -20,8 +21,14 @@ export type StockSettings = Required<Schemas["StockSettings"]>;
 export type FollowupSettings = Required<Schemas["FollowupSettings"]>;
 export type LeadReminderSettings = Required<Schemas["LeadReminderSettings"]>;
 export type TenderSettings = Required<Schemas["TenderSettings"]>;
+export type BookingReminderSettings = Required<Schemas["BookingReminderSettings"]>;
 export type AnySettings =
-  DigestSettings | StockSettings | FollowupSettings | LeadReminderSettings | TenderSettings;
+  | DigestSettings
+  | StockSettings
+  | FollowupSettings
+  | LeadReminderSettings
+  | TenderSettings
+  | BookingReminderSettings;
 
 export const BOT = "bot";
 
@@ -32,9 +39,17 @@ export const ICONS: Record<Kind | typeof BOT, LucideIcon> = {
   followup: MessageCircleReply,
   lead_reminders: BellRing,
   tenders: Landmark,
+  booking_reminders: CalendarClock,
 };
 
-export const KINDS: Kind[] = ["digest", "stock", "followup", "lead_reminders", "tenders"];
+export const KINDS: Kind[] = [
+  "digest",
+  "stock",
+  "followup",
+  "lead_reminders",
+  "tenders",
+  "booking_reminders",
+];
 
 export function isKind(value: string | null): value is Kind {
   return KINDS.includes(value as Kind);
@@ -65,5 +80,13 @@ export function schedule(item: Automation): string {
       return `через ${(item.settings as LeadReminderSettings).hours} ч без ответа и по сроку заявки`;
     case "tenders":
       return `раз в час, о сроке — за ${(item.settings as TenderSettings).remind_days} дн.`;
+    case "booking_reminders": {
+      const settings = item.settings as BookingReminderSettings;
+      const times = [
+        settings.day_before ? "накануне" : "",
+        settings.hours_before > 0 ? `за ${settings.hours_before} ч до визита` : "",
+      ].filter(Boolean);
+      return times.length > 0 ? times.join(" и ") : "время не выбрано";
+    }
   }
 }
