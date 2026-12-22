@@ -247,5 +247,5 @@ async def test_similar_products_come_from_catalog(
 
     found = (await client.get(f"/tenders/{tender_id}/products")).json()
 
-    assert found[0]["name"] == "Бумага офисная А4 SvetoCopy"
+    assert [item["name"] for item in found] == ["Бумага офисная А4 SvetoCopy"]
     assert (found[0]["price"], found[0]["stock"], found[0]["sku"]) == (2400, 40, "SC-A4")

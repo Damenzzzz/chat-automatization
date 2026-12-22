@@ -36,6 +36,8 @@ SEARCH_LIMIT = 20
 CHECKS_PER_HOUR = 6
 ANALYSES_PER_HOUR = 30
 PRODUCT_MATCHES = 5
+# Общий порог поиска мягкий: он рассчитан на покупателя. Здесь чужой товар только мешает.
+PRODUCT_MIN_SCORE = 0.01
 MONEY_MAX = 10**13
 
 Word = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=100)]
@@ -512,10 +514,10 @@ async def matching_products(
     ml: Annotated[MLClient, Depends(get_ml_client)],
 ) -> list[TenderProduct]:
     tender = await load_tender(db, tender_id)
-    query = " ".join(f"{tender.title} {(tender.description or '')[:300]}".split())[:500]
+    query = " ".join(tender.title.split())[:500]
     found = await search_products(db, query, ml=ml, limit=PRODUCT_MATCHES, record=False)
     return [
         TenderProduct(id=hit.id, name=hit.name, sku=hit.sku, price=hit.price, stock=hit.stock)
         for hit in found.items
-        if not hit.weak
+        if hit.exact or hit.score is None or hit.score >= PRODUCT_MIN_SCORE
     ]
