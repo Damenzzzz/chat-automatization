@@ -9,23 +9,39 @@ import { LeadCard } from "@/components/dialogs/lead-card";
 import type { Member } from "@/components/shop/team";
 import { Chip } from "@/components/ui/chip";
 import { FormError } from "@/components/ui/page";
-import { fullDate, money, whenShort } from "@/lib/format";
+import { count, fullDate, money, whenShort } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-import { AssigneeField, NoteField, RemindField, StatusField } from "./lead-fields";
-import { isOpen, isOverdue, useLeadEdit, type LeadRow } from "./use-lead";
+import { AssigneeField, NextStepButton, NoteField, RemindField, StatusField } from "./lead-fields";
+import {
+  GROUP_TITLES,
+  groupLeads,
+  isOpen,
+  isOverdue,
+  nextStep,
+  sum,
+  useLeadEdit,
+  type LeadRow,
+} from "./use-lead";
 
-const COLUMNS = 7;
+const COLUMNS = 6;
 
 function Customer({ lead }: { lead: LeadRow }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <span className="font-medium break-words">{lead.contact_name || "Без имени"}</span>
-      {lead.contact_phone && (
-        <a href={`tel:${lead.contact_phone}`} className="tnum underline underline-offset-2">
-          {lead.contact_phone}
-        </a>
-      )}
+      <span className="flex flex-wrap items-baseline gap-x-3">
+        <span className="font-semibold break-words">{lead.contact_name || "Без имени"}</span>
+        {lead.contact_phone && (
+          <a href={`tel:${lead.contact_phone}`} className="tnum underline underline-offset-2">
+            {lead.contact_phone}
+          </a>
+        )}
+      </span>
+      <span className="text-xs text-steel">
+        <span className="tnum">№ {lead.number}</span>, {fullDate(lead.created_at)}
+        {lead.channel ? `, ${CHANNEL_NAMES[lead.channel] ?? lead.channel}` : ""}
+      </span>
+      <Reminder lead={lead} />
       {lead.tags.length > 0 && (
         <span className="flex flex-wrap gap-1">
           {lead.tags.map((tag) => (
@@ -46,7 +62,7 @@ function Reminder({ lead }: { lead: LeadRow }) {
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-sm text-xs tnum",
+        "inline-flex items-center gap-1 self-start rounded-sm text-xs tnum",
         overdue ? "bg-sun px-1.5 py-0.5 font-semibold" : "text-steel",
       )}
     >
@@ -75,37 +91,48 @@ function Row({
   const details = `lead-details-${lead.id}`;
   return (
     <Fragment>
-      <tr className={cn("border-b border-line align-top", isOverdue(lead) && "bg-sun-soft/40")}>
-        <td className="py-3 pr-2 pl-4">
+      <tr
+        className={cn(
+          "border-b border-line align-top",
+          isOverdue(lead) && "bg-sun-soft/50",
+          !isOpen(lead.status) && "text-steel",
+        )}
+      >
+        <td
+          className={cn(
+            "border-l-4 py-3 pr-2 pl-3",
+            isOverdue(lead) ? "border-sun" : "border-transparent",
+          )}
+        >
           <input
             type="checkbox"
             checked={checked}
             onChange={() => onToggle(lead.id)}
             aria-label={`Выбрать заявку ${lead.number}`}
-            className="mt-2.5 size-5 accent-ink"
+            className="mt-1 size-5 accent-ink"
           />
         </td>
-        <td className="py-3 pt-5 pr-4">
+        <td className="py-3 pr-4 text-ink">
           <Customer lead={lead} />
         </td>
-        <td className="py-3 pt-5 pr-4">
-          <span className="block font-medium whitespace-nowrap tnum">№ {lead.number}</span>
-          <span className="block whitespace-nowrap text-steel">{fullDate(lead.created_at)}</span>
-          <span className="block text-steel">
-            {lead.channel ? (CHANNEL_NAMES[lead.channel] ?? lead.channel) : ""}
-          </span>
-          <Reminder lead={lead} />
+        <td className="display py-3 pr-5 text-right text-xl whitespace-nowrap text-ink tnum">
+          {lead.total_kzt === null ? (
+            <span className="font-sans text-sm font-normal text-steel">без суммы</span>
+          ) : (
+            money(lead.total_kzt)
+          )}
         </td>
-        <td className="py-3 pt-5 pr-4 text-right font-medium whitespace-nowrap tnum">
-          {lead.total_kzt === null ? "" : money(lead.total_kzt)}
+        <td className="w-48 py-2 pr-2">
+          {nextStep(lead.status) ? (
+            <NextStepButton lead={lead} save={save} className="w-full" />
+          ) : (
+            <StatusField lead={lead} save={save} />
+          )}
         </td>
-        <td className="w-44 py-3 pr-2">
-          <StatusField lead={lead} save={save} />
-        </td>
-        <td className="w-48 py-3 pr-2">
+        <td className="w-48 py-2 pr-2">
           <AssigneeField lead={lead} save={save} team={team} />
         </td>
-        <td className="w-14 py-3 pr-3">
+        <td className="w-14 py-2 pr-3">
           <button
             type="button"
             aria-expanded={open}
@@ -144,6 +171,7 @@ function Row({
                 )}
               </div>
               <div className="flex min-w-0 flex-col gap-4">
+                {nextStep(lead.status) && <StatusField lead={lead} save={save} labelled />}
                 <RemindField key={lead.remind_at ?? "none"} lead={lead} save={save} labelled />
                 <NoteField key={lead.note ?? ""} lead={lead} save={save} labelled />
               </div>
@@ -170,6 +198,7 @@ export function LeadTable({
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const all = rows.length > 0 && rows.every((lead) => selected.has(lead.id));
+  const groups = groupLeads(rows);
 
   function toggleDetails(id: string) {
     const next = new Set(expanded);
@@ -179,11 +208,11 @@ export function LeadTable({
   const heading = "py-2.5 pr-3 font-normal";
   return (
     <div className="relative overflow-x-auto panel max-md:hidden">
-      <table className="w-full min-w-[46rem] text-sm">
+      <table className="w-full min-w-[44rem] text-sm">
         <caption className="sr-only">Заявки</caption>
         <thead className="text-left text-steel">
           <tr className="border-b border-line">
-            <th scope="col" className="py-2.5 pr-2 pl-4 font-normal">
+            <th scope="col" className="border-l-4 border-transparent py-2.5 pr-2 pl-3 font-normal">
               <input
                 type="checkbox"
                 checked={all}
@@ -195,10 +224,7 @@ export function LeadTable({
             <th scope="col" className={heading}>
               Покупатель
             </th>
-            <th scope="col" className={heading}>
-              Заявка
-            </th>
-            <th scope="col" className={cn(heading, "pr-4 text-right")}>
+            <th scope="col" className={cn(heading, "pr-5 text-right")}>
               Сумма
             </th>
             <th scope="col" className={cn(heading, "pl-2.5")}>
@@ -212,19 +238,36 @@ export function LeadTable({
             </th>
           </tr>
         </thead>
-        <tbody>
-          {rows.map((lead) => (
-            <Row
-              key={lead.id}
-              source={lead}
-              team={team}
-              checked={selected.has(lead.id)}
-              onToggle={onToggle}
-              open={expanded.has(lead.id)}
-              onOpen={toggleDetails}
-            />
-          ))}
-        </tbody>
+        {groups.map(({ group, rows: items }) => (
+          <tbody key={group}>
+            {groups.length > 1 && (
+              <tr className="border-b border-line bg-canvas">
+                <th
+                  scope="colgroup"
+                  colSpan={COLUMNS}
+                  className="py-2 pl-4 text-left text-sm font-semibold"
+                >
+                  {GROUP_TITLES[group]}
+                  <span className="ml-2 font-normal text-steel tnum">{count(items.length)}</span>
+                  {group !== "closed" && sum(items) > 0 && (
+                    <span className="ml-2 font-normal text-steel tnum">на {money(sum(items))}</span>
+                  )}
+                </th>
+              </tr>
+            )}
+            {items.map((lead) => (
+              <Row
+                key={lead.id}
+                source={lead}
+                team={team}
+                checked={selected.has(lead.id)}
+                onToggle={onToggle}
+                open={expanded.has(lead.id)}
+                onOpen={toggleDetails}
+              />
+            ))}
+          </tbody>
+        ))}
       </table>
     </div>
   );

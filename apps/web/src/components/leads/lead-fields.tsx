@@ -5,6 +5,7 @@ import { useId, useRef, useState, type ReactNode } from "react";
 
 import { CANCEL_REASONS, LEAD_STATUS } from "@/components/dialogs/labels";
 import { memberLabel, type Member } from "@/components/shop/team";
+import { Button } from "@/components/ui/button";
 import { control as fieldControl } from "@/components/ui/field";
 import { cn } from "@/lib/utils";
 
@@ -12,6 +13,7 @@ import {
   fromLocalInput,
   isOpen,
   isOverdue,
+  nextStep,
   toLocalInput,
   type LeadPatch,
   type LeadRow,
@@ -97,6 +99,26 @@ export function StatusField({ lead, save, labelled }: FieldProps) {
         </Labelled>
       )}
     </div>
+  );
+}
+
+/** Главное действие строки: перевести заявку дальше одним нажатием. */
+export function NextStepButton({
+  lead,
+  save,
+  className,
+}: Pick<FieldProps, "lead" | "save"> & { className?: string }) {
+  const step = nextStep(lead.status);
+  if (!step) return null;
+  return (
+    <Button
+      variant={lead.status === "new" ? "primary" : "secondary"}
+      aria-label={`${step.label}: заявка ${lead.number}`}
+      onClick={() => void save({ status: step.status })}
+      className={className}
+    >
+      {step.label}
+    </Button>
   );
 }
 
