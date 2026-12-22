@@ -428,7 +428,7 @@ function Frame({ children }: { children: ReactNode }) {
       <MobileHeader dark={dark} />
       <div
         className={cn(
-          "flex min-w-0 flex-col bg-canvas lg:h-svh lg:overflow-y-auto lg:rounded-l-xl",
+          "flex min-w-0 flex-col bg-canvas max-lg:min-h-[calc(100svh-3.5rem)] lg:h-svh lg:overflow-y-auto lg:rounded-l-xl",
           pathname !== "/dialogs" && "max-lg:pb-16",
         )}
       >
