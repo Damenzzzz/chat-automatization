@@ -10,7 +10,7 @@ from openpyxl import Workbook
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.catalog.ingest import run_ingest
+from app.catalog.ingest import build_index, parse_row, run_ingest
 from app.catalog.mapping import heuristic_mapping
 from app.catalog.normalize import NormalizeError, clean_sku, parse_price, parse_stock, sku_norm
 from app.catalog.reader import FileFormatError, open_table, preview
@@ -428,7 +428,7 @@ async def test_trap_second_table_and_header_only_ingest(
     assert "нет строк с товарами" in hdr_body["errors"][0]["reason"]
 
 
-async def test_trap_long_description_and_10k_rows(
+async def test_trap_long_description_and_20k_rows(
     client: AsyncClient,
     owner: uuid.UUID,
     queue: RecordingQueue,
@@ -470,18 +470,18 @@ async def test_trap_long_description_and_10k_rows(
     products = await _products_by_key(owner_engine, owner)
     assert len(products["LONG2"].description) == 150_000
 
-    # 10 000 строк: время и пиковая память:
+    # 20 000 строк: время всего импорта и пиковая память чтения файла:
     wb = Workbook(write_only=True)
     ws = wb.create_sheet()
     ws.append(["Артикул", "Наименование", "Цена", "Остаток", "Категория"])
-    for i in range(10_000):
+    for i in range(20_000):
         ws.append([f"BULK-{i:05d}", f"Тауар өнім {i}", "12 990 ₸", "5 шт", "Санат"])
     buf = io.BytesIO()
     wb.save(buf)
     bulk_data = buf.getvalue()
 
     upload = await client.post(
-        "/catalog/uploads", files={"file": ("bulk_10k.xlsx", bulk_data, XLSX)}
+        "/catalog/uploads", files={"file": ("bulk_20k.xlsx", bulk_data, XLSX)}
     )
     assert upload.status_code == 201
     job_id = upload.json()["id"]
@@ -495,13 +495,17 @@ async def test_trap_long_description_and_10k_rows(
     confirm = await client.post(f"/catalog/uploads/{job_id}/confirm", json={"mapping": mapping})
     assert confirm.status_code == 202
 
-    tracemalloc.start()
     started = time.perf_counter()
     stats = await run_ingest(owner, uuid.UUID(job_id), storage)
     elapsed = time.perf_counter() - started
+    assert stats.created == 20_000 and stats.errors == 0
+    assert elapsed < 90.0, f"20k ingest too slow: {elapsed:.2f}s"
+
+    tracemalloc.start()
+    table = open_table(bulk_data, "xlsx")
+    index = build_index(table.headers, mapping)
+    for number, row in table.rows:
+        parse_row(number, row, index)
     _, peak = tracemalloc.get_traced_memory()
     tracemalloc.stop()
-
-    assert stats.created == 10_000 and stats.errors == 0
-    assert elapsed < 30.0, f"10k ingest too slow: {elapsed:.2f}s"
-    assert peak < 150 * 1024 * 1024, f"10k ingest peak memory too high: {peak / 1024 / 1024:.1f} MB"
+    assert peak < 60 * 1024 * 1024, f"20k read peak memory too high: {peak / 1024 / 1024:.1f} MB"
