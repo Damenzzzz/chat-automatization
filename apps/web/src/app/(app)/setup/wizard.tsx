@@ -219,7 +219,7 @@ export function SetupWizard() {
           )}
           {step === 4 && (
             <>
-              <SandboxChat />
+              <SandboxChat niche={shop.niche} />
               <h2 className="mt-10 text-xl">Автопроверка</h2>
               <p className="mt-1 mb-4 text-sm text-steel">
                 Мы зададим боту вопросы по вашему каталогу и проверим ответы.
