@@ -368,8 +368,12 @@ export function CampaignWizard({
                 {count(eligible)}
               </span>
               <span className="text-steel">
-                {plural(eligible, "получит", "получат", "получат")}
-                {Object.keys(activePreview.by_channel).length > 0 && ":"}
+                {plural(
+                  eligible,
+                  "покупатель получит",
+                  "покупателя получат",
+                  "покупателей получат",
+                )}
               </span>
             </p>
             {Object.keys(activePreview.by_channel).length > 0 && (
@@ -665,8 +669,18 @@ export function CampaignWizard({
                   <option value="no">Не было заявок</option>
                 </SelectField>
 
-                <div className="flex justify-end border-t border-line pt-4">
-                  <Button onClick={() => goStep(2)}>Дальше: текст</Button>
+                <div className="flex items-center justify-between gap-3 border-t border-line pt-4 lg:justify-end">
+                  {activePreview && (
+                    <p className="text-sm text-steel lg:hidden">
+                      Сейчас:{" "}
+                      <span className="text-base font-semibold text-ink tnum">
+                        {count(eligible)}
+                      </span>
+                    </p>
+                  )}
+                  <Button className="ml-auto" onClick={() => goStep(2)}>
+                    Дальше: текст
+                  </Button>
                 </div>
               </div>
             </Section>

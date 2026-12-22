@@ -224,7 +224,7 @@ export function CampaignDetail({
           </dl>
 
           {failEntries.length > 0 && (
-            <div className="mt-4 border-t border-line pt-4">
+            <div className="mt-5 max-w-xl">
               <p className="mb-2 text-sm font-medium text-ink">Почему часть сообщений не дошла</p>
               <ul className="flex flex-col gap-1.5 text-sm">
                 {failEntries.map(([reason, amount]) => (
@@ -238,7 +238,7 @@ export function CampaignDetail({
           )}
 
           {skipEntries.length > 0 && (
-            <div className="mt-4 border-t border-line pt-4">
+            <div className="mt-5 max-w-xl">
               <p className="mb-2 text-sm font-medium text-ink">
                 Почему часть покупателей пропустили
               </p>
