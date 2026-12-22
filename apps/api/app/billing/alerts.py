@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent.prompt import money
 from app.billing.ledger import Charge
 from app.channels.store import load_channel
-from app.channels.types import ChannelAdapter, ChannelError, OutgoingMessage
+from app.channels.types import ChannelAdapter, ChannelConfig, ChannelError, OutgoingMessage
 from app.db.session import tenant_session
 from app.models import Channel, LedgerEntry, Notification, User
 
@@ -67,12 +67,9 @@ async def balance_alert(session: AsyncSession, tenant_id: uuid.UUID, charge: Cha
     return text
 
 
-async def send_owner_message(
-    tenant_id: uuid.UUID,
-    text: str,
-    adapters: Mapping[str, ChannelAdapter],
-    roles: tuple[str, ...] = ("owner",),
-) -> int:
+async def owner_telegram(
+    tenant_id: uuid.UUID, roles: tuple[str, ...] = ("owner",)
+) -> tuple[ChannelConfig | None, list[str]]:
     async with tenant_session(tenant_id) as session:
         channel_id = await session.scalar(
             select(Channel.id)
@@ -88,12 +85,22 @@ async def send_owner_message(
             )
         )
     channel = await load_channel(channel_id) if channel_id else None
+    return channel, [str(chat) for chat in chats]
+
+
+async def send_owner_message(
+    tenant_id: uuid.UUID,
+    text: str,
+    adapters: Mapping[str, ChannelAdapter],
+    roles: tuple[str, ...] = ("owner",),
+) -> int:
+    channel, chats = await owner_telegram(tenant_id, roles)
     if channel is None or not chats:
         return 0
     sent = 0
     for chat in chats:
         try:
-            await adapters["telegram"].send(channel, str(chat), OutgoingMessage(text=text))
+            await adapters["telegram"].send(channel, chat, OutgoingMessage(text=text))
             sent += 1
         except ChannelError as exc:
             log.warning("billing.owner_alert_failed", tenant_id=str(tenant_id), error=str(exc))

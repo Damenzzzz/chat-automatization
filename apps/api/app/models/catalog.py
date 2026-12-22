@@ -57,7 +57,7 @@ class IngestJob(IdMixin, TimestampMixin, TenantMixin, Base):
         CheckConstraint(
             "status IN ('pending', 'queued', 'running', 'done', 'failed')", name="status"
         ),
-        CheckConstraint("file_type IN ('xlsx', 'csv')", name="file_type"),
+        CheckConstraint("file_type IN ('xlsx', 'xls', 'csv')", name="file_type"),
     )
 
     source_id: Mapped[uuid.UUID] = mapped_column(
@@ -80,6 +80,7 @@ class Product(IdMixin, TimestampMixin, TenantMixin, Base):
     __table_args__ = (
         CheckConstraint("price >= 0", name="price"),
         CheckConstraint("stock >= 0", name="stock"),
+        CheckConstraint("duration_min BETWEEN 5 AND 1440", name="duration_min"),
         UniqueConstraint("tenant_id", "sku_norm"),
         Index(
             "uq_products_tenant_id_name_hash",
@@ -131,6 +132,7 @@ class Product(IdMixin, TimestampMixin, TenantMixin, Base):
     synonyms: Mapped[str | None] = mapped_column(Text)
     price: Mapped[int | None] = mapped_column(BigInteger)
     stock: Mapped[int | None] = mapped_column(Integer)
+    duration_min: Mapped[int | None] = mapped_column(Integer)
     images: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=sql_text("'{}'"))
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=sql_text("true"))
     content_hash: Mapped[str | None] = mapped_column(String(64))

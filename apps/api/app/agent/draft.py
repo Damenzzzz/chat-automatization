@@ -2,13 +2,13 @@ import uuid
 from dataclasses import dataclass
 
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.guard import check_reply
 from app.agent.llmcall import call_llm
 from app.agent.prompt import context_block, load_profile, system_prompt
 from app.agent.tools import kb_item, product_item
 from app.core.config import get_settings
+from app.db.session import tenant_session
 from app.llm import LLM, Message
 from app.models import Message as StoredMessage
 from app.search import search_kb, search_products
@@ -37,31 +37,31 @@ class NothingToAnswerError(Exception):
 
 
 async def draft_reply(
-    session: AsyncSession,
     tenant_id: uuid.UUID,
     conversation_id: uuid.UUID,
     llm: LLM,
     ml: SearchML,
 ) -> Draft:
-    rows = list(
-        await session.scalars(
-            select(StoredMessage)
-            .where(
-                StoredMessage.conversation_id == conversation_id,
-                StoredMessage.role.in_(tuple(ROLES)),
-                StoredMessage.content.is_not(None),
+    async with tenant_session(tenant_id) as session:
+        rows = list(
+            await session.scalars(
+                select(StoredMessage)
+                .where(
+                    StoredMessage.conversation_id == conversation_id,
+                    StoredMessage.role.in_(tuple(ROLES)),
+                    StoredMessage.content.is_not(None),
+                )
+                .order_by(StoredMessage.created_at.desc())
+                .limit(HISTORY)
             )
-            .order_by(StoredMessage.created_at.desc())
-            .limit(HISTORY)
         )
-    )
+        question = next((m.content for m in rows if m.role == "customer"), None)
+        if not question:
+            raise NothingToAnswerError
+        profile = await load_profile(session, tenant_id)
     rows.reverse()
-    question = next((m.content for m in reversed(rows) if m.role == "customer"), None)
-    if not question:
-        raise NothingToAnswerError
-    profile = await load_profile(session, tenant_id)
-    products = await search_products(session, question, ml=ml, record=False)
-    articles = await search_kb(session, question, ml=ml, record=False)
+    products = await search_products(tenant_id, question, ml=ml, record=False)
+    articles = await search_kb(tenant_id, question, ml=ml, record=False)
     context = [*map(product_item, products.items), *map(kb_item, articles.items)]
     lang = detect_lang(question) or "ru"
     data = context_block(

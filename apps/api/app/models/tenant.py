@@ -37,6 +37,8 @@ class Tenant(IdMixin, TimestampMixin, Base):
     onboarding_step: Mapped[int] = mapped_column(Integer, server_default="1")
     bot_paused: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     reply_templates: Mapped[list[Any]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    post_channel_chat_id: Mapped[str | None] = mapped_column(String(64))
+    post_channel_title: Mapped[str | None] = mapped_column(String(200))
 
 
 class User(IdMixin, TimestampMixin, TenantMixin, Base):

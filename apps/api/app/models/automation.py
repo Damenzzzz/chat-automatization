@@ -18,7 +18,14 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, IdMixin, TenantMixin, TimestampMixin
 
-AUTOMATION_KINDS = ("digest", "stock", "followup", "lead_reminders", "tenders")
+AUTOMATION_KINDS = (
+    "digest",
+    "stock",
+    "followup",
+    "lead_reminders",
+    "tenders",
+    "booking_reminders",
+)
 
 
 class Automation(IdMixin, TimestampMixin, TenantMixin, Base):
