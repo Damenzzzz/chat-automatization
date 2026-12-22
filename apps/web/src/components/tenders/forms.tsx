@@ -8,6 +8,7 @@ import { FormError } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 
+import { RegionPicker } from "./regions";
 import { formatMoneyInput, parseMoney, splitWords } from "./tender-math";
 
 export type TenderSearch = Schemas["TenderSearchOut"];
@@ -55,7 +56,7 @@ export function SearchForm({
   const [name, setName] = useState(search?.name ?? "");
   const [keywords, setKeywords] = useState(search?.keywords.join(", ") ?? "");
   const [minus, setMinus] = useState(search?.minus_words.join(", ") ?? "");
-  const [regions, setRegions] = useState(search?.regions.join(", ") ?? "");
+  const [regions, setRegions] = useState<string[]>(search?.regions ?? []);
   const [amountMin, setAmountMin] = useState(formatMoneyInput(search?.amount_min ?? null));
   const [amountMax, setAmountMax] = useState(formatMoneyInput(search?.amount_max ?? null));
   const [busy, setBusy] = useState(false);
@@ -66,14 +67,11 @@ export function SearchForm({
     event.preventDefault();
     const form = event.currentTarget;
     const words = splitWords(keywords);
-    const codes = splitWords(regions);
     const found: Record<string, string> = {};
     if (!name.trim()) found.name = "Назовите поиск, например «Бумага для школ».";
     if (words.length === 0) found.keywords = "Добавьте хотя бы одно слово.";
     else if (words.some((word) => word.length < 2)) found.keywords = "Слово — от двух букв.";
     else if (words.length > 10) found.keywords = "Не больше 10 слов.";
-    if (codes.some((code) => !/^\d{2,9}$/.test(code)))
-      found.regions = "Только цифры кода, от 2 до 9 знаков.";
     const min = parseMoney(amountMin);
     const max = parseMoney(amountMax);
     if (min !== null && max !== null && min > max) found.amount = "«От» больше, чем «до».";
@@ -86,7 +84,7 @@ export function SearchForm({
       name: name.trim(),
       keywords: words,
       minus_words: splitWords(minus),
-      regions: codes,
+      regions,
       amount_min: min,
       amount_max: max,
       is_active: search?.is_active ?? true,
@@ -135,15 +133,7 @@ export function SearchForm({
         hint="Например: ремонт, аренда."
         onChange={(event) => setMinus(event.target.value)}
       />
-      <TextField
-        label="Места поставки"
-        optional
-        inputMode="numeric"
-        value={regions}
-        error={problems.regions}
-        hint="Начало кода КАТО через запятую — его видно в карточке лота. Пусто — все регионы."
-        onChange={(event) => setRegions(event.target.value)}
-      />
+      <RegionPicker value={regions} onChange={setRegions} />
       <div className="grid gap-4 sm:grid-cols-2">
         <MoneyField label="Сумма лота от" value={amountMin} onChange={setAmountMin} />
         <MoneyField label="до" value={amountMax} onChange={setAmountMax} />

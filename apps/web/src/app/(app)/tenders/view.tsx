@@ -8,6 +8,7 @@ import useSWR, { useSWRConfig } from "swr";
 
 import { useSession } from "@/components/shell/session";
 import { ManualForm, SearchForm, type TenderSearch } from "@/components/tenders/forms";
+import { regionName } from "@/components/tenders/regions";
 import { Deadline, TenderCard } from "@/components/tenders/tender-card";
 import { PORTALS, STAGE_KEYS, STAGES, isStage, type Stage } from "@/components/tenders/tender-math";
 import { Button } from "@/components/ui/button";
@@ -175,7 +176,7 @@ function SearchRow({
         ))}
         {search.regions.map((code) => (
           <Chip key={`kato-${code}`} className="bg-sky-soft">
-            КАТО {code}…
+            {regionName(code)}
           </Chip>
         ))}
       </div>

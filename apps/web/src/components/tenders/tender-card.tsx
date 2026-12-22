@@ -30,6 +30,7 @@ import {
   type ChecklistItem,
   type Stage,
 } from "./tender-math";
+import { placeNames } from "./regions";
 
 type Patch = Schemas["TenderPatch"];
 
@@ -49,7 +50,7 @@ export function Deadline({ value, className }: { value: string | null; className
   return (
     <span
       className={cn(
-        left.urgent && "rounded-sm bg-sun-soft px-1 font-medium text-ink",
+        left.urgent && "rounded-sm bg-sun-soft px-1 font-medium whitespace-nowrap text-ink",
         left.over && "text-steel",
         className,
       )}
@@ -453,7 +454,7 @@ export function TenderCard({ id, analysis }: { id: string; analysis: boolean }) 
               {data.method && <Fact label="Способ закупки">{data.method}</Fact>}
               {data.portal_status && <Fact label="Статус на портале">{data.portal_status}</Fact>}
               {(data.place || data.kato.length > 0) && (
-                <Fact label="Место поставки">{data.place ?? `КАТО ${data.kato.join(", ")}`}</Fact>
+                <Fact label="Место поставки">{data.place ?? placeNames(data.kato)}</Fact>
               )}
               {data.search_name && <Fact label="Нашли по поиску">{data.search_name}</Fact>}
             </dl>
