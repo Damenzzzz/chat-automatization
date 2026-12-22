@@ -8,6 +8,7 @@ import useSWR from "swr";
 
 import { ProductEditor } from "@/components/catalog/product-editor";
 import { useSession } from "@/components/shell/session";
+import { isServiceNiche, useNiches } from "@/lib/niches";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { control } from "@/components/ui/field";
 import { Empty, LoadError, Loading, Page, PageHeader } from "@/components/ui/page";
@@ -139,7 +140,9 @@ export function ProductsView() {
 }
 
 function Products({ query, upload }: { query: string; upload: boolean }) {
-  const { me, isOwner } = useSession();
+  const { me, shop, isOwner } = useSession();
+  const { niches } = useNiches();
+  const service = isServiceNiche(niches, shop?.niche);
   const editable = isOwner && !me?.demo;
   const [input, setInput] = useState(query);
   const [q, setQ] = useState(query);
@@ -226,6 +229,7 @@ function Products({ query, upload }: { query: string; upload: boolean }) {
         <ProductForm
           product={editor === "new" ? undefined : editor}
           categories={categories}
+          service={service}
           onAdded={() => void mutate()}
           onClose={() => setEditor(null)}
           onDone={() => {

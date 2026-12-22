@@ -2,7 +2,7 @@
 
 Решения — [ADR 0013](../../../../docs/adr/0013-automations.md).
 
-- `app/automations`: `Service` (`base.py`) с настройками pydantic и методами `due`, `preview`, `run`; реестр — `registry.py`; запуск — `runner.execute(tenant_id, kind, trigger, deps)`. Сервисы: `digest`, `stock`, `followup`, `lead_reminders` (включён по умолчанию, остальные выключены).
+- `app/automations`: `Service` (`base.py`) с настройками pydantic и методами `due`, `preview`, `run`; реестр — `registry.py`; запуск — `runner.execute(tenant_id, kind, trigger, deps)`. Сервисы: `digest`, `stock`, `followup`, `lead_reminders`, `tenders`, `booking_reminders` (`lead_reminders` и `booking_reminders` включены по умолчанию: для них в `due_automations()` есть ветка без строки в `automations`). `booking_reminders` — [памятка записи](../booking/CLAUDE.md).
 - API: `GET /automations`, `PUT /automations/{kind}` (owner), `POST /automations/{kind}/preview`, `POST /automations/{kind}/run` (owner, 6 в час), `GET /automations/{kind}/runs`, `GET /followups`, `POST /followups/{id}/send|reject`.
 - `preview` не пишет в базу и ничего не отправляет. Новый сервис обязан соблюдать это: в демо-магазине разрешён только `preview`.
 - Межарендный список — SQL-функция `due_automations()`; сам сервис работает внутри `tenant_session`. Пустой запуск по расписанию в `automation_runs` не пишется.
