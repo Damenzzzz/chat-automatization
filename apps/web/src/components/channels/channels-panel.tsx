@@ -475,7 +475,10 @@ function TelegramBlock({
         {channel?.last_error && <Notice kind="error">{channel.last_error}</Notice>}
         {channel && <ChannelActions channel={channel} refresh={refresh} check />}
         {!channel && <Steps steps={TELEGRAM_STEPS} />}
-        <Reveal hidden={Boolean(channel)} summary="Сменить токен бота">
+        <Reveal
+          hidden={Boolean(channel) && channel?.status !== "error"}
+          summary="Сменить токен бота"
+        >
           <form onSubmit={submit} className="flex flex-col gap-3 sm:flex-row sm:items-end">
             <TextField
               className="flex-1"
@@ -622,7 +625,10 @@ function WhatsAppBlock({
         </Notice>
         {channel?.last_error && <Notice kind="error">{channel.last_error}</Notice>}
         {channel && <ChannelActions channel={channel} refresh={refresh} check />}
-        <Reveal hidden={Boolean(channel)} summary="Обновить ключи Meta">
+        <Reveal
+          hidden={Boolean(channel) && channel?.status !== "error"}
+          summary="Обновить ключи Meta"
+        >
           <details className="group rounded-md bg-mist">
             <summary className="flex min-h-11 cursor-pointer items-center px-3 text-sm font-medium">
               Пошаговая инструкция, {WHATSAPP_STEPS.length} шагов
