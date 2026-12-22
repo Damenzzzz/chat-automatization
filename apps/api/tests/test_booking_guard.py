@@ -1,6 +1,7 @@
 from typing import Any
 
 from app.agent.guard import check_reply
+from app.agent.nodes import AgentNodes
 from app.agent.prompt import ShopProfile, system_prompt
 
 BOOKING = ShopProfile(name="Салон Айя", niche="салон красоты", booking=True)
@@ -104,3 +105,10 @@ def test_without_booking_times_are_not_checked() -> None:
 def test_prompt_switches_to_booking_tools() -> None:
     assert "find_slots" in system_prompt(BOOKING)
     assert "find_slots" not in system_prompt(PLAIN)
+
+
+def test_missing_knowledge_does_not_stop_booking() -> None:
+    nodes = AgentNodes.__new__(AgentNodes)
+    state: Any = {"intent": "policy", "context": []}
+    assert "find_slots" in " ".join(nodes.notes(state, False, booking=True))
+    assert "find_slots" not in " ".join(nodes.notes(state, False))

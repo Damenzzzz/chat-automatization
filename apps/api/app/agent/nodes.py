@@ -542,7 +542,7 @@ class AgentNodes:
         await self.toolbox(state).handoff("покупатель попросил менеджера")
         return {"human_mode": True, "trace": step(state, "handoff", reason="intent=human")}
 
-    def notes(self, state: ChatState, retry: bool) -> list[str]:
+    def notes(self, state: ChatState, retry: bool, *, booking: bool = False) -> list[str]:
         notes = []
         intent, context = state.get("intent"), state.get("context", [])
         if state.get("flagged") or intent == "offtopic":
@@ -574,6 +574,12 @@ class AgentNodes:
             notes.append(
                 "В базе знаний нет ответа на вопрос об условиях магазина. Не выдумывай:"
                 " предложи уточнить у менеджера."
+                + (
+                    " Если покупатель хочет записаться или спрашивает свободное время, база знаний"
+                    " не нужна: вызови find_slots."
+                    if booking
+                    else ""
+                )
             )
         notes += state.get("search_notes", [])
         if any(c.get("weak") for c in context):
@@ -615,7 +621,7 @@ class AgentNodes:
             intent=state.get("intent"),
             slots=state.get("slots"),
             context=state.get("context", []),
-            notes=self.notes(state, retry),
+            notes=self.notes(state, retry, booking=profile.booking),
         )
         usage = list(state.get("usage", []))
         try:
