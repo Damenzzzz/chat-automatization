@@ -28,6 +28,7 @@ async def test_job_status_with_stats_and_row_errors(
     }
     assert {
         "row": 7,
+        "sheet": None,
         "reason": "цена «договорная» не похожа на число — укажите цену цифрами, например 12990",
     } in body["errors"]
     assert body["started_at"] and body["finished_at"]
@@ -64,6 +65,7 @@ async def test_csv_cp1251_and_row_limit(
     assert body["errors"] == [
         {
             "row": 4,
+            "sheet": None,
             "reason": "в файле больше 2 товаров — эта и следующие строки не загружены; "
             "разделите файл на части",
         }
@@ -74,7 +76,8 @@ async def test_broken_file_marks_job_failed(
     client: AsyncClient, owner: uuid.UUID, storage: MemoryStorage
 ) -> None:
     upload = await client.post(
-        "/catalog/uploads", files={"file": ("p.xlsx", b"not a zip", "application/octet-stream")}
+        "/catalog/uploads",
+        files={"file": ("p.xlsx", b"PK\x03\x04 broken", "application/octet-stream")},
     )
     job_id = upload.json()["id"]
     await run_ingest(owner, uuid.UUID(job_id), storage)

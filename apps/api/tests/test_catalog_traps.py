@@ -304,17 +304,15 @@ async def test_trap_wrong_extensions_and_empty_files(
     assert empty_resp.status_code == 400
     assert empty_resp.json()["detail"] == "empty_file"
 
-    # CSV с расширением .xlsx -> отклоняется как bad_xlsx:
+    # Перепутанное расширение не мешает: формат определяется по содержимому.
     csv_as_xlsx = await client.post(
         "/catalog/uploads",
         files={"file": ("fake.xlsx", csv_bytes([["Название"], ["Пион"]]), XLSX)},
     )
     assert csv_as_xlsx.status_code == 201
     map_resp = await client.get(f"/catalog/uploads/{csv_as_xlsx.json()['id']}/mapping")
-    assert map_resp.status_code == 422
-    assert map_resp.json()["detail"] == "bad_xlsx"
+    assert map_resp.status_code == 200
 
-    # XLSX с расширением .csv отклоняется как bad_csv (даже без 0x98 байта):
     xlsx_as_csv = await client.post(
         "/catalog/uploads",
         files={
@@ -323,8 +321,13 @@ async def test_trap_wrong_extensions_and_empty_files(
     )
     assert xlsx_as_csv.status_code == 201
     map_csv = await client.get(f"/catalog/uploads/{xlsx_as_csv.json()['id']}/mapping")
-    assert map_csv.status_code == 422
-    assert map_csv.json()["detail"] == "bad_csv"
+    assert map_csv.status_code == 200
+
+    pdf_as_xlsx = await client.post(
+        "/catalog/uploads", files={"file": ("scan.xlsx", b"%PDF-1.7 scan", XLSX)}
+    )
+    assert pdf_as_xlsx.status_code == 422
+    assert pdf_as_xlsx.json()["detail"] == "bad_xlsx"
 
     # Файл только с шапкой (без строк товаров) отклоняется с понятным кодом:
     header_only = await client.post(

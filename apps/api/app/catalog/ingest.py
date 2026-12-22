@@ -87,10 +87,13 @@ class Progress:
     errors: list[dict[str, Any]] = field(default_factory=list)
     rows_done: int = 0
 
-    def error(self, row: int | None, reason: str) -> None:
+    def error(self, row: int | None, reason: str, sheet: str | None = None) -> None:
         self.stats.errors += 1
         if len(self.errors) < MAX_STORED_ERRORS:
-            self.errors.append({"row": row, "reason": reason})
+            item: dict[str, Any] = {"row": row, "reason": reason}
+            if sheet:
+                item["sheet"] = sheet
+            self.errors.append(item)
 
 
 def failure_reason(exc: Exception) -> str:
@@ -285,7 +288,7 @@ async def run_ingest(tenant_id: uuid.UUID, job_id: uuid.UUID, storage: Storage) 
                 update(IngestJob).where(IngestJob.id == job_id).values(rows_total=table.total_rows)
             )
 
-        seen: dict[tuple[str, str], int] = {}
+        seen: dict[tuple[str, str], str] = {}
         batch: list[ParsedRow] = []
         try:
             for number, row in table.rows:
@@ -297,16 +300,17 @@ async def run_ingest(tenant_id: uuid.UUID, job_id: uuid.UUID, storage: Storage) 
                         number,
                         f"в файле больше {max_rows} товаров — эта и следующие строки "
                         "не загружены; разделите файл на части",
+                        table.sheet,
                     )
                     break
                 progress.rows_done += 1
                 if _is_repeated_header(row, index, table.headers):
-                    progress.error(number, "повтор строки заголовка пропущен")
+                    progress.error(number, "повтор строки заголовка пропущен", table.sheet)
                     continue
                 try:
                     parsed = parse_row(number, row, index)
                 except NormalizeError as exc:
-                    progress.error(number, str(exc))
+                    progress.error(number, str(exc), table.sheet)
                     continue
                 if parsed.key in seen:
                     what = (
@@ -316,11 +320,14 @@ async def run_ingest(tenant_id: uuid.UUID, job_id: uuid.UUID, storage: Storage) 
                     )
                     progress.error(
                         number,
-                        f"повтор {what}: такой товар уже есть в строке {seen[parsed.key]} — "
+                        f"повтор {what}: такой товар уже есть в {seen[parsed.key]} — "
                         "строка пропущена; удалите повтор или исправьте артикул",
+                        table.sheet,
                     )
                     continue
-                seen[parsed.key] = number
+                seen[parsed.key] = (
+                    f"строке {number} листа «{table.sheet}»" if table.sheet else f"строке {number}"
+                )
                 batch.append(parsed)
                 if len(batch) >= BATCH_SIZE:
                     await _flush(tenant_id, job_id, source_id, batch, progress)

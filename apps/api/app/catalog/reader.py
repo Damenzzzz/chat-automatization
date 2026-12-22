@@ -4,11 +4,12 @@ import re
 import sys
 import zipfile
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from itertools import chain, islice
 from typing import Any
 
+import xlrd
 from openpyxl import load_workbook
 from openpyxl.worksheet.worksheet import Worksheet
 
@@ -38,6 +39,13 @@ BINARY_PREFIXES = (
 )
 
 
+OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+ENCRYPTED_PACKAGE = "EncryptedPackage".encode("utf-16-le")
+ODS_MIMETYPE = b"application/vnd.oasis.opendocument.spreadsheet"
+MARKUP_PREFIXES = (b"<!doctype html", b"<html", b"<table", b"<?xml", b"<head", b"<body")
+
+KZ1048_ONLY = re.compile(rb"[\x8d\x8e\x9d\x9e\xa1\xa2\xa3\xa5\xaa\xaf\xb4\xba\xbc\xbd\xbe\xbf]")
+
 FILE_ERRORS = {
     "bad_csv": "файл не читается как CSV — сохраните его из Excel как .xlsx "
     "или CSV и загрузите снова",
@@ -47,11 +55,19 @@ FILE_ERRORS = {
     "no_header": "не найдена строка с названиями колонок — добавьте над товарами строку "
     "«Название, Цена, Остаток»",
     "no_data_rows": "под названиями колонок нет товаров — добавьте строки с товарами",
+    "encrypted": "файл защищён паролем — снимите пароль в Excel и загрузите снова",
+    "ods": "это файл LibreOffice (.ods) — сохраните его как .xlsx и загрузите снова",
+    "markup": "это веб-страница или XML, а не таблица Excel — откройте файл в Excel "
+    "и сохраните как .xlsx",
 }
 
 
 class FileFormatError(Exception):
     pass
+
+
+def _single_byte_encoding(data: bytes) -> str:
+    return "kz1048" if KZ1048_ONLY.search(data) else "cp1251"
 
 
 def _decode(data: bytes) -> str:
@@ -65,7 +81,7 @@ def _decode(data: bytes) -> str:
         if "\x00" in text:
             raise FileFormatError("bad_csv")
         return text
-    for encoding in ("utf-8-sig", "cp1251"):
+    for encoding in ("utf-8-sig", _single_byte_encoding(data)):
         try:
             text = data.decode(encoding)
         except UnicodeDecodeError:
@@ -122,7 +138,7 @@ def _csv_rows(data: bytes) -> tuple[Iterator[Row], int]:
 
 
 def is_empty(row: Row) -> bool:
-    return all(v is None or (isinstance(v, str) and not v.strip()) for v in row)
+    return not row or all(v is None or (isinstance(v, str) and not v.strip()) for v in row)
 
 
 def _last_non_empty(row: Row) -> int:
@@ -289,6 +305,10 @@ def _inspect_xlsx_xml(data: bytes) -> tuple[bool, bool]:
             if is_zip_bomb(sum(info.file_size for info in zf.infolist()), len(data)):
                 raise FileFormatError("bad_xlsx")
             for name in zf.namelist():
+                if name.endswith((".xml", ".rels")):
+                    with zf.open(name) as part:
+                        if b"<!DOCTYPE" in part.read(4096).upper():
+                            raise FileFormatError("bad_xlsx")
                 if name.startswith("xl/worksheets/sheet") and name.endswith(".xml"):
                     raw = zf.read(name)
                     if b"<f" in raw:
@@ -328,12 +348,43 @@ def _horizontal_merges(ws: Worksheet) -> dict[int, list[tuple[int, int]]]:
     return merges
 
 
-def _iter_sheet_rows(
-    ws: Any, f_ws: Any | None, merges: dict[int, dict[int, int]] | None
-) -> Iterator[Row]:
+def _fill_vertical(rows: Iterator[Row], merges: dict[int, dict[int, int]] | None) -> Iterator[Row]:
+    if not merges:
+        yield from rows
+        return
     active_fill: dict[int, tuple[int, Any]] = {}
+    for row_num, row in enumerate(rows, start=1):
+        out = list(row)
+        for col_num, val in enumerate(out, start=1):
+            col_merges = merges.get(col_num)
+            if col_merges and row_num in col_merges and val is not None:
+                active_fill[col_num] = (col_merges[row_num], val)
+            elif col_num in active_fill:
+                max_row, fill_val = active_fill[col_num]
+                if row_num <= max_row:
+                    if val is None:
+                        out[col_num - 1] = fill_val
+                else:
+                    del active_fill[col_num]
+        yield out
+
+
+def _zero_padded(val: Any, fmt: Any) -> Any:
+    if (
+        isinstance(val, int | float)
+        and not isinstance(val, bool)
+        and val >= 0
+        and (isinstance(val, int) or val.is_integer())
+        and isinstance(fmt, str)
+        and ZERO_PAD_FMT.fullmatch(fmt)
+    ):
+        return str(int(val)).zfill(len(fmt))
+    return val
+
+
+def _iter_sheet_rows(ws: Any, f_ws: Any | None) -> Iterator[Row]:
     f_iter = f_ws.iter_rows(values_only=True) if f_ws is not None else None
-    for row_num, cells in enumerate(ws.iter_rows(values_only=False), start=1):
+    for cells in ws.iter_rows(values_only=False):
         f_row = next(f_iter, None) if f_iter is not None else None
         out: Row = []
         for col_num, cell in enumerate(cells, start=1):
@@ -342,27 +393,7 @@ def _iter_sheet_rows(
                 f_val = f_row[col_num - 1]
                 if isinstance(f_val, str) and f_val.lstrip().startswith("="):
                     val = f_val
-            if (
-                isinstance(val, int | float)
-                and not isinstance(val, bool)
-                and val >= 0
-                and (isinstance(val, int) or val.is_integer())
-            ):
-                fmt = getattr(cell, "number_format", None)
-                if isinstance(fmt, str) and ZERO_PAD_FMT.fullmatch(fmt):
-                    val = str(int(val)).zfill(len(fmt))
-            if merges:
-                col_merges = merges.get(col_num)
-                if col_merges and row_num in col_merges and val is not None:
-                    active_fill[col_num] = (col_merges[row_num], val)
-                elif col_num in active_fill:
-                    max_row, fill_val = active_fill[col_num]
-                    if row_num <= max_row:
-                        if val is None:
-                            val = fill_val
-                    else:
-                        del active_fill[col_num]
-            out.append(val)
+            out.append(_zero_padded(val, getattr(cell, "number_format", None)))
         yield out
 
 
@@ -372,12 +403,22 @@ class Table:
     header_row: int
     rows: Iterator[tuple[int, Row]]
     total_rows: int | None = None
+    sheet: str | None = None
+
+
+@dataclass
+class _Sheet:
+    title: str
+    rows: Iterator[Row]
+    h_merges: dict[int, list[tuple[int, int]]] | None
+    max_row: int | None
 
 
 @dataclass
 class _SheetCandidate:
     score: tuple[int, int, int]
     index: int
+    title: str
     headers: list[str]
     header_row: int
     width: int
@@ -385,31 +426,11 @@ class _SheetCandidate:
     max_row: int | None
 
 
-def _open_xlsx_table(data: bytes) -> Table:
-    has_formulas, has_merges = _inspect_xlsx_xml(data)
+def _pick_table(sheets: list[_Sheet], close: Callable[[], None]) -> Table:
     try:
-        wb = load_workbook(io.BytesIO(data), read_only=not has_merges, data_only=True)
-    except Exception as exc:
-        raise FileFormatError("bad_xlsx") from exc
-
-    f_wb = None
-    if has_formulas:
-        try:
-            f_wb = load_workbook(io.BytesIO(data), read_only=True, data_only=False)
-        except Exception:
-            f_wb = None
-
-    try:
-        visible = [ws for ws in wb.worksheets if ws.sheet_state == "visible"]
-        current = [ws for ws in visible if not _is_archive_sheet(ws.title)]
-        sheets = current or visible or list(wb.worksheets)
         candidates: list[_SheetCandidate] = []
-        for idx, ws in enumerate(sheets):
-            f_ws = f_wb.worksheets[wb.worksheets.index(ws)] if f_wb is not None else None
-            merges = _vertical_merges(ws) if has_merges else None
-            h_merges = _horizontal_merges(ws) if has_merges else None
-            sheet_iter = _iter_sheet_rows(ws, f_ws, merges)
-            parsed = _buffer_header(sheet_iter, h_merges)
+        for idx, sheet in enumerate(sheets):
+            parsed = _buffer_header(sheet.rows, sheet.h_merges)
             if parsed is None:
                 continue
             header_num, headers, width, rest = parsed
@@ -424,7 +445,9 @@ def _open_xlsx_table(data: bytes) -> Table:
             matches = known_field_matches(headers)
             score = (1 if has_data else 0, matches, len(headers))
             candidates.append(
-                _SheetCandidate(score, idx, headers, header_num, width, full_rest, ws.max_row)
+                _SheetCandidate(
+                    score, idx, sheet.title, headers, header_num, width, full_rest, sheet.max_row
+                )
             )
 
         if not candidates:
@@ -443,28 +466,140 @@ def _open_xlsx_table(data: bytes) -> Table:
                 if total_rows is not None and cand.max_row:
                     total_rows += max(cand.max_row - cand.header_row, 0)
 
+        table = Table(primary.headers, primary.header_row, iter(()), total_rows)
+
         def stream() -> Iterator[tuple[int, Row]]:
             try:
-                last_num = primary.header_row
-                for num, row in primary.rows:
-                    last_num = num
-                    yield num, (list(row) + [None] * primary.width)[: primary.width]
-                for extra in extras:
-                    offset = last_num
-                    for num, row in extra.rows:
-                        last_num = offset + (num - extra.header_row)
-                        yield last_num, (list(row) + [None] * primary.width)[: primary.width]
+                for cand in [primary, *extras]:
+                    if extras:
+                        table.sheet = cand.title
+                    for num, row in _guarded(cand.rows):
+                        yield num, (list(row) + [None] * primary.width)[: primary.width]
             finally:
-                wb.close()
-                if f_wb is not None:
-                    f_wb.close()
+                close()
 
-        return Table(primary.headers, primary.header_row, stream(), total_rows)
-    except Exception:
+        table.rows = stream()
+        return table
+    except FileFormatError:
+        close()
+        raise
+    except Exception as exc:
+        close()
+        raise FileFormatError("bad_xlsx") from exc
+
+
+def _guarded(rows: Iterator[tuple[int, Row]]) -> Iterator[tuple[int, Row]]:
+    try:
+        yield from rows
+    except FileFormatError:
+        raise
+    except Exception as exc:
+        raise FileFormatError("bad_xlsx") from exc
+
+
+def _open_xlsx_table(data: bytes) -> Table:
+    has_formulas, has_merges = _inspect_xlsx_xml(data)
+    try:
+        wb = load_workbook(
+            io.BytesIO(data), read_only=not has_merges, data_only=True, keep_links=False
+        )
+    except Exception as exc:
+        raise FileFormatError("bad_xlsx") from exc
+
+    f_wb = None
+    if has_formulas:
+        try:
+            f_wb = load_workbook(
+                io.BytesIO(data), read_only=True, data_only=False, keep_links=False
+            )
+        except Exception:
+            f_wb = None
+
+    def close() -> None:
         wb.close()
         if f_wb is not None:
             f_wb.close()
-        raise
+
+    visible = [ws for ws in wb.worksheets if ws.sheet_state == "visible"]
+    current = [ws for ws in visible if not _is_archive_sheet(ws.title)]
+    sheets: list[_Sheet] = []
+    for ws in current or visible or list(wb.worksheets):
+        f_ws = f_wb.worksheets[wb.worksheets.index(ws)] if f_wb is not None else None
+        rows = _fill_vertical(
+            _iter_sheet_rows(ws, f_ws), _vertical_merges(ws) if has_merges else None
+        )
+        h_merges = _horizontal_merges(ws) if has_merges else None
+        sheets.append(_Sheet(ws.title, rows, h_merges, ws.max_row))
+    return _pick_table(sheets, close)
+
+
+def _xls_value(book: Any, sheet: Any, cell: Any) -> Any:
+    kind = cell.ctype
+    if kind in (xlrd.XL_CELL_EMPTY, xlrd.XL_CELL_BLANK):
+        return None
+    if kind == xlrd.XL_CELL_BOOLEAN:
+        return bool(cell.value)
+    if kind == xlrd.XL_CELL_ERROR:
+        return xlrd.error_text_from_code.get(cell.value, "#ERROR")
+    if kind == xlrd.XL_CELL_DATE:
+        try:
+            return xlrd.xldate_as_datetime(cell.value, book.datemode)
+        except Exception:
+            return cell.value
+    if kind == xlrd.XL_CELL_NUMBER:
+        value = cell.value
+        if isinstance(value, float) and value.is_integer():
+            value = int(value)
+        xf = book.xf_list[cell.xf_index] if cell.xf_index is not None else None
+        fmt = book.format_map.get(xf.format_key) if xf is not None else None
+        return _zero_padded(value, fmt.format_str if fmt is not None else None)
+    return cell.value
+
+
+def _xls_rows(book: Any, sheet: Any) -> Iterator[Row]:
+    for r in range(sheet.nrows):
+        yield [_xls_value(book, sheet, cell) for cell in sheet.row(r)]
+
+
+def _open_xls_table(data: bytes) -> Table:
+    try:
+        book = xlrd.open_workbook(file_contents=data, formatting_info=True, on_demand=True)
+    except Exception as exc:
+        code = "encrypted" if "encrypt" in str(exc).lower() else "bad_xlsx"
+        raise FileFormatError(code) from exc
+
+    all_sheets = [book.sheet_by_index(i) for i in range(book.nsheets)]
+    visible = [s for s in all_sheets if s.visibility == 0]
+    current = [s for s in visible if not _is_archive_sheet(s.name)]
+    sheets: list[_Sheet] = []
+    for sh in current or visible or all_sheets:
+        vertical: dict[int, dict[int, int]] = {}
+        horizontal: dict[int, list[tuple[int, int]]] = {}
+        for rlo, rhi, clo, chi in sh.merged_cells:
+            if chi - clo == 1 and 1 < rhi - rlo <= MAX_VERTICAL_MERGE + 1:
+                vertical.setdefault(clo + 1, {})[rlo + 1] = rhi
+            elif rhi - rlo == 1 and chi - clo > 1:
+                horizontal.setdefault(rlo + 1, []).append((clo + 1, chi))
+        rows = _fill_vertical(_xls_rows(book, sh), vertical)
+        sheets.append(_Sheet(sh.name, rows, horizontal or None, sh.nrows))
+    return _pick_table(sheets, book.release_resources)
+
+
+def detect_type(data: bytes, declared: str) -> str:
+    if data.startswith(b"PK\x03\x04"):
+        if ODS_MIMETYPE in data[:200]:
+            raise FileFormatError("ods")
+        return "xlsx"
+    if data.startswith(OLE_MAGIC):
+        if ENCRYPTED_PACKAGE in data:
+            raise FileFormatError("encrypted")
+        return "xls"
+    head = data[:1024].lstrip(b"\xef\xbb\xbf \t\r\n").lower()
+    if head.startswith(MARKUP_PREFIXES):
+        raise FileFormatError("markup")
+    if declared in ("xlsx", "xls") and data.startswith(BINARY_PREFIXES):
+        raise FileFormatError("bad_xlsx")
+    return "csv"
 
 
 def _pad(rows: Iterator[tuple[int, Row]], width: int) -> Iterator[tuple[int, Row]]:
@@ -473,8 +608,11 @@ def _pad(rows: Iterator[tuple[int, Row]], width: int) -> Iterator[tuple[int, Row
 
 
 def open_table(data: bytes, file_type: str) -> Table:
-    if file_type == "xlsx":
+    kind = detect_type(data, file_type)
+    if kind == "xlsx":
         return _open_xlsx_table(data)
+    if kind == "xls":
+        return _open_xls_table(data)
     source, max_row = _csv_rows(data)
     parsed = _buffer_header(source)
     if parsed is None:
