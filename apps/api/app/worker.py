@@ -173,7 +173,8 @@ async def send_campaign(ctx: dict[str, Any], tenant_id: str, campaign_id: str) -
 async def sweep_inbox(ctx: dict[str, Any], stale_seconds: int = STALE_BUFFER_SECONDS) -> int:
     redis, queue, swept = get_redis(), get_queue(), 0
     async for name in redis.scan_iter(match="inbox:*", count=200):
-        if await redis.object("IDLETIME", name) < stale_seconds:
+        idle = await redis.object("IDLETIME", name)
+        if idle is None or idle < stale_seconds:
             continue
         _, channel_id, key = name.split(":", 2)
         channel = await load_channel(uuid.UUID(channel_id))

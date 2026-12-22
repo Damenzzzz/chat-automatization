@@ -1,3 +1,4 @@
+import os
 import statistics
 import time
 from collections.abc import Iterator
@@ -24,7 +25,7 @@ from tests.conftest import RecordingQueue, create_user
 from tests.fake_ml import FakeML, PoolTrackingML, make_shop
 from tests.test_conversations_api import _dialog
 
-TURNS = 5
+TURNS = int(os.environ.get("TURN_COST_TURNS", "5"))
 QUERY_CEILING = 60
 
 
