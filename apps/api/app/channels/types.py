@@ -41,6 +41,13 @@ class ProductCard(BaseModel):
     buttons: list[Button] = Field(default_factory=list)
 
 
+class TemplateMessage(BaseModel):
+    name: str
+    lang: str
+    params: list[str] = Field(default_factory=list)
+    opt_out_payload: str | None = None
+
+
 class OutgoingMessage(BaseModel):
     text: str = ""
     cards: list[ProductCard] = Field(default_factory=list)

@@ -22,7 +22,7 @@ from app.auth.deps import Principal, TenantDb, require_role
 from app.catalog.gsheet import SheetError, download_csv, parse_sheet_url
 from app.catalog.mapping import MappingProposal, heuristic_mapping, validate_mapping
 from app.catalog.mapping_llm import refine_with_llm
-from app.catalog.reader import FileFormatError, preview
+from app.catalog.reader import FileFormatError, detect_type, preview
 from app.core.config import get_settings
 from app.core.http import get_http_client
 from app.core.queue import Queue, get_queue
@@ -35,9 +35,11 @@ log = structlog.get_logger()
 
 Editor = Annotated[Principal, Depends(require_role("owner", "manager"))]
 
-FILE_TYPES = {
-    ".xlsx": ("xlsx", "excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
-    ".csv": ("csv", "csv", "text/csv"),
+FILE_TYPES = {".xlsx": "xlsx", ".xlsm": "xlsx", ".xls": "xls", ".csv": "csv"}
+CONTENT_TYPES = {
+    "xlsx": ("excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    "xls": ("excel", "application/vnd.ms-excel"),
+    "csv": ("csv", "text/csv"),
 }
 CHUNK = 1024 * 1024
 
@@ -119,13 +121,17 @@ async def upload(
     source_id: Annotated[uuid.UUID | None, Form()] = None,
 ) -> UploadOut:
     file_name = PurePath(file.filename or "catalog").name[:255]
-    spec = FILE_TYPES.get(PurePath(file_name).suffix.lower())
-    if spec is None:
+    declared = FILE_TYPES.get(PurePath(file_name).suffix.lower())
+    if declared is None:
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "only_xlsx_or_csv")
-    file_type, source_type, content_type = spec
     data = await _read_limited(file, get_settings().catalog_max_upload_bytes)
     if not data:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "empty_file")
+    try:
+        file_type = detect_type(data, declared)
+    except FileFormatError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    source_type, content_type = CONTENT_TYPES[file_type]
 
     if source_id is not None:
         source = await get_source(db, source_id)

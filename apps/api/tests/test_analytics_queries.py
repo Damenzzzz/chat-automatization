@@ -11,7 +11,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.analytics import period
 from app.analytics.grouping import Question, group_by_text, group_by_vectors, group_questions
-from app.db.session import tenant_session
 from app.mlclient import MLError, get_ml_client
 from app.search import search_products
 from tests.analytics_helpers import at, dialog
@@ -210,11 +209,10 @@ async def test_top_queries_found_with_real_search_and_ml_down(
     )
     _, _, phone = await create_user(owner_engine, tenant_id=shop_id)
     await login(client, sender, phone)
-    async with tenant_session(shop_id) as session:
-        await search_products(session, "чехол айфон", ml=FakeML())
-        await search_products(session, "розовые пионы", ml=FakeML())
-        await search_products(session, "красных роз", ml=FakeML(fail=True))
-        await search_products(session, "несуществующий", ml=FakeML(fail=True))
+    await search_products(shop_id, "чехол айфон", ml=FakeML())
+    await search_products(shop_id, "розовые пионы", ml=FakeML())
+    await search_products(shop_id, "красных роз", ml=FakeML(fail=True))
+    await search_products(shop_id, "несуществующий", ml=FakeML(fail=True))
 
     today = period.today().isoformat()
     response = await client.get(

@@ -10,7 +10,7 @@ export const CAMPAIGN_STATUS: Record<string, string> = {
 };
 
 export const SKIP_REASON_LABELS: Record<string, string> = {
-  window_24h: "Прошло больше 23 часов (шаблоны WhatsApp пока недоступны)",
+  window_24h: "Прошло больше 23 часов с последнего сообщения покупателя",
   web_channel: "Виджет сайта не поддерживает рассылки",
   opt_out: "Отказались от рассылок",
   channel_paused: "Канал на паузе",
@@ -19,6 +19,60 @@ export const SKIP_REASON_LABELS: Record<string, string> = {
   cancelled: "Остановлено до отправки",
   shop_suspended: "Магазин приостановлен",
 };
+
+export const FAIL_REASON_LABELS: Record<string, string> = {
+  send_failed: "Канал не принял сообщение",
+  uncertain: "Неизвестно, дошло ли сообщение",
+  template_unavailable: "Meta приостановила или отключила шаблон",
+  meta_limit: "Meta ограничила рекламу этому покупателю",
+  opt_out: "Покупатель отключил рекламу в WhatsApp",
+  window_24h: "Окно 24 часа закрылось",
+};
+
+export const TEMPLATE_STATUS: Record<string, string> = {
+  draft: "Черновик",
+  pending: "На проверке в Meta",
+  approved: "Одобрен",
+  rejected: "Отклонён",
+  paused: "Приостановлен Meta",
+  disabled: "Отключён Meta",
+};
+
+export const TEMPLATE_CATEGORY: Record<string, string> = {
+  MARKETING: "Реклама и акции",
+  UTILITY: "Сервисное: заказ, запись, напоминание",
+};
+
+export const TEMPLATE_OPT_OUT_BUTTON = { ru: "Отписаться", kk: "Тоқта" } as const;
+export const TEMPLATE_NAME_FALLBACK = { ru: "друзья", kk: "достар" } as const;
+export const TEMPLATE_BODY_LIMIT = 1024;
+
+export const META_PRICE_NOTE =
+  "Meta берёт плату за каждое шаблонное сообщение со счёта вашего аккаунта WhatsApp Business. " +
+  "Цена зависит от страны покупателя и вида шаблона, её показывает Meta в своём кабинете. " +
+  "Баланс Satushy на это не тратится.";
+
+export function templateProblems(body: string): string[] {
+  const text = body.trim();
+  if (!text) return ["template_body_empty"];
+  const problems: string[] = [];
+  if (/[{}]/.test(text.replace(/\{имя\}/gi, ""))) problems.push("template_unknown_variable");
+  if (/^\{имя\}/i.test(text) || /\{имя\}$/i.test(text)) problems.push("template_variable_at_edge");
+  if (/\{имя\}\s*\{имя\}/i.test(text)) problems.push("template_variables_adjacent");
+  let index = 0;
+  const metaText = text.replace(/\{имя\}/gi, () => `{{${++index}}}`);
+  if (metaText.length > TEMPLATE_BODY_LIMIT) problems.push("template_body_too_long");
+  return problems;
+}
+
+export function renderTemplatePreview(
+  body: string,
+  customerName: string | null,
+  lang: "ru" | "kk",
+): string {
+  const name = (customerName ?? "").replace(/\s+/g, " ").trim() || TEMPLATE_NAME_FALLBACK[lang];
+  return body.trim().replace(/\{имя\}/gi, name);
+}
 
 export const CAMPAIGN_CHANNELS = [
   { id: "telegram", label: "Telegram" },

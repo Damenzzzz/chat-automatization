@@ -1,16 +1,20 @@
 "use client";
 
 import { ArrowLeft, Check, Send, Sparkles } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
 
 import { CHANNEL_NAMES } from "@/components/dialogs/labels";
 import {
   CAMPAIGN_CHANNELS,
+  META_PRICE_NOTE,
   SKIP_REASON_LABELS,
+  TEMPLATE_STATUS,
   renderPreviewText,
   type CampaignChannelId,
 } from "@/components/marketing/labels";
+import { TemplatePreview } from "@/components/marketing/templates-panel";
 import { Button } from "@/components/ui/button";
 import { SelectField, TextArea, TextField } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
@@ -68,6 +72,7 @@ export function CampaignWizard({
     initFilter?.has_leads === true ? "yes" : initFilter?.has_leads === false ? "no" : "any",
   );
 
+  const [templateId, setTemplateId] = useState<string | null>(initial?.template_id ?? null);
   const [preview, setPreview] = useState<Schemas["CampaignPreviewOut"] | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<unknown>(null);
@@ -106,6 +111,13 @@ export function CampaignWizard({
   const maxVal = parseDays(maxDays);
   const daysInvalid = minVal !== null && maxVal !== null && minVal > maxVal;
 
+  const { data: templates } = useSWR("/templates", () => unwrap(api.GET("/templates")));
+  const approvedTemplates = (templates ?? []).filter(
+    (item) => item.status === "approved" && item.category === "MARKETING",
+  );
+  const selectedTemplate = (templates ?? []).find((item) => item.id === templateId) ?? null;
+  const previewQuery = templateId ? { template_id: templateId } : {};
+
   function buildFilter(): Schemas["AudienceFilter"] {
     return {
       tags,
@@ -124,7 +136,9 @@ export function CampaignWizard({
     setPreviewLoading(true);
     setPreviewError(null);
     try {
-      const result = await unwrap(api.POST("/campaigns/preview", { body: buildFilter() }));
+      const result = await unwrap(
+        api.POST("/campaigns/preview", { params: { query: previewQuery }, body: buildFilter() }),
+      );
       setPreview(result);
     } catch (failure) {
       setPreviewError(failure);
@@ -133,7 +147,7 @@ export function CampaignWizard({
     }
   }
 
-  const filterKey = JSON.stringify({ tags, channels, minVal, maxVal, hasLeads });
+  const filterKey = JSON.stringify({ tags, channels, minVal, maxVal, hasLeads, templateId });
 
   useEffect(() => {
     if (daysInvalid) return;
@@ -143,6 +157,7 @@ export function CampaignWizard({
       setPreviewError(null);
       void unwrap(
         api.POST("/campaigns/preview", {
+          params: { query: previewQuery },
           body: {
             tags,
             channels,
@@ -258,6 +273,7 @@ export function CampaignWizard({
       body: body.trim(),
       lang,
       audience_filter: buildFilter(),
+      template_id: templateId,
     };
     if (campaignId) {
       const updated = await unwrap(
@@ -480,6 +496,61 @@ export function CampaignWizard({
                   </div>
                 )}
 
+                {(activePreview.template_reachable > 0 || templateId) && (
+                  <div className="border-t border-line pt-3">
+                    <p className="text-xs font-medium text-ink">Шаблон WhatsApp</p>
+                    <p className="mt-1 text-xs text-steel">
+                      {count(activePreview.template_reachable)}{" "}
+                      {plural(
+                        activePreview.template_reachable,
+                        "покупатель WhatsApp не писал",
+                        "покупателя WhatsApp не писали",
+                        "покупателей WhatsApp не писали",
+                      )}{" "}
+                      больше 23 часов. Им можно отправить только шаблон, одобренный Meta.
+                    </p>
+                    {approvedTemplates.length > 0 || selectedTemplate ? (
+                      <div className="mt-2">
+                        <SelectField
+                          label="Шаблон для них"
+                          value={templateId ?? ""}
+                          onChange={(event) => setTemplateId(event.target.value || null)}
+                        >
+                          <option value="">Без шаблона, пропустить их</option>
+                          {selectedTemplate && selectedTemplate.status !== "approved" && (
+                            <option value={selectedTemplate.id}>
+                              {selectedTemplate.title} ·{" "}
+                              {TEMPLATE_STATUS[selectedTemplate.status] ?? selectedTemplate.status}
+                            </option>
+                          )}
+                          {approvedTemplates.map((item) => (
+                            <option key={item.id} value={item.id}>
+                              {item.title} · {item.lang === "kk" ? "қазақша" : "русский"}
+                            </option>
+                          ))}
+                        </SelectField>
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-xs text-steel">
+                        Одобренных шаблонов пока нет.{" "}
+                        <Link href="/marketing?tab=templates" className="font-medium underline">
+                          Создать шаблон
+                        </Link>
+                      </p>
+                    )}
+                    {selectedTemplate && selectedTemplate.status !== "approved" && (
+                      <p className="mt-2 text-xs text-alert">
+                        Этот шаблон сейчас не одобрен, запустить рассылку с ним нельзя.
+                      </p>
+                    )}
+                    {activePreview.via_template > 0 && (
+                      <p className="mt-2 text-xs text-steel">
+                        Получат шаблон: {count(activePreview.via_template)}
+                      </p>
+                    )}
+                  </div>
+                )}
+
                 {skipEntries.length > 0 && (
                   <div className="border-t border-line pt-3">
                     <p className="mb-1.5 text-xs font-medium text-ink">Причины пропуска</p>
@@ -646,6 +717,23 @@ export function CampaignWizard({
               <FormError error={testError} />
             </div>
           </Section>
+
+          {selectedTemplate && (activePreview?.via_template ?? 0) > 0 && (
+            <Section
+              title="Шаблон для тех, кто давно не писал"
+              description={`${count(activePreview?.via_template ?? 0)} покупателей WhatsApp получат этот шаблон вместо текста выше.`}
+              className="mb-0"
+            >
+              <TemplatePreview
+                body={selectedTemplate.body}
+                lang={selectedTemplate.lang === "kk" ? "kk" : "ru"}
+                category={selectedTemplate.category}
+              />
+              <Notice kind="info" className="mt-4">
+                {META_PRICE_NOTE}
+              </Notice>
+            </Section>
+          )}
 
           <Section title="Кому уйдёт рассылка" className="mb-0">
             <div className="flex flex-wrap gap-6 text-sm">
