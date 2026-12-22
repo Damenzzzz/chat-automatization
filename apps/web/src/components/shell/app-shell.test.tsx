@@ -7,12 +7,16 @@ import { api } from "@/lib/api/client";
 
 import { AppShell } from "./app-shell";
 
-const { role } = vi.hoisted(() => ({ role: { current: "owner" } }));
+const { role, path, replace } = vi.hoisted(() => ({
+  role: { current: "owner" },
+  path: { current: "/overview" },
+  replace: vi.fn(),
+}));
 
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/overview",
+  usePathname: () => path.current,
   useSearchParams: () => new URLSearchParams(),
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace }),
 }));
 
 vi.mock("@/lib/api/client", () => ({ api: { GET: vi.fn() } }));
@@ -31,6 +35,9 @@ describe("AppShell", () => {
 
   beforeEach(() => {
     role.current = "owner";
+    path.current = "/overview";
+    replace.mockReset();
+    vi.mocked(api.GET).mockClear();
     newLeads = 0;
     HTMLDialogElement.prototype.showModal = function () {
       this.open = true;
@@ -108,8 +115,9 @@ describe("AppShell", () => {
     });
   });
 
-  it("показывает те же группы в мобильном меню и отдельную группу для администратора", async () => {
+  it("администратору показывает только раздел команды и не трогает закрытые данные магазина", async () => {
     role.current = "admin";
+    path.current = "/admin";
     renderShell();
     const user = userEvent.setup();
 
@@ -125,11 +133,22 @@ describe("AppShell", () => {
           (list) =>
             document.getElementById(list.getAttribute("aria-labelledby") ?? "")?.textContent,
         ),
-    ).toEqual(["Каждый день", "Что знает бот", "Магазин", "Команда Satushy"]);
+    ).toEqual(["Команда Satushy"]);
+    expect(screen.queryByText("Бот отвечает")).not.toBeInTheDocument();
+    expect(api.GET).not.toHaveBeenCalledWith("/conversations", expect.anything());
+    expect(api.GET).not.toHaveBeenCalledWith("/leads", expect.anything());
+    expect(replace).not.toHaveBeenCalled();
     expect(within(admin).getByRole("link", { name: "Администрирование" })).toHaveAttribute(
       "href",
       "/admin",
     );
+  });
+
+  it("администратора со страницы магазина переводит в админку", async () => {
+    role.current = "admin";
+    renderShell();
+    await vi.waitFor(() => expect(replace).toHaveBeenCalledWith("/admin"));
+    expect(screen.queryByText("Содержимое страницы")).not.toBeInTheDocument();
   });
 
   it.each(["owner", "manager", "admin"])(
@@ -149,6 +168,10 @@ describe("AppShell", () => {
       const options = within(palette)
         .getAllByRole("option")
         .map((option) => option.textContent);
+      if (current === "admin") {
+        expect(options).toEqual(labels);
+        return;
+      }
       const firstAction = current === "manager" ? "Загрузить новый прайс" : "Пополнить баланс";
 
       expect(options.slice(0, options.indexOf(firstAction))).toEqual(labels);

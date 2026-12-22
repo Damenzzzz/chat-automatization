@@ -66,11 +66,12 @@ const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
+/** Команде Satushy разделы магазина закрыты в API: нужен вход от имени владельца. */
 export function visibleNavGroups({ isOwner, isAdmin }: Access): NavGroup[] {
   return NAV_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter(
-      (item) => (!item.ownerOnly || isOwner) && (!item.adminOnly || isAdmin),
+    items: group.items.filter((item) =>
+      isAdmin ? item.adminOnly : !item.adminOnly && (!item.ownerOnly || isOwner),
     ),
   })).filter((group) => group.items.length > 0);
 }

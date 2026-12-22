@@ -122,6 +122,12 @@ class MLClient:
             self._queries.pop(next(iter(self._queries)))
         self._queries[text] = (time.monotonic() + QUERY_CACHE_TTL, vector)
 
+    async def health(self) -> dict[str, Any]:
+        response = await self._client().get("/health", timeout=2.0)
+        response.raise_for_status()
+        body: dict[str, Any] = response.json()
+        return body
+
     async def embed(self, texts: list[str], kind: Kind) -> list[list[float]]:
         query = kind == "query" and len(texts) == 1
         if query and (cached := self._cached(texts[0])) is not None:

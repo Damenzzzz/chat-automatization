@@ -84,6 +84,7 @@ class Message(IdMixin, TimestampMixin, TenantMixin, Base):
         CheckConstraint("role IN ('customer', 'bot', 'manager', 'system')", name="role"),
         Index("ix_messages_conversation_id_created_at", "conversation_id", "created_at"),
         Index("ix_messages_tenant_id_created_at", "tenant_id", "created_at"),
+        Index("ix_messages_created_at", "created_at"),
     )
 
     conversation_id: Mapped[uuid.UUID] = mapped_column(

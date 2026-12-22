@@ -174,6 +174,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Summary */
+        get: operations["summary_admin_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/attention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Attention */
+        get: operations["attention_admin_attention_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/system": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** System Status */
+        get: operations["system_status_admin_system_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Audit Log */
+        get: operations["audit_log_admin_audit_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/tenants": {
         parameters: {
             query?: never;
@@ -1567,6 +1635,50 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AdminAttentionOut */
+        AdminAttentionOut: {
+            /** Items */
+            items: components["schemas"]["AttentionItemOut"][];
+        };
+        /** AdminAuditItemOut */
+        AdminAuditItemOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Tenant Id
+             * Format: uuid
+             */
+            tenant_id: string;
+            /** Tenant Name */
+            tenant_name: string;
+            /** Actor Id */
+            actor_id: string | null;
+            /** Actor Name */
+            actor_name: string | null;
+            /** Actor Email */
+            actor_email: string | null;
+            /** Action */
+            action: string;
+            /** Details */
+            details: {
+                [key: string]: unknown;
+            };
+        };
+        /** AdminAuditPageOut */
+        AdminAuditPageOut: {
+            /** Items */
+            items: components["schemas"]["AdminAuditItemOut"][];
+            /** Next Before */
+            next_before: string | null;
+        };
         /** AdminLedgerItemOut */
         AdminLedgerItemOut: {
             /**
@@ -1599,6 +1711,102 @@ export interface components {
             items: components["schemas"]["AdminLedgerItemOut"][];
             /** Next Before */
             next_before: string | null;
+        };
+        /** AdminSummaryDayOut */
+        AdminSummaryDayOut: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Topups Kzt */
+            topups_kzt: number;
+            /** Charged Kzt */
+            charged_kzt: number;
+            /** Cost Usd */
+            cost_usd: string;
+            /** Cost Kzt */
+            cost_kzt: number;
+            /** Margin Kzt */
+            margin_kzt: number;
+            /** Dialogs */
+            dialogs: number;
+            /** Bot Replies */
+            bot_replies: number;
+            /** Leads */
+            leads: number;
+        };
+        /** AdminSummaryOut */
+        AdminSummaryOut: {
+            /** Days */
+            days: number;
+            /**
+             * Date From
+             * Format: date
+             */
+            date_from: string;
+            /**
+             * Date To
+             * Format: date
+             */
+            date_to: string;
+            /** Timezone */
+            timezone: string;
+            /** Kzt Per Usd */
+            kzt_per_usd: string;
+            tenants: components["schemas"]["AdminSummaryTenantsOut"];
+            current: components["schemas"]["AdminSummaryPeriodOut"];
+            previous: components["schemas"]["AdminSummaryPeriodOut"];
+            /** Daily */
+            daily: components["schemas"]["AdminSummaryDayOut"][];
+        };
+        /** AdminSummaryPeriodOut */
+        AdminSummaryPeriodOut: {
+            /** New Tenants */
+            new_tenants: number;
+            /** Topups Kzt */
+            topups_kzt: number;
+            /** Charged Kzt */
+            charged_kzt: number;
+            /** Cost Usd */
+            cost_usd: string;
+            /** Cost Kzt */
+            cost_kzt: number;
+            /** Margin Kzt */
+            margin_kzt: number;
+            /** Margin Usd */
+            margin_usd: string;
+            /** Dialogs */
+            dialogs: number;
+            /** Bot Replies */
+            bot_replies: number;
+            /** Leads */
+            leads: number;
+        };
+        /** AdminSummaryTenantsOut */
+        AdminSummaryTenantsOut: {
+            /** Total */
+            total: number;
+            /** Active */
+            active: number;
+            /** Onboarding */
+            onboarding: number;
+            /** Suspended */
+            suspended: number;
+            /** New */
+            new: number;
+            /** Active 7D */
+            active_7d: number;
+        };
+        /** AdminSystemOut */
+        AdminSystemOut: {
+            /** Checked At Ms */
+            checked_at_ms: number;
+            postgres: components["schemas"]["PostgresStatus"];
+            redis: components["schemas"]["RedisStatus"];
+            arq: components["schemas"]["ArqStatus"];
+            ml: components["schemas"]["MLStatus"];
+            config: components["schemas"]["ConfigStatus"];
         };
         /** AdminTenantOut */
         AdminTenantOut: {
@@ -1668,10 +1876,50 @@ export interface components {
             /** Resolved */
             resolved: number;
         };
+        /** ArqStatus */
+        ArqStatus: {
+            /** Ok */
+            ok: boolean;
+            /** Queued */
+            queued?: number | null;
+            /** Oldest Age Seconds */
+            oldest_age_seconds?: number | null;
+            /**
+             * Worker Alive
+             * @default false
+             */
+            worker_alive: boolean;
+        };
         /** AssignIn */
         AssignIn: {
             /** Assignee Id */
             assignee_id: string | null;
+        };
+        /** AttentionItemOut */
+        AttentionItemOut: {
+            /**
+             * Tenant Id
+             * Format: uuid
+             */
+            tenant_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "onboarding" | "active" | "suspended";
+            /** Balance Kzt */
+            balance_kzt: number;
+            /** Reasons */
+            reasons: ("balance_empty" | "balance_low" | "channel_error" | "no_channel" | "quiet" | "onboarding_stuck" | "webhook_disabled")[];
+            /** Last Message At */
+            last_message_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /** AutomationIn */
         AutomationIn: {
@@ -1891,6 +2139,19 @@ export interface components {
              * @default []
              */
             samples: string[];
+        };
+        /** ConfigStatus */
+        ConfigStatus: {
+            /** Gemini */
+            gemini: boolean;
+            /** Fernet */
+            fernet: boolean;
+            /** Smtp */
+            smtp: boolean;
+            /** Sentry */
+            sentry: boolean;
+            /** S3 */
+            s3: boolean;
         };
         /** ConfirmIn */
         ConfirmIn: {
@@ -2706,6 +2967,28 @@ export interface components {
             /** Next Before */
             next_before: string | null;
         };
+        /** MLModelStatus */
+        MLModelStatus: {
+            /** Backend */
+            backend?: string | null;
+            /**
+             * Loaded
+             * @default false
+             */
+            loaded: boolean;
+            /** Model */
+            model?: string | null;
+        };
+        /** MLStatus */
+        MLStatus: {
+            /** Ok */
+            ok: boolean;
+            /** Status */
+            status: string;
+            embedder?: components["schemas"]["MLModelStatus"] | null;
+            reranker?: components["schemas"]["MLModelStatus"] | null;
+            asr?: components["schemas"]["MLModelStatus"] | null;
+        };
         /** MappingProposal */
         MappingProposal: {
             /** Columns */
@@ -2900,6 +3183,17 @@ export interface components {
                 [key: string]: number | null;
             };
         };
+        /** PostgresStatus */
+        PostgresStatus: {
+            /** Ok */
+            ok: boolean;
+            /** Latency Ms */
+            latency_ms?: number | null;
+            /** Db Size Bytes */
+            db_size_bytes?: number | null;
+            /** Migration Version */
+            migration_version?: string | null;
+        };
         /** PresetIn */
         PresetIn: {
             /** Niche */
@@ -3071,6 +3365,15 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** RedisStatus */
+        RedisStatus: {
+            /** Ok */
+            ok: boolean;
+            /** Latency Ms */
+            latency_ms?: number | null;
+            /** Used Memory Bytes */
+            used_memory_bytes?: number | null;
         };
         /** ReplyIn */
         ReplyIn: {
@@ -3788,6 +4091,136 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    summary_admin_summary_get: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSummaryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    attention_admin_attention_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAttentionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    system_status_admin_system_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSystemOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    audit_log_admin_audit_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Курсор next_before */
+                before?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAuditPageOut"];
+                };
             };
             /** @description Validation Error */
             422: {
