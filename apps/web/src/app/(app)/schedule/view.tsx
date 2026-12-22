@@ -235,7 +235,7 @@ export function ScheduleView() {
             <input
               type="date"
               aria-label="Перейти к дате"
-              className={cn(control, "min-h-11 w-[8.5rem] sm:min-h-10 sm:w-40")}
+              className={cn(control, "min-h-11 w-[10rem] sm:min-h-10 sm:w-40")}
               value={day}
               onChange={(event) => event.target.value && go({ day: event.target.value })}
             />

@@ -72,7 +72,7 @@ export function ChannelPanel({ isOwner }: { isOwner: boolean }) {
             Telegram-канал не подключён
           </p>
         )}
-        <p className="min-w-0 flex-1 text-steel">
+        <p className="min-w-0 basis-full text-steel sm:flex-1 sm:basis-auto">
           Сами в Instagram не публикуем: в срок пришлём вам в Telegram картинку и текст.
         </p>
         {isOwner && (

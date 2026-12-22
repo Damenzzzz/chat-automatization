@@ -522,7 +522,10 @@ export function WeekView({
                       )}
                     >
                       <span className="font-semibold tnum">{item.start}</span>
-                      <span className="truncate">{item.service_name ?? "Запись"}</span>
+                      <span className="truncate">
+                        {who(item)}
+                        <span className="text-steel"> {item.service_name ?? "Запись"}</span>
+                      </span>
                     </button>
                   </li>
                 ))}

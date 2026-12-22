@@ -126,8 +126,8 @@ export function PostsView() {
             </p>
           )}
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-1">
-              <h2 className="mr-2 min-w-0 text-2xl first-letter:uppercase sm:text-[2rem] sm:leading-10">
+            <div className="flex min-w-0 flex-wrap items-center gap-1">
+              <h2 className="mr-2 min-w-0 basis-full text-2xl first-letter:uppercase sm:basis-auto sm:text-[2rem] sm:leading-10">
                 {title}
               </h2>
               <Button
