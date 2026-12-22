@@ -16,6 +16,11 @@ vi.mock("@/lib/api/client", () => ({
   apiFetch: vi.fn(),
 }));
 
+vi.mock("@/lib/niches", () => ({
+  isServiceNiche: () => false,
+  useNiches: () => ({ niches: [], titles: [] }),
+}));
+
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
@@ -39,6 +44,7 @@ const product: Schemas["CatalogProduct"] = {
   images: [],
   price: 12000,
   stock: 4,
+  duration_min: null,
   indexed: true,
   updated_at: "2026-05-01T10:00:00Z",
 };

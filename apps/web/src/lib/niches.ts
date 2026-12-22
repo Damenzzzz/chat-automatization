@@ -28,3 +28,15 @@ export function useNiches(): { niches: Schemas["NicheOut"][]; titles: string[] }
   const niches = data ?? [];
   return { niches, titles: niches.length ? niches.map((niche) => niche.title) : FALLBACK_NICHES };
 }
+
+/** Сфера услуг: тот же поиск, что `find_niche` в API, — по ключу или названию. */
+export function isServiceNiche(niches: Schemas["NicheOut"][], value: string | null | undefined) {
+  const wanted = value?.trim().toLocaleLowerCase("ru");
+  if (!wanted) return false;
+  return niches.some(
+    (niche) =>
+      niche.service &&
+      (niche.key.toLocaleLowerCase("ru") === wanted ||
+        niche.title.toLocaleLowerCase("ru") === wanted),
+  );
+}
