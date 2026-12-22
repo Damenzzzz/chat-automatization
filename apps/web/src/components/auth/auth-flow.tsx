@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { DemoButton } from "@/components/auth/demo-button";
+import { NicheOptions } from "@/components/shop/niche-options";
 import { Button } from "@/components/ui/button";
 import { SelectField, TextField } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
@@ -12,7 +13,6 @@ import { FormError } from "@/components/ui/page";
 import { api, authApi } from "@/lib/api/client";
 import { ApiError, unwrap } from "@/lib/api/errors";
 import { parseIdentity, safeNext, type Identity } from "@/lib/identity";
-import { useNiches } from "@/lib/niches";
 
 const RESEND_SECONDS = 30;
 
@@ -49,11 +49,10 @@ function CodeInput({
 }
 
 function ShopFields({ shop, onChange }: { shop: Shop; onChange: (shop: Shop) => void }) {
-  const { titles } = useNiches();
   return (
     <>
       <TextField
-        label="Название магазина"
+        label="Название магазина или компании"
         required
         minLength={2}
         maxLength={200}
@@ -62,14 +61,11 @@ function ShopFields({ shop, onChange }: { shop: Shop; onChange: (shop: Shop) => 
         onChange={(event) => onChange({ ...shop, name: event.target.value })}
       />
       <SelectField
-        label="Что продаёте"
+        label="Чем занимаетесь"
         value={shop.niche}
         onChange={(event) => onChange({ ...shop, niche: event.target.value })}
       >
-        <option value="">Выберите</option>
-        {titles.map((niche) => (
-          <option key={niche}>{niche}</option>
-        ))}
+        <NicheOptions />
       </SelectField>
       <TextField
         label="Город"

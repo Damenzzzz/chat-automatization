@@ -3150,6 +3150,8 @@ export interface components {
             rules: {
                 [key: string]: unknown;
             };
+            /** Service */
+            service: boolean;
         };
         /** NotificationOut */
         NotificationOut: {

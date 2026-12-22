@@ -34,14 +34,14 @@ describe("BusinessForm", () => {
 
     render(<BusinessForm shop={shop} saveLabel="Сохранить" onDone={vi.fn()} />);
 
-    const nameInput = screen.getByLabelText("Название магазина");
+    const nameInput = screen.getByLabelText("Название магазина или компании");
     await user.clear(nameInput);
     await user.type(nameInput, "   ");
     fireEvent.submit(nameInput.closest("form")!);
 
     expect(nameInput).toHaveAttribute("aria-invalid", "true");
     expect(nameInput).toHaveAccessibleDescription(
-      "Так бот будет представляться покупателям. Введите название магазина (от 2 символов).",
+      "Так бот будет представляться покупателям. Введите название (от 2 символов).",
     );
 
     await user.type(nameInput, "Пион");

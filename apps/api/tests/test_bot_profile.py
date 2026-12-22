@@ -65,6 +65,14 @@ async def test_niches_cover_every_shop_category(client: AsyncClient) -> None:
         assert not set(niche["rules"]) & {"delivery", "payment", "discounts"}
 
 
+async def test_niches_split_goods_and_services(client: AsyncClient) -> None:
+    niches = {n["key"]: n for n in (await client.get("/niches")).json()}
+    assert not niches["flowers"]["service"] and not niches["other"]["service"]
+    services = [n for n in niches.values() if n["service"]]
+    assert {"beauty", "clinic", "auto_service", "education"} <= {n["key"] for n in services}
+    assert "диагноз" in " ".join(niches["clinic"]["rules"]["custom"])
+
+
 async def test_preset_keeps_delivery_and_payment_of_the_shop(
     client: AsyncClient, owner: uuid.UUID
 ) -> None:
