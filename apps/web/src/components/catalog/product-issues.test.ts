@@ -15,6 +15,7 @@ function product(patch: Partial<Schemas["CatalogProduct"]>): Schemas["CatalogPro
     images: [],
     price: 1000,
     stock: 3,
+    duration_min: null,
     indexed: true,
     updated_at: "2026-12-01T10:00:00Z",
     ...patch,
