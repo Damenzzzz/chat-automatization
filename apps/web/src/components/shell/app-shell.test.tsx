@@ -68,6 +68,7 @@ describe("AppShell", () => {
         .getAllByRole("link")
         .map((link) => link.textContent),
     ).toEqual(["Сегодня", "Диалоги", "Заявки", "Покупатели", "Закупки"]);
+    ).toEqual(["Сегодня", "Диалоги", "Заявки", "Покупатели", "Рассылки"]);
     expect(
       within(daily).getByRole("link", { name: "Сегодня", current: "page" }),
     ).toBeInTheDocument();
