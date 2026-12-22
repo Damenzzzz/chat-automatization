@@ -19,11 +19,10 @@ const PRESETS = [10_000, 30_000, 50_000, 100_000];
 const MIN_AMOUNT = 1_000;
 const LOW_SHARE = 0.2;
 
-function forecast(days: number | null | undefined): string {
-  if (days === null || days === undefined)
-    return "Прогноз появится, когда бот начнёт отвечать покупателям.";
+function forecast(days: number | null | undefined): string | null {
+  if (days === null || days === undefined) return null;
   if (days > 365) return "При таком расходе хватит больше чем на год.";
-  if (days === 0) return "При таком расходе средств хватит меньше чем на день.";
+  if (days === 0) return "При таком расходе хватит меньше чем на день.";
   return `При таком расходе хватит примерно на ${count(days)} ${plural(days, "день", "дня", "дней")}.`;
 }
 
@@ -31,29 +30,38 @@ function Hero({ data }: { data: Schemas["BalanceOut"] }) {
   const empty = data.balance_kzt <= 0;
   const low =
     !empty && data.last_topup_kzt ? data.balance_kzt <= data.last_topup_kzt * LOW_SHARE : false;
-  const alarm = empty || low;
   const perReply = data.replies_7d ? Math.ceil(data.spent_7d_kzt / data.replies_7d) : null;
+  const ahead = forecast(data.days_left);
   return (
-    <section
-      aria-label="Текущий баланс"
-      className={cn("rounded-md px-5 py-6 sm:px-6", alarm ? "on-ink bg-ink text-paper" : "bg-mist")}
-    >
-      <p className={cn("text-sm", alarm ? "text-haze" : "text-steel")}>На балансе</p>
-      <p className="display mt-1 text-2xl break-words tnum sm:text-3xl">
+    <div>
+      <h2 className="sr-only">Текущий баланс</h2>
+      <p
+        className={cn(
+          "display text-[3.25rem] leading-none break-words tnum sm:text-[4.5rem]",
+          empty && "text-alert",
+        )}
+      >
         {money(data.balance_kzt)}
       </p>
-      <p className="mt-2 max-w-xl">
-        {empty
-          ? "Баланс закончился. Бот не отвечает покупателям, сообщения ждут менеджера. После пополнения диалоги вернутся к боту сами."
-          : low
-            ? `Баланс заканчивается. ${forecast(data.days_left)}`
-            : forecast(data.days_left)}
-      </p>
-      <p className={cn("mt-3 text-sm tnum", alarm ? "text-haze" : "text-steel")}>
-        За 7 дней списано {money(data.spent_7d_kzt)}, ответов бота: {count(data.replies_7d)}
-        {perReply ? `, в среднем около ${money(perReply)} за ответ` : ""}.
-      </p>
-    </section>
+      {empty ? (
+        <p className="mt-4 max-w-md rounded-md bg-sun-soft px-3.5 py-3 text-sm">
+          Баланс закончился. Бот не отвечает покупателям, сообщения ждут менеджера. После пополнения
+          диалоги вернутся к боту сами.
+        </p>
+      ) : (
+        <p className="mt-3 max-w-md">
+          {low && <span className="font-semibold">Баланс заканчивается. </span>}
+          {ahead ?? "Бот ещё не отвечал покупателям: расход появится после первых ответов."}
+        </p>
+      )}
+      {data.replies_7d > 0 && (
+        <p className="mt-3 max-w-md text-sm text-steel tnum">
+          За 7 дней {count(data.replies_7d)} {plural(data.replies_7d, "ответ", "ответа", "ответов")}{" "}
+          на {money(data.spent_7d_kzt)}
+          {perReply ? `, около ${money(perReply)} за ответ` : ""}.
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -97,8 +105,12 @@ function InvoiceForm() {
   }
 
   return (
-    <form onSubmit={submit} className="flex max-w-xl flex-col gap-4">
-      <div role="group" aria-label="Готовые суммы" className="flex flex-wrap gap-2">
+    <form onSubmit={submit} className="flex flex-col gap-4">
+      <div
+        role="group"
+        aria-label="Готовые суммы"
+        className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-2"
+      >
         {PRESETS.map((preset) => (
           <button
             key={preset}
@@ -106,8 +118,8 @@ function InvoiceForm() {
             aria-pressed={value === preset}
             onClick={() => setAmount(String(preset))}
             className={cn(
-              "min-h-11 rounded-md border px-3 text-sm tnum sm:min-h-10",
-              value === preset ? "border-ink bg-mist font-medium" : "border-control hover:bg-mist",
+              "min-h-11 plush rounded-md px-3 text-sm font-semibold tnum",
+              value === preset ? "bg-ink text-paper" : "bg-mist hover:bg-haze",
             )}
           >
             {money(preset)}
@@ -115,7 +127,8 @@ function InvoiceForm() {
         ))}
       </div>
       <TextField
-        label="Сумма в тенге"
+        label="Сумма"
+        unit="₸"
         inputMode="numeric"
         value={amount}
         error={tooSmall ? `Минимальная сумма счёта ${money(MIN_AMOUNT)}.` : null}
@@ -128,12 +141,15 @@ function InvoiceForm() {
           поступят.
         </Notice>
       )}
-      <div>
-        <Button type="submit" loading={busy} disabled={value < MIN_AMOUNT}>
-          <Download aria-hidden />
-          Счёт для ИП
-        </Button>
-      </div>
+      <Button
+        type="submit"
+        loading={busy}
+        disabled={value < MIN_AMOUNT}
+        className="min-h-12 w-full text-base sm:min-h-12"
+      >
+        <Download aria-hidden />
+        Скачать счёт на {money(value >= MIN_AMOUNT ? value : MIN_AMOUNT)}
+      </Button>
     </form>
   );
 }
@@ -149,7 +165,9 @@ function Notifications() {
   if (error) return <LoadError error={error} retry={() => void mutate()} />;
   if (!data?.length)
     return (
-      <p className="text-sm text-steel">Предупредим, когда останется 20% и 5% от пополнения.</p>
+      <p className="mt-2 text-sm text-steel">
+        Предупредим, когда останется 20% и 5% от пополнения.
+      </p>
     );
 
   async function read(id: string) {
@@ -205,30 +223,42 @@ export function BalanceView() {
   const { isOwner, me } = useSession();
   const { data, error, isLoading, mutate } = useSWR("/balance", () => unwrap(api.GET("/balance")));
   return (
-    <Page>
+    <Page className="max-w-6xl">
       <PageHeader title="Баланс">
-        Каждый ответ бота покупателю оплачивается с этого баланса. Песочница бесплатна.
+        Каждый ответ бота покупателю оплачивается с баланса. Песочница бесплатна.
       </PageHeader>
-      {isLoading && <Loading />}
-      {error ? <LoadError error={error} retry={() => void mutate()} /> : null}
-      {data && <Hero data={data} />}
-      {isOwner && (
-        <Section
-          title="Пополнить"
-          description="Выставим счёт на реквизиты вашего ИП или ТОО."
-          className="mt-8"
-        >
-          <InvoiceForm />
-        </Section>
-      )}
-      {me?.role === "owner" && (
-        <Section title="История операций">
-          <LedgerHistory tenantId={me.tenant_id} />
-        </Section>
-      )}
-      <Section title="Уведомления">
-        <Notifications />
-      </Section>
+      <section
+        aria-label="Баланс и пополнение"
+        className="grid gap-8 panel p-6 sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:gap-12"
+      >
+        <div className="min-w-0">
+          {isLoading && <Loading />}
+          {error ? <LoadError error={error} retry={() => void mutate()} /> : null}
+          {data && <Hero data={data} />}
+        </div>
+        {isOwner && (
+          <div className="min-w-0 border-line max-lg:border-t max-lg:pt-6 lg:border-l lg:pl-12">
+            <h2 className="text-xl">Пополнить</h2>
+            <p className="mt-1 mb-4 text-sm text-steel">
+              Выставим счёт на реквизиты вашего ИП или ТОО.
+            </p>
+            <InvoiceForm />
+          </div>
+        )}
+      </section>
+      <div className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+        {me?.role === "owner" && (
+          <Section title="История" className="mb-0">
+            <LedgerHistory tenantId={me.tenant_id} />
+          </Section>
+        )}
+        <section aria-labelledby="notices-title" className="px-1 py-2 lg:px-2">
+          <h2 id="notices-title" className="text-lg">
+            Уведомления
+          </h2>
+          <Notifications />
+        </section>
+      </div>
     </Page>
   );
 }
