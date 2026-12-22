@@ -43,6 +43,7 @@ export function ShopSceneView({
   display,
   seller = true,
   framing,
+  paused = false,
   label,
   hrefOf,
   bubbles = [],
@@ -58,6 +59,8 @@ export function ShopSceneView({
   /** Продавец за прилавком. */
   seller?: boolean;
   framing?: Framing;
+  /** Сцену закрыли целиком: кадры не нужны. */
+  paused?: boolean;
   label: string;
   hrefOf?: (guest: ShopGuest) => string;
   /** Реплики над головами: `id` покупателя или `seller`. */
@@ -136,16 +139,18 @@ export function ShopSceneView({
     shown.current = display;
     scene.current?.setDisplay(display);
   }, [display]);
-  const { x, y, distance } = framing ?? {};
+  const { x, y, distance, turn } = framing ?? {};
   useEffect(() => {
-    if (x !== undefined || y !== undefined || distance !== undefined) {
+    if (x !== undefined || y !== undefined || distance !== undefined || turn !== undefined) {
       scene.current?.setFraming({
         ...(x !== undefined && { x }),
         ...(y !== undefined && { y }),
         ...(distance !== undefined && { distance }),
+        ...(turn !== undefined && { turn }),
       });
     }
-  }, [x, y, distance]);
+  }, [x, y, distance, turn]);
+  useEffect(() => scene.current?.setPaused(paused), [paused, ready]);
 
   const selected = guests.find((guest) => guest.id === selectedId) ?? null;
   const hovered = hover ? (guests.find((guest) => guest.id === hover.id) ?? null) : null;

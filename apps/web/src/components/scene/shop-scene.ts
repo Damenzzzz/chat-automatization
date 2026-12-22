@@ -36,6 +36,8 @@ export type ShopScene = {
   /** Продавец за прилавком: без него юрта пустая. */
   setSeller: (present: boolean) => void;
   setFraming: (framing: Framing) => void;
+  /** Закрытую сцену не рисуем. */
+  setPaused: (paused: boolean) => void;
   select: (id: string | null) => void;
   nudge: (yaw: number, pitch: number) => void;
   dispose: () => void;
@@ -66,6 +68,7 @@ const PITCH_MIN = 0.02;
 const PITCH_MAX = 0.62;
 const HOME_YAW = 0.3;
 const HOME_PITCH = 0.12;
+const TALK = 1.2;
 const FOV = 30;
 
 type Actor = Person & {
@@ -147,7 +150,7 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
 
   let hour = wrapHour(options.hour);
   let hourGoal = hour;
-  let framing: Required<Framing> = { x: 0, y: 0, distance: 14 };
+  let framing: Required<Framing> = { x: 0, y: 0, distance: 14, turn: 0 };
   const distance: Spring = { value: framing.distance, speed: 0 };
   const yaw: Spring = { value: HOME_YAW, speed: 0 };
   const pitch: Spring = { value: HOME_PITCH, speed: 0 };
@@ -162,6 +165,8 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
   let last = 0;
   let clock = 0;
   let onScreen = false;
+  let paused = false;
+  let strolling = false;
   let visible = false;
   let lively = 0;
   let tick = 0;
@@ -293,7 +298,8 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
       if (id === "seller") spot.copy(sellerTop);
       else {
         const actor = actors.get(id);
-        if (!actor) {
+        // Пока покупатель идёт к прилавку, он молчит: иначе реплика едет поверх текста.
+        if (!actor || actor.at.distanceTo(actor.goal) > TALK) {
           element.style.visibility = "hidden";
           continue;
         }
@@ -426,10 +432,10 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
       snap(pitch, pitchGoal);
       snap(distance, framing.distance);
     } else {
-      const pace = pointer ? 0.09 : 0.4;
+      const pace = pointer ? 0.09 : strolling ? 1.1 : 0.4;
       follow(yaw, yawGoal, pace, seconds);
       follow(pitch, pitchGoal, pace, seconds);
-      follow(distance, framing.distance, 0.7, seconds);
+      follow(distance, framing.distance, strolling ? 1.1 : 0.7, seconds);
       follow(lookX, look.x, 0.34, seconds);
       follow(lookY, look.y, 0.34, seconds);
     }
@@ -546,6 +552,7 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
   }
 
   function turnBy(byYaw: number, byPitch: number) {
+    strolling = false;
     yawGoal = Math.min(HOME_YAW + YAW_LIMIT, Math.max(HOME_YAW - YAW_LIMIT, yawGoal + byYaw));
     pitchGoal = Math.min(PITCH_MAX, Math.max(PITCH_MIN, pitchGoal + byPitch));
     lively = 1.5;
@@ -585,7 +592,7 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
   }
 
   function onVisibility() {
-    visible = onScreen && !document.hidden;
+    visible = onScreen && !paused && !document.hidden;
     last = 0;
     invalidate();
   }
@@ -654,8 +661,20 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
       invalidate();
     },
     setFraming(value) {
+      const { x, y, turn } = framing;
       framing = { ...framing, ...value };
-      resize();
+      if (framing.turn !== turn) {
+        yawGoal = HOME_YAW + framing.turn;
+        pitchGoal = HOME_PITCH;
+        strolling = true;
+      }
+      if (framing.x !== x || framing.y !== y) resize();
+      else invalidate();
+    },
+    setPaused(value) {
+      if (paused === value) return;
+      paused = value;
+      onVisibility();
     },
     select(id) {
       selected = id;
