@@ -55,6 +55,11 @@ const TENDER = {
   analysis: null,
   search_name: null,
   updated_at: "2026-12-20T10:00:00Z",
+  calc: null,
+  result_amount_kzt: null,
+  loss_reason: null,
+  decided_at: null,
+  documents: [],
 };
 
 function routes(map: Record<string, unknown>) {

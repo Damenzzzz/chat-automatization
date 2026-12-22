@@ -4,9 +4,10 @@ import { useMemo, type ReactNode } from "react";
 import useSWR from "swr";
 
 import { isDark } from "@/components/scene/daylight";
-import { gather } from "@/components/scene/guests";
+import { gather, lastMessage } from "@/components/scene/guests";
 import { displayFor, type GuestTone } from "@/components/scene/layout";
 import { ShopSceneView, TONE_DOT } from "@/components/scene/shop-scene-view";
+import { useNarrow } from "@/components/scene/use-narrow";
 import { useShopHour } from "@/components/scene/use-shop-hour";
 import { useSession } from "@/components/shell/session";
 import { LoadError } from "@/components/ui/page";
@@ -30,14 +31,19 @@ function headline(waiting: number, total: number): string {
 }
 
 export function Now({ children }: { children?: ReactNode }) {
-  const { shop } = useSession();
+  const { shop, me } = useSession();
   const hour = useShopHour() ?? 11;
+  const narrow = useNarrow();
   const { data, error, mutate } = useSWR(
     "/conversations?now",
     () => unwrap(api.GET("/conversations", { params: { query: { limit: 100 } } })),
     { refreshInterval: 60_000 },
   );
-  const crowd = useMemo(() => gather(data?.items ?? []), [data]);
+  const demo = me?.demo ?? false;
+  const crowd = useMemo(() => {
+    const rows = data?.items ?? [];
+    return gather(rows, demo ? lastMessage(rows) : undefined);
+  }, [data, demo]);
   const total = Object.values(crowd.totals).reduce((sum, value) => sum + value, 0);
   const dark = isDark(hour);
   const bubbles = crowd.guests
@@ -51,11 +57,11 @@ export function Now({ children }: { children?: ReactNode }) {
         guests={crowd.guests}
         hour={hour}
         display={displayFor(shop?.niche)}
-        framing={{ x: 0.17, y: 0.04, distance: 13.5 }}
+        framing={narrow ? { x: 0.1, y: 0.2, distance: 19 } : { x: 0.17, y: 0.04, distance: 13.5 }}
         bubbles={bubbles}
         label="Лавка магазина: покупатели за сутки. Стрелки поворачивают."
         hrefOf={(guest) => `/dialogs?id=${guest.id}`}
-        className="h-[27rem] max-sm:pt-0 lg:h-[30rem]"
+        className="h-[31rem] max-sm:pt-0 lg:h-[30rem]"
         fallback={
           <ul
             aria-label="Лавка магазина: покупатели по каналам"
@@ -99,18 +105,20 @@ export function Now({ children }: { children?: ReactNode }) {
           <LoadError error={error} retry={() => void mutate()} />
         </div>
       ) : (
-        <dl className="relative z-[2] mx-4 -mt-9 grid grid-cols-2 gap-x-6 gap-y-3 rounded-xl bg-paper px-5 py-4 text-sm sm:mx-8 sm:flex sm:flex-wrap sm:px-7 sm:py-5">
-          {LEGEND.map(({ tone, label }) => (
-            <div key={tone} className="flex items-baseline gap-2.5 sm:flex-1">
-              <span
-                aria-hidden
-                className={cn("size-3 shrink-0 self-center rounded-full", TONE_DOT[tone])}
-              />
-              <dt className="order-2 text-steel">{label}</dt>
-              <dd className="display text-xl tnum">{count(crowd.totals[tone])}</dd>
-            </div>
-          ))}
-        </dl>
+        <div className="relative z-[2] -mt-9 max-w-6xl px-4 sm:px-8">
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-xl bg-paper px-5 py-4 text-sm sm:flex sm:flex-wrap sm:px-7 sm:py-5">
+            {LEGEND.map(({ tone, label }) => (
+              <div key={tone} className="flex items-baseline gap-2.5 sm:flex-1">
+                <span
+                  aria-hidden
+                  className={cn("size-3 shrink-0 self-center rounded-full", TONE_DOT[tone])}
+                />
+                <dt className="order-2 text-steel">{label}</dt>
+                <dd className="display text-xl tnum">{count(crowd.totals[tone])}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
       )}
     </section>
   );

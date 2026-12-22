@@ -47,6 +47,7 @@ export function ShopSceneView({
   bubbles = [],
   fallback,
   onReady,
+  onPick,
   className,
 }: {
   guests: ShopGuest[];
@@ -59,13 +60,15 @@ export function ShopSceneView({
   bubbles?: { id: string; text: string }[];
   fallback?: ReactNode;
   onReady?: () => void;
+  /** Нажатие на покупателя: вместо карточки сцены — своё действие. */
+  onPick?: (guest: ShopGuest) => void;
   className?: string;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const labels = useRef(new Map<string, HTMLElement>());
   const scene = useRef<ShopScene | null>(null);
-  const latest = useRef({ guests, hour, display, framing, onReady });
+  const latest = useRef({ guests, hour, display, framing, onReady, onPick });
   const [ready, setReady] = useState(false);
   const [broken, setBroken] = useState(false);
   const supported = useSyncExternalStore(subscribe, canDraw, () => true);
@@ -74,7 +77,7 @@ export function ShopSceneView({
   const failed = broken || !supported;
 
   useEffect(() => {
-    latest.current = { guests, hour, display, framing, onReady };
+    latest.current = { guests, hour, display, framing, onReady, onPick };
   });
 
   useEffect(() => {
@@ -92,7 +95,12 @@ export function ShopSceneView({
           reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
           labels: () => labels.current,
           onHover: (id, x, y) => setHover(id ? { id, x, y } : null),
-          onSelect: setSelectedId,
+          onSelect: (id) => {
+            const pick = latest.current.onPick;
+            if (!pick) return setSelectedId(id);
+            const guest = latest.current.guests.find((item) => item.id === id);
+            if (guest) pick(guest);
+          },
           onLight: (light) => {
             root.current?.style.setProperty("--zenith", css(light.zenith));
             root.current?.style.setProperty("--horizon", css(light.horizon));
@@ -181,12 +189,12 @@ export function ShopSceneView({
             if (element) labels.current.set(id, element);
             return () => void labels.current.delete(id);
           }}
-          className="pointer-events-none invisible absolute top-0 left-0 z-[1] will-change-transform"
+          className="group pointer-events-none invisible absolute top-0 left-0 z-[1] will-change-transform"
         >
           <span
             key={text}
             className={cn(
-              "absolute bottom-2 left-0 block w-max max-w-[15rem] -translate-x-6 animate-bubble rounded-[18px] rounded-bl-[4px] px-3.5 py-2 text-sm leading-snug text-ink",
+              "absolute bottom-2 left-0 block w-max max-w-[15rem] -translate-x-6 animate-bubble rounded-[18px] rounded-bl-[4px] px-3.5 py-2 text-sm leading-snug text-ink group-data-[side=end]:right-0 group-data-[side=end]:left-auto group-data-[side=end]:translate-x-6 group-data-[side=end]:rounded-br-[4px] group-data-[side=end]:rounded-bl-[18px]",
               id === "seller" ? "bg-sky" : "bg-paper",
             )}
           >
