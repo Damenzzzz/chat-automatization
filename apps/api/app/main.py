@@ -30,6 +30,7 @@ from app.routers import (
     leads,
     me,
     notifications,
+    posts,
     products,
     sandbox,
     shop,
@@ -100,6 +101,7 @@ def create_app() -> FastAPI:
     app.include_router(conversations.router)
     app.include_router(customers.router)
     app.include_router(campaigns.router)
+    app.include_router(posts.router)
     app.include_router(leads.router)
     app.include_router(integrations.router)
     app.include_router(automations.router)
