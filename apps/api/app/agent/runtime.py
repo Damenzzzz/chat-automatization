@@ -14,9 +14,11 @@ from app.agent.checkpoint import get_checkpointer
 from app.agent.graph import build_graph
 from app.agent.nodes import AgentDeps, AgentNodes, confirmed_delivery
 from app.agent.state import ChatState
+from app.core.config import get_settings
 from app.core.queue import Queue, get_queue
 from app.db.session import tenant_session
 from app.llm import LLM, get_llm
+from app.llm.deadline import llm_deadline
 from app.mlclient import MLClient, get_ml_client
 from app.models import Channel, Message, Tenant
 
@@ -106,9 +108,12 @@ class Agent:
         config: RunnableConfig = {"configurable": {"thread_id": str(conversation_id)}}
         durable = bool(channel_id and not sandbox)
         resume = durable and await self.resume_handoff(incoming, config)
-        state = await self.graph.ainvoke(
-            None if resume else incoming, config=config, durability="sync" if durable else "async"
-        )
+        with llm_deadline(get_settings().llm_turn_budget):
+            state = await self.graph.ainvoke(
+                None if resume else incoming,
+                config=config,
+                durability="sync" if durable else "async",
+            )
         return TurnResult(
             reply=state.get("reply"),
             human_mode=bool(state.get("human_mode")),

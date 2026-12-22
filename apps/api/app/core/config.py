@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     llm_thinking_complex: ThinkingLevel = ""
     llm_timeout: float = 30.0
     llm_max_retries: int = 3
+    llm_turn_budget: float = 60.0
 
     goszakup_token: SecretStr = SecretStr("")
     goszakup_url: str = "https://ows.goszakup.gov.kz/v3/graphql"
