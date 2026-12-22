@@ -4,7 +4,7 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from app.mlclient import FAST_PAUSE, MLClient, MLError
+from app.mlclient import FAST_PAUSE, MLClient, MLError, RerankerDisabledError
 
 Handler = Callable[[httpx.Request], httpx.Response]
 
@@ -200,3 +200,24 @@ async def test_client_error_does_not_pause_search() -> None:
     with pytest.raises(MLError):
         await client.rerank("пионы", ["Пионы"])
     assert await client.rerank("пионы", ["Пионы"]) == [0.5]
+
+
+async def test_disabled_reranker_is_cached_without_retry_or_pause() -> None:
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        if request.url.path == "/embed":
+            return _embed_ok(request)
+        return httpx.Response(503, json={"detail": "reranker_disabled"})
+
+    clock = Clock()
+    client, sleeps = _client(handler, clock)
+    with pytest.raises(RerankerDisabledError):
+        await client.rerank("пионы", ["Пионы"])
+    clock.now += FAST_PAUSE + 1
+    with pytest.raises(RerankerDisabledError):
+        await client.rerank("розы", ["Розы"])
+    assert len(await client.embed(["пионы"], "query")) == 1
+    assert calls == ["/rerank", "/embed"]
+    assert sleeps == []

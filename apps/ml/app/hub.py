@@ -1,5 +1,6 @@
 import asyncio
 import time
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
@@ -7,7 +8,7 @@ import structlog
 
 from app.batching import BatcherClosedError, MicroBatcher
 from app.config import Settings
-from app.models.asr import Transcriber, Transcript, WhisperTranscriber
+from app.models.asr import Transcriber, Transcript, WhisperTranscriber, ensure_ct2
 from app.models.base import Embedder, Kind, Reranker, resolve_device, resolve_dtype
 from app.models.embedders import SentenceTransformerEmbedder, qwen3_query_prompt
 from app.models.fake import FakeEmbedder, FakeReranker, FakeTranscriber
@@ -26,6 +27,17 @@ class NotReadyError(Exception):
 def build_embedder(settings: Settings, device: str) -> Embedder:
     if settings.ml_embedder == "fake":
         return FakeEmbedder()
+    if settings.ml_embedder == "bge-m3-onnx":
+        from app.models.onnx import EMBEDDER_REPO, EMBEDDER_REVISION, OnnxEmbedder
+
+        return OnnxEmbedder(
+            EMBEDDER_REPO,
+            EMBEDDER_REVISION,
+            max_tokens=settings.ml_embed_max_tokens,
+            batch_size=settings.ml_embed_batch_size,
+            threads=settings.ml_threads,
+            cpu_mem_arena=settings.ml_onnx_cpu_mem_arena,
+        )
     if settings.ml_embedder == "qwen3":
         return SentenceTransformerEmbedder(
             EMBEDDER_MODELS["qwen3"],
@@ -48,7 +60,20 @@ def build_embedder(settings: Settings, device: str) -> Embedder:
     raise ValueError(f"неизвестный эмбеддер: {settings.ml_embedder}")
 
 
-def build_reranker(settings: Settings, device: str) -> Reranker:
+def build_reranker(settings: Settings, device: str) -> Reranker | None:
+    if settings.ml_reranker == "off":
+        return None
+    if settings.ml_reranker == "bge-m3-onnx":
+        from app.models.onnx import RERANKER_REPO, RERANKER_REVISION, OnnxReranker
+
+        return OnnxReranker(
+            RERANKER_REPO,
+            RERANKER_REVISION,
+            max_tokens=min(settings.ml_rerank_max_tokens, 512),
+            batch_size=settings.ml_rerank_batch_size,
+            threads=settings.ml_threads,
+            cpu_mem_arena=settings.ml_onnx_cpu_mem_arena,
+        )
     if settings.ml_reranker == "fake":
         return FakeReranker()
     if settings.ml_reranker == "qwen3":
@@ -84,6 +109,7 @@ def build_transcriber(settings: Settings, device: str) -> Transcriber:
         compute_type=compute_type,
         ct2_dir=Path(settings.ml_asr_dir),
         max_seconds=settings.ml_max_audio_seconds,
+        prepare=partial(ensure_ct2, allow_conversion=settings.env != "prod"),
     )
 
 
@@ -92,7 +118,10 @@ class ModelHub:
         self.settings = settings
         self.status: Literal["loading", "ok", "error"] = "loading"
         self.error: str | None = None
-        self.device = resolve_device(settings.ml_device)
+        legacy = {"bge-m3", "qwen3"}
+        use_torch = settings.ml_embedder in legacy or settings.ml_reranker in legacy
+        self.device = resolve_device(settings.ml_device) if use_torch else "cpu"
+        self.asr_device = self.device if settings.ml_device == "auto" else settings.ml_device
         self.embedder: Embedder | None = None
         self.reranker: Reranker | None = None
         self._embed_batcher: MicroBatcher[Kind, str, list[float]] = MicroBatcher(
@@ -108,18 +137,20 @@ class ModelHub:
         self.asr: Transcriber | None = None
         self.asr_error: str | None = None
         self._asr_lock = asyncio.Lock()
+        self._asr_idle: asyncio.TimerHandle | None = None
 
     def _load_sync(self) -> None:
         started = time.perf_counter()
         embedder = build_embedder(self.settings, self.device)
         embedder.encode(["прогрев"], "query")
         reranker = build_reranker(self.settings, self.device)
-        reranker.score("прогрев", ["прогрев"])
+        if reranker is not None:
+            reranker.score("прогрев", ["прогрев"])
         self.embedder, self.reranker = embedder, reranker
         log.info(
             "ml.loaded",
             embedder=embedder.name,
-            reranker=reranker.name,
+            reranker=reranker.name if reranker else None,
             device=self.device,
             seconds=round(time.perf_counter() - started, 1),
         )
@@ -131,15 +162,22 @@ class ModelHub:
         except Exception as exc:
             log.exception("ml.load_failed")
             self.status, self.error = "error", repr(exc)
-        await self.load_asr()
 
-    async def load_asr(self) -> None:
-        try:
-            self.asr = await asyncio.to_thread(build_transcriber, self.settings, self.device)
+    def _unload_asr(self) -> None:
+        self._asr_idle = None
+        self.asr = None
+
+    def _transcribe_sync(self, audio: bytes, hotwords: str | None) -> Transcript:
+        if self.asr is None:
+            try:
+                self.asr = build_transcriber(self.settings, self.asr_device)
+            except Exception as exc:
+                log.exception("ml.asr_load_failed")
+                self.asr_error = repr(exc)
+                raise NotReadyError from exc
+            self.asr_error = None
             log.info("ml.asr_loaded", model=self.asr.name)
-        except Exception as exc:
-            log.exception("ml.asr_load_failed")
-            self.asr_error = repr(exc)
+        return self.asr.transcribe(audio, hotwords)
 
     def _encode_batch(self, kind: Kind, texts: list[str]) -> list[list[float]]:
         if self.embedder is None:
@@ -171,12 +209,26 @@ class ModelHub:
     async def aclose(self) -> None:
         await self._embed_batcher.aclose()
         await self._rerank_batcher.aclose()
+        async with self._asr_lock:
+            if self._asr_idle is not None:
+                self._asr_idle.cancel()
+            self._unload_asr()
 
     async def transcribe(self, audio: bytes, hotwords: str | None = None) -> Transcript:
-        if self.asr is None:
-            raise NotReadyError
         async with self._asr_lock:
-            return await asyncio.to_thread(self.asr.transcribe, audio, hotwords)
+            if self._asr_idle is not None:
+                self._asr_idle.cancel()
+                self._asr_idle = None
+            work = asyncio.create_task(asyncio.to_thread(self._transcribe_sync, audio, hotwords))
+            try:
+                return await asyncio.shield(work)
+            except asyncio.CancelledError:
+                await asyncio.gather(work, return_exceptions=True)
+                raise
+            finally:
+                delay = self.settings.ml_asr_idle_seconds
+                if self.asr is not None and delay > 0:
+                    self._asr_idle = asyncio.get_running_loop().call_later(delay, self._unload_asr)
 
     def health(self) -> dict[str, Any]:
         def info(model: Embedder | Reranker | None, backend: str) -> dict[str, Any]:

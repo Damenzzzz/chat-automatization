@@ -9,10 +9,11 @@ dependencies = [
     "faster-whisper>=1.2.1",
     "pydantic-settings>=2.16.2",
     "python-multipart>=0.0.33",
-    "sentence-transformers>=6.2.0",
+    "huggingface-hub>=2.4.0",
+    "numpy>=2.5.4",
+    "onnxruntime>=1.31.1",
+    "tokenizers>=0.23.3",
     "structlog>=26.1.0",
-    "torch>=2.15.0",
-    "transformers>=5.22.1",
     "uvicorn[standard]>=0.54.0",
 ]
 
@@ -20,7 +21,13 @@ dependencies = [
 package = false
 
 [dependency-groups]
+torch = [
+    "sentence-transformers>=6.2.0",
+    "torch>=2.15.0",
+    "transformers>=5.22.1",
+]
 dev = [
+    {include-group = "torch"},
     "httpx>=0.28.1",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
@@ -46,7 +53,7 @@ plugins = ["pydantic.mypy"]
 files = ["app", "tests"]
 
 [[tool.mypy.overrides]]
-module = ["ctranslate2.*", "faster_whisper.*"]
+module = ["ctranslate2.*", "faster_whisper.*", "onnxruntime.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

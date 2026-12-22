@@ -27,10 +27,23 @@ x-python-env: &python-env
 
 services:
   postgres:
+    mem_limit: ${POSTGRES_MEM_LIMIT:-1280m}
     image: pgvector/pgvector:pg16
     restart: unless-stopped
     logging: *logging
-    shm_size: 256m
+    shm_size: ${POSTGRES_SHM_SIZE:-256m}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${POSTGRES_SHARED_BUFFERS:-384MB}
+      - -c
+      - effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-1GB}
+      - -c
+      - work_mem=${POSTGRES_WORK_MEM:-4MB}
+      - -c
+      - max_connections=${POSTGRES_MAX_CONNECTIONS:-60}
+      - -c
+      - random_page_cost=${POSTGRES_RANDOM_PAGE_COST:-1.1}
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
@@ -47,12 +60,19 @@ services:
       retries: 30
 
   redis:
+    mem_limit: ${REDIS_MEM_LIMIT:-384m}
     image: redis:7-alpine
     restart: unless-stopped
     logging: *logging
-    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    command:
+      - sh
+      - -c
+      - >-
+        exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
+        --maxmemory "$$REDIS_MAXMEMORY" --maxmemory-policy noeviction
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+      REDIS_MAXMEMORY: ${REDIS_MAXMEMORY:-128mb}
     volumes:
       - redis-data:/data
     healthcheck:
@@ -62,6 +82,7 @@ services:
       retries: 30
 
   migrate:
+    mem_limit: ${MIGRATE_MEM_LIMIT:-512m}
     <<: *app
     build:
       context: ../apps/api
@@ -74,13 +95,14 @@ services:
         condition: service_healthy
 
   api:
+    mem_limit: ${API_MEM_LIMIT:-512m}
     <<: *app
     build:
       context: ../apps/api
       target: prod
     environment:
       <<: *python-env
-      WEB_CONCURRENCY: ${API_WORKERS:-2}
+      WEB_CONCURRENCY: ${API_WORKERS:-1}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -94,6 +116,7 @@ services:
       start_period: 30s
 
   worker:
+    mem_limit: ${WORKER_MEM_LIMIT:-640m}
     <<: *app
     build:
       context: ../apps/api
@@ -111,10 +134,17 @@ services:
     build:
       context: ../apps/ml
       target: prod
+      args:
+        ML_INSTALL_TORCH: ${ML_INSTALL_TORCH:-0}
     environment:
-      ML_EMBEDDER: ${ML_EMBEDDER:-bge-m3}
-      ML_RERANKER: ${ML_RERANKER:-bge-m3}
-    mem_limit: ${ML_MEM_LIMIT:-8g}
+      ENV: prod
+      ML_EMBEDDER: ${ML_EMBEDDER:-bge-m3-onnx}
+      ML_RERANKER: ${ML_RERANKER:-bge-m3-onnx}
+      ML_THREADS: ${ML_THREADS:-4}
+      ML_ONNX_CPU_MEM_ARENA: ${ML_ONNX_CPU_MEM_ARENA:-true}
+      ML_ASR: ${ML_ASR:-faster-whisper}
+      ML_ASR_IDLE_SECONDS: ${ML_ASR_IDLE_SECONDS:-300}
+    mem_limit: ${ML_MEM_LIMIT:-4g}
     volumes:
       - ml-models:/models
     healthcheck:
@@ -125,17 +155,21 @@ services:
       start_period: 900s
 
   web:
+    mem_limit: ${WEB_MEM_LIMIT:-512m}
     <<: *app
     build:
       context: ../apps/web
       target: runner
       args:
         API_INTERNAL_URL: http://api:8000
+    environment:
+      NODE_OPTIONS: ${NODE_OPTIONS:---max-old-space-size=320}
     depends_on:
       api:
         condition: service_healthy
 
   backup:
+    mem_limit: ${BACKUP_MEM_LIMIT:-256m}
     build: ./backup
     restart: unless-stopped
     logging: *logging
@@ -156,6 +190,7 @@ services:
         condition: service_healthy
 
   caddy:
+    mem_limit: ${CADDY_MEM_LIMIT:-128m}
     image: caddy:2-alpine
     restart: unless-stopped
     logging: *logging
