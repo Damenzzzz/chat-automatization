@@ -52,6 +52,33 @@ const DEFAULT = [
   "Сәлеметсіз бе, не ұсынасыз?",
 ];
 
+/** Сфера хранится ключом, названием из `GET /niches` или своими словами владельца. */
+const BY_WORDS: [RegExp, string][] = [
+  [/автосервис|шиномонтаж|сто\b|auto_service/, "auto_service"],
+  [/авто|запчаст|auto/, "auto_parts"],
+  [/цвет|букет|flower/, "flowers"],
+  [/электрон|техник|телефон|гаджет|electro/, "electronics"],
+  [/одежд|обув|cloth/, "clothing"],
+  [/космет|cosmet/, "cosmetics"],
+  [/строй|стройматериал|building/, "building"],
+  [/мебел|для дома|home/, "home"],
+  [/детск|игрушк|kids/, "kids"],
+  [/продукт|кондитер|торт|пекар|еда|food/, "food"],
+  [/зоо|животн|pets/, "pets"],
+  [/фитнес|секци|fitness/, "fitness"],
+  [/спорт|sport/, "sport"],
+  [/украшен|ювелир|часы|jewel/, "jewelry"],
+  [/опт|постав|wholesale/, "wholesale"],
+  [/салон|барбер|красот|beauty/, "beauty"],
+  [/клиник|стомат|медиц|clinic/, "clinic"],
+  [/курс|обучен|школ|education/, "education"],
+  [/ремонт|клининг|бытов|household/, "household"],
+  [/тур|отдых|travel/, "travel"],
+];
+
 export function tryQuestions(niche: string | null | undefined): string[] {
-  return (niche && BY_NICHE[niche]) || DEFAULT;
+  const words = (niche ?? "").trim().toLowerCase();
+  if (!words) return DEFAULT;
+  const key = BY_NICHE[words] ? words : BY_WORDS.find(([pattern]) => pattern.test(words))?.[1];
+  return (key && BY_NICHE[key]) || DEFAULT;
 }
