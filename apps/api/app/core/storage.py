@@ -12,6 +12,8 @@ class Storage(Protocol):
 
     async def get(self, key: str) -> bytes: ...
 
+    async def delete(self, key: str) -> None: ...
+
 
 class S3Storage:
     def __init__(self, settings: Settings) -> None:
@@ -34,6 +36,9 @@ class S3Storage:
         body: bytes = await asyncio.to_thread(response["Body"].read)
         return body
 
+    async def delete(self, key: str) -> None:
+        await asyncio.to_thread(self.client.delete_object, Bucket=self.bucket, Key=key)
+
 
 class MemoryStorage:
     def __init__(self) -> None:
@@ -44,6 +49,9 @@ class MemoryStorage:
 
     async def get(self, key: str) -> bytes:
         return self.objects[key][0]
+
+    async def delete(self, key: str) -> None:
+        self.objects.pop(key, None)
 
 
 @lru_cache

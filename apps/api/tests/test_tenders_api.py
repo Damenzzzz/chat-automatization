@@ -12,7 +12,7 @@ from app.llm import LLMError, get_llm
 from app.llm.fake import FakeLLM
 from app.mlclient import get_ml_client
 from app.routers import tenders as tenders_router
-from app.tenders.analysis import TenderAnalysis
+from app.tenders.analysis import AnalysisItem, TenderAnalysis
 from tests.conftest import FakeSender, create_user, login
 from tests.fake_ml import FakeML, make_shop
 from tests.tender_helpers import FakeSource, make_search, make_tender, portal_lot
@@ -100,7 +100,7 @@ async def test_manual_lot_and_card_fields(client: AsyncClient, owner: uuid.UUID)
         700_000,
         950_000,
     )
-    assert card["checklist"] == checklist
+    assert card["checklist"] == [{**checklist[0], "document_id": None}]
 
     cleared = await client.patch(f"/tenders/{tender['id']}", json={"note": None})
     assert cleared.json()["note"] is None
@@ -193,15 +193,23 @@ async def test_analysis_needs_model(
     assert response.json()["detail"] == "llm_unavailable"
 
 
+def call_system(llm: FakeLLM) -> str:
+    return llm.calls[0].messages[0].text
+
+
 async def test_analysis_keeps_lot_text_as_data(
     client: AsyncClient, owner: uuid.UUID, owner_engine: AsyncEngine, app: FastAPI
 ) -> None:
     tender_id = await make_tender(owner_engine, owner, "Бумага А4")
     result = TenderAnalysis(
         summary="Нужна бумага А4, 100 пачек.",
-        requirements=["Плотность 80 г/м²", "Плотность 80 г/м²"],
-        documents=["Сертификат соответствия"],
-        delivery=["30 дней с подписания договора"],
+        requirements=[
+            AnalysisItem(text="Плотность 80 г/м²", quote="плотность  80 г/м²"),
+            AnalysisItem(text="Плотность 80 г/м²", quote=""),
+            AnalysisItem(text="Белизна 146%", quote="Белизна не ниже 146%"),
+        ],
+        documents=[AnalysisItem(text="Сертификат соответствия", quote="")],
+        delivery=[AnalysisItem(text="30 дней с подписания договора", quote="")],
         risks=[],
         missing=["Адрес поставки"],
     )
@@ -213,8 +221,14 @@ async def test_analysis_keeps_lot_text_as_data(
 
     assert response.status_code == 200
     analysis = response.json()["analysis"]
-    assert analysis["requirements"] == ["Плотность 80 г/м²"]
-    assert analysis["documents"] == ["Сертификат соответствия"]
+    assert analysis["requirements"] == [
+        {"text": "Плотность 80 г/м²", "quote": "плотность 80 г/м²", "found": True},
+        {"text": "Белизна 146%", "quote": None, "found": False},
+    ]
+    assert analysis["documents"] == [
+        {"text": "Сертификат соответствия", "quote": None, "found": False}
+    ]
+    assert "дословную цитату" in call_system(llm)
     assert analysis["with_spec"] is True
     call = llm.calls[0]
     assert call.response_schema is TenderAnalysis

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { gather, MAX_GUESTS } from "./guests";
+import { gather, lastMessage, MAX_GUESTS } from "./guests";
 
 const NOW = new Date("2026-12-22T12:00:00Z").getTime();
 
@@ -42,6 +42,16 @@ describe("gather", () => {
     const old = { last_message_at: "2026-12-19T12:00:00Z" };
     const crowd = gather([row("a", old), row("b", { ...old, waiting: true })], NOW);
     expect(crowd.guests.map((guest) => guest.id)).toEqual(["b"]);
+  });
+
+  it("в демо отсчитывает сутки от последнего сообщения", () => {
+    const rows = [
+      row("a", { last_message_at: "2026-12-10T12:00:00Z" }),
+      row("b", { last_message_at: "2026-12-10T02:00:00Z" }),
+      row("c", { last_message_at: "2026-12-01T12:00:00Z" }),
+    ];
+    expect(gather(rows, lastMessage(rows)).guests.map((guest) => guest.id)).toEqual(["a", "b"]);
+    expect(lastMessage([])).toBeUndefined();
   });
 
   it("считает всех, а фигурок рисует ограниченное число, ждущих — первыми", () => {

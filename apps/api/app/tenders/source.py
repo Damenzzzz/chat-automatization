@@ -25,8 +25,9 @@ ANNOUNCE_URL = "https://goszakup.gov.kz/ru/announce/index/{trd_buy_id}"
 # (диапазон или список, префикс или точный код) схема не описывает.
 OPEN_LOT_STATUS_IDS: tuple[int, ...] = ()
 # Порядок выдачи не описан: без нижней границы первые страницы могут занять старые лоты.
-# Открытый диапазон «с даты» в indexDate и pageInfo в extensions взяты из работающих
-# сторонних клиентов портала, в схеме их нет.
+# Открытый диапазон «с даты» в indexDate взят из работающих сторонних клиентов портала,
+# в схеме его нет. extensions.pageInfo (hasNextPage, lastId) описан на странице
+# goszakup.gov.kz/ru/developer/ows_v3.
 LOOKBACK = timedelta(days=60)
 
 PAGE_SIZE = 100
@@ -39,10 +40,12 @@ CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 LOTS_QUERY = """
 query($filter: LotsFiltersInput, $limit: Int, $after: Int) {
   Lots(filter: $filter, limit: $limit, after: $after) {
-    id lotNumber nameRu nameKz descriptionRu count amount customerBin customerNameRu
-    trdBuyNumberAnno trdBuyId plnPointKatoList refLotStatusId
+    id lotNumber nameRu nameKz descriptionRu descriptionKz count amount customerBin
+    customerNameRu customerNameKz trdBuyNumberAnno trdBuyId plnPointKatoList refLotStatusId
+    isDeleted
     RefLotsStatus { nameRu }
     RefTradeMethods { nameRu }
+    RefBuyTradeMethods { nameRu }
     Files { nameRu originalName filePath }
     TrdBuy { publishDate startDate endDate refBuyStatusId RefBuyStatus { nameRu } }
   }
@@ -156,6 +159,8 @@ def parse_lot(raw: dict[str, Any]) -> PortalLot | None:
     lot_id = raw.get("id")
     if not isinstance(lot_id, int) or isinstance(lot_id, bool):
         return None
+    if raw.get("isDeleted") == 1:
+        return None
     title = clean(raw.get("nameRu"), 1000) or clean(raw.get("nameKz"), 1000)
     if title is None:
         return None
@@ -179,13 +184,15 @@ def parse_lot(raw: dict[str, Any]) -> PortalLot | None:
         title=title,
         lot_number=clean(raw.get("lotNumber"), 64),
         announce_number=clean(raw.get("trdBuyNumberAnno"), 64),
-        description=clean(raw.get("descriptionRu"), 20_000),
-        customer_name=clean(raw.get("customerNameRu"), 500),
+        description=clean(raw.get("descriptionRu"), 20_000)
+        or clean(raw.get("descriptionKz"), 20_000),
+        customer_name=clean(raw.get("customerNameRu"), 500)
+        or clean(raw.get("customerNameKz"), 500),
         customer_bin=clean(raw.get("customerBin"), 12),
         amount_kzt=tenge(raw.get("amount")),
         quantity=quantity(raw.get("count")),
         kato=kato,
-        method=ref_name(raw.get("RefTradeMethods")),
+        method=ref_name(raw.get("RefBuyTradeMethods")) or ref_name(raw.get("RefTradeMethods")),
         portal_status=ref_name(raw.get("RefLotsStatus")) or ref_name(buy.get("RefBuyStatus")),
         deadline_at=portal_time(buy.get("endDate")),
         published_at=portal_time(buy.get("publishDate")),
@@ -208,11 +215,22 @@ def lots_filter(query: SourceQuery) -> dict[str, Any]:
     return result
 
 
-def has_next(body: dict[str, Any], full_page: bool) -> bool:
+def page_info(body: dict[str, Any]) -> dict[str, Any]:
     extensions = body.get("extensions")
     info = extensions.get("pageInfo") if isinstance(extensions, dict) else None
-    known = info.get("hasNextPage") if isinstance(info, dict) else None
+    return info if isinstance(info, dict) else {}
+
+
+def has_next(body: dict[str, Any], full_page: bool) -> bool:
+    known = page_info(body).get("hasNextPage")
     return known if isinstance(known, bool) else full_page
+
+
+def last_id(body: dict[str, Any], ids: list[int]) -> int | None:
+    known = page_info(body).get("lastId")
+    if isinstance(known, int) and not isinstance(known, bool):
+        return known
+    return ids[-1] if ids else None
 
 
 class GoszakupSource:
@@ -291,9 +309,10 @@ class GoszakupSource:
                     lot = parse_lot(raw)
                     if lot is not None:
                         found.setdefault(lot.external_id, lot)
-                if not has_next(body, len(page) >= self.page_size) or not ids or ids[-1] == after:
+                cursor = last_id(body, ids)
+                if not has_next(body, len(page) >= self.page_size) or cursor in (None, after):
                     break
-                after = ids[-1]
+                after = cursor
             else:
                 log.warning("tenders.source_truncated", pages=self.max_pages, found=len(found))
         return list(found.values())
