@@ -38,7 +38,7 @@ function Hero({ data }: { data: Schemas["BalanceOut"] }) {
       <p
         className={cn(
           "display text-[3.25rem] leading-none break-words tnum sm:text-[4.5rem]",
-          empty && "text-alert",
+          empty && "text-steel",
         )}
       >
         {money(data.balance_kzt)}

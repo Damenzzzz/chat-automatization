@@ -58,21 +58,22 @@ export function LedgerHistory({ tenantId, admin = false }: { tenantId: string; a
           Здесь появятся пополнения и расход на ответы бота по дням.
         </Empty>
       )}
-      <div className="flex flex-col gap-5">
+      <div className="divide-y divide-line border-y border-line">
         {days.map((day) => (
-          <section key={day.key} aria-label={dayTitle(day.key)}>
-            <h3 className="font-sans text-sm font-semibold tracking-normal text-steel">
+          <section
+            key={day.key}
+            aria-label={dayTitle(day.key)}
+            className="grid gap-x-6 py-1 sm:grid-cols-[8.5rem_minmax(0,1fr)]"
+          >
+            <h3 className="pt-2.5 font-sans text-sm font-semibold tracking-normal text-ink">
               {dayTitle(day.key)}
             </h3>
-            <ul className="mt-1 divide-y divide-line">
+            <ul className="divide-y divide-line">
               {day.charges && (
                 <li className="flex items-baseline justify-between gap-3 py-2.5 text-sm">
-                  <p>
-                    Ответы бота{" "}
-                    <span className="text-steel tnum">
-                      {count(day.charges.count)}{" "}
-                      {plural(day.charges.count, "ответ", "ответа", "ответов")}
-                    </span>
+                  <p className="text-steel tnum">
+                    {count(day.charges.count)}{" "}
+                    {plural(day.charges.count, "ответ бота", "ответа бота", "ответов бота")}
                   </p>
                   <p className="font-medium whitespace-nowrap tnum">{money(day.charges.total)}</p>
                 </li>
