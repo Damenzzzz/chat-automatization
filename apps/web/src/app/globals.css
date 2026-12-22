@@ -18,6 +18,11 @@
   --color-sky: var(--sky);
   --color-sky-deep: var(--sky-deep);
   --color-sky-soft: var(--sky-soft);
+  --color-frame: var(--frame);
+  --color-frame-ink: var(--frame-ink);
+  --color-frame-muted: var(--frame-muted);
+  --color-frame-hover: var(--frame-hover);
+  --color-frame-line: var(--frame-line);
   --color-sun: var(--sun);
   --color-sun-soft: var(--sun-soft);
   --color-alert: var(--alert);
@@ -52,30 +57,38 @@
   --text-4xl--line-height: 4.5rem;
 
   --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 16px;
-  --radius-xl: 24px;
-  --radius-2xl: 36px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 28px;
+  --radius-2xl: 40px;
 }
 
 :root {
   color-scheme: light;
   --paper: #ffffff;
-  --canvas: #f3f5f8;
-  --mist: #edf1f5;
-  --haze: #e1e7ee;
-  --line: #dbe1e8;
-  --control: #8a94a6;
-  --steel: #525d73;
-  --ink: #13203b;
-  --ink-soft: #24345a;
-  --sky: #00b2cf;
-  --sky-deep: #00778b;
-  --sky-soft: #e0f5f8;
+  --canvas: #eaf4f6;
+  --mist: #e4eff2;
+  --haze: #d6e4e9;
+  --line: #d2e0e5;
+  --control: #7b8ba0;
+  --steel: #4a5871;
+  --ink: #14213d;
+  --ink-soft: #24356a;
+  --sky: #00afca;
+  --sky-deep: #006c82;
+  --sky-soft: #d5f1f6;
   --sun: #ffc629;
-  --sun-soft: #fff3cc;
-  --alert: #c0352b;
-  --alert-soft: #fdeeec;
+  --sun-soft: #fff0bd;
+  --alert: #b5283c;
+  --alert-soft: #fbe7ea;
+
+  /* Рамка кабинета: днём небо, ночью индиго. Время — по часам магазина. */
+  --frame: #00afca;
+  --frame-ink: #14213d;
+  --frame-muted: #14213ddb;
+  --frame-hover: #ffffff4d;
+  --frame-line: #14213d33;
+  --frame-focus: #14213d;
 }
 
 @layer base {
@@ -107,9 +120,10 @@
   h3,
   .display {
     font-family: var(--font-display);
-    font-variation-settings: "SHRP" 60;
-    font-weight: 600;
-    letter-spacing: -0.02em;
+    font-variation-settings: "SHRP" 100;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    text-wrap: balance;
   }
 
   a,
@@ -130,6 +144,19 @@
 
   .on-ink :focus-visible {
     outline-color: var(--sun);
+  }
+
+  .frame :focus-visible {
+    outline-color: var(--frame-focus);
+  }
+
+  [data-sky="night"] {
+    --frame: #1b2a6b;
+    --frame-ink: #ffffff;
+    --frame-muted: #cbd5f5;
+    --frame-hover: #ffffff1f;
+    --frame-line: #ffffff2e;
+    --frame-focus: #ffc629;
   }
 
   button:not(:disabled),
@@ -172,8 +199,23 @@
 
 @utility panel {
   background: var(--paper);
-  border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: 20px;
+}
+
+/* Войлочная кнопка: у неё есть толщина, при нажатии она проминается. */
+@utility plush {
+  box-shadow: inset 0 -3px 0 rgb(20 33 61 / 0.22);
+  transition:
+    transform 90ms ease-out,
+    box-shadow 90ms ease-out,
+    background-color 150ms ease;
+  &:active:not(:disabled) {
+    transform: translateY(2px);
+    box-shadow: inset 0 -1px 0 rgb(20 33 61 / 0.22);
+  }
+  &:disabled {
+    box-shadow: none;
+  }
 }
 
 @keyframes typing {
@@ -241,10 +283,10 @@
 }
 
 :root {
-  --night: #050b1a;
-  --night-2: #0a1530;
-  --glow: #3de0f5;
-  --teal: #19d3b0;
+  --night: #121c50;
+  --night-2: #1b2a6b;
+  --glow: #8fe6f2;
+  --teal: #8cc7a0;
 }
 
 @theme inline {

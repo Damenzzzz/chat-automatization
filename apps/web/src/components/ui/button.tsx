@@ -5,19 +5,19 @@ import type { ButtonHTMLAttributes, Ref } from "react";
 import { cn } from "@/lib/utils";
 
 export const buttonVariants = cva(
-  "inline-flex min-h-11 items-center justify-center gap-2 rounded-md border px-4 text-sm font-semibold transition-colors disabled:cursor-not-allowed sm:min-h-10 [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex min-h-11 items-center justify-center gap-2 rounded-md border px-4 text-sm font-semibold plush disabled:cursor-not-allowed sm:min-h-10 [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
         primary:
-          "border-transparent bg-sky text-ink hover:bg-[#2cc4dc] disabled:bg-haze disabled:text-steel",
+          "border-transparent bg-sky text-ink hover:bg-[#1fc0d9] disabled:bg-haze disabled:text-steel",
         secondary:
           "border-line bg-paper text-ink hover:border-control hover:bg-mist disabled:border-line disabled:text-steel",
         dark: "border-ink bg-ink text-paper hover:bg-ink-soft disabled:border-haze disabled:bg-haze disabled:text-steel",
-        glow: "border-transparent bg-gradient-to-r from-glow to-sky text-ink shadow-[0_0_30px_rgb(61_224_245/0.4)] transition-[box-shadow,transform] hover:-translate-y-0.5 hover:shadow-[0_0_50px_rgb(61_224_245/0.65)] disabled:opacity-60",
-        glass:
-          "border-white/15 bg-white/5 text-paper backdrop-blur hover:border-white/30 hover:bg-white/10 disabled:opacity-60",
-        ghost: "border-transparent bg-transparent text-ink hover:bg-haze disabled:text-steel",
+        glow: "border-transparent bg-sun text-ink hover:bg-[#ffd451] disabled:opacity-60",
+        glass: "border-transparent bg-paper text-ink hover:bg-mist disabled:opacity-60",
+        ghost:
+          "border-transparent bg-transparent text-ink shadow-none hover:bg-haze disabled:text-steel",
         danger:
           "border-alert bg-paper text-alert hover:bg-alert-soft disabled:border-line disabled:text-steel",
         onInk: "border-sun bg-sun text-ink hover:bg-[#ffd451] disabled:bg-haze disabled:text-steel",

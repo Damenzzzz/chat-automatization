@@ -5,7 +5,7 @@ export function Mark({ className }: { className?: string }) {
     <svg viewBox="0 0 32 32" aria-hidden className={cn("size-8 shrink-0", className)}>
       <path
         d="M8 2h16a6 6 0 0 1 6 6v12a6 6 0 0 1-6 6H11l-6.2 4.6c-.6.5-1.3 0-1.3-.7V8A6 6 0 0 1 8 2z"
-        fill="var(--sky)"
+        fill="var(--paper)"
         stroke="var(--ink)"
         strokeWidth="1.6"
       />
