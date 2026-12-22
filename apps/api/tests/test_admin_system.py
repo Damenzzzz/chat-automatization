@@ -70,6 +70,9 @@ async def test_system_status_happy_path_and_no_secrets(
     assert body["postgres"]["db_size_bytes"] > 0
     head = ScriptDirectory.from_config(alembic_config()).get_current_head()
     assert body["postgres"]["migration_version"] == head
+    assert body["postgres"]["migration_version"] == (
+        ScriptDirectory.from_config(alembic_config()).get_current_head()
+    )
 
     assert body["redis"]["ok"] is True
     assert body["redis"]["latency_ms"] >= 0
