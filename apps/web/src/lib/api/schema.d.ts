@@ -2858,7 +2858,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "digest" | "stock" | "followup" | "lead_reminders" | "tenders";
+            kind: "digest" | "stock" | "followup" | "lead_reminders" | "tenders" | "booking_reminders";
             /** Title */
             title: string;
             /** Description */
@@ -2866,7 +2866,7 @@ export interface components {
             /** Enabled */
             enabled: boolean;
             /** Settings */
-            settings: components["schemas"]["DigestSettings"] | components["schemas"]["StockSettings"] | components["schemas"]["FollowupSettings"] | components["schemas"]["LeadReminderSettings"] | components["schemas"]["TenderSettings"];
+            settings: components["schemas"]["DigestSettings"] | components["schemas"]["StockSettings"] | components["schemas"]["FollowupSettings"] | components["schemas"]["LeadReminderSettings"] | components["schemas"]["TenderSettings"] | components["schemas"]["BookingReminderSettings"];
             /** Last Run At */
             last_run_at: string | null;
             last_run: components["schemas"]["RunOut"] | null;
@@ -2916,6 +2916,19 @@ export interface components {
         Body_upload_image_posts__post_id__image_upload_post: {
             /** File */
             file: string;
+        };
+        /** BookingReminderSettings */
+        BookingReminderSettings: {
+            /**
+             * Day Before
+             * @default true
+             */
+            day_before: boolean;
+            /**
+             * Hours Before
+             * @default 2
+             */
+            hours_before: number;
         };
         /** BulkIn */
         BulkIn: {
@@ -9607,7 +9620,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                kind: "digest" | "stock" | "followup" | "lead_reminders" | "tenders";
+                kind: "digest" | "stock" | "followup" | "lead_reminders" | "tenders" | "booking_reminders";
             };
             cookie?: {
                 satushy_access?: string | null;
@@ -9644,7 +9657,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                kind: "digest" | "stock" | "followup" | "lead_reminders" | "tenders";
+                kind: "digest" | "stock" | "followup" | "lead_reminders" | "tenders" | "booking_reminders";
             };
             cookie?: {
                 satushy_access?: string | null;
@@ -9681,7 +9694,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                kind: "digest" | "stock" | "followup" | "lead_reminders" | "tenders";
+                kind: "digest" | "stock" | "followup" | "lead_reminders" | "tenders" | "booking_reminders";
             };
             cookie?: {
                 satushy_access?: string | null;
@@ -9716,7 +9729,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                kind: "digest" | "stock" | "followup" | "lead_reminders" | "tenders";
+                kind: "digest" | "stock" | "followup" | "lead_reminders" | "tenders" | "booking_reminders";
             };
             cookie?: {
                 satushy_access?: string | null;
