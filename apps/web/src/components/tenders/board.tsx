@@ -38,7 +38,7 @@ function BoardCard({
       )}
       <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
         <span className="tnum">{money(tender.our_price_kzt ?? tender.amount_kzt)}</span>
-        <Deadline value={tender.deadline_at} className="text-xs" />
+        <Deadline value={tender.deadline_at} className="text-xs whitespace-normal" />
       </p>
       <label className="mt-2 block">
         <span className="sr-only">Этап лота «{tender.title}»</span>
