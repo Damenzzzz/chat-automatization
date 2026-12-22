@@ -23,6 +23,7 @@ from app.core.config import get_settings
 from app.core.poke import poke
 from app.core.queue import Queue
 from app.db.session import make_engine, tenant_session
+from app.marketing.optout import handle_campaign_opt_out
 from app.models import Channel, Conversation, Customer, Message, Tenant
 
 log = structlog.get_logger()
@@ -206,6 +207,21 @@ class Processor:
             for message in batch:
                 await self.outbound.acknowledge(channel.id, message)
             merged = merge_messages(batch)
+            if not merged.media and await handle_campaign_opt_out(
+                channel,
+                conversation_id,
+                merged.text,
+                merged.external_id,
+                merged.customer_external_id,
+                self.outbound,
+            ):
+                await self.finish_batch(channel, key, len(raw))
+                log.info(
+                    "campaign.opt_out",
+                    channel_id=channel_id,
+                    conversation_id=str(conversation_id),
+                )
+                return "done"
             turn = await self.agent.run(
                 tenant_id=channel.tenant_id,
                 conversation_id=conversation_id,

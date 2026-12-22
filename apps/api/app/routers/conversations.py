@@ -127,6 +127,8 @@ class CustomerOut(BaseModel):
     lang: str | None
     note: str | None
     tags: list[str]
+    marketing_opt_out: bool
+    marketing_opt_out_at: datetime | None
     first_seen_at: datetime
     dialogs: int
     leads: list[LeadBrief]
@@ -484,6 +486,8 @@ async def customer_out(db: AsyncSession, customer_id: uuid.UUID) -> CustomerOut:
         lang=customer.lang,
         note=customer.note,
         tags=customer.tags,
+        marketing_opt_out=customer.marketing_opt_out,
+        marketing_opt_out_at=customer.marketing_opt_out_at,
         first_seen_at=customer.created_at,
         dialogs=int(dialogs or 0),
         leads=[

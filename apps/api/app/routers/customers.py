@@ -66,6 +66,8 @@ class CustomerConversationBrief(BaseModel):
 
 class CustomerDetail(CustomerRow):
     first_seen_at: datetime
+    marketing_opt_out: bool
+    marketing_opt_out_at: datetime | None
     conversations: list[CustomerConversationBrief]
     leads: list[LeadBrief]
 
@@ -287,6 +289,8 @@ async def customer_detail(db: AsyncSession, customer_id: uuid.UUID) -> CustomerD
     return CustomerDetail(
         **customer_row(row).model_dump(),
         first_seen_at=customer.created_at,
+        marketing_opt_out=customer.marketing_opt_out,
+        marketing_opt_out_at=customer.marketing_opt_out_at,
         conversations=[
             CustomerConversationBrief(
                 id=conv_id,
