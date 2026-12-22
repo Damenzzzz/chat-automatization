@@ -79,7 +79,16 @@ export function TenderResults() {
       <FormError error={exportError} />
       {isLoading && !data && <Loading />}
       {error ? <LoadError error={error} retry={() => void mutate()} /> : null}
-      {data && (
+      {data && data.decided === 0 && (
+        <div className="panel p-5 sm:p-7">
+          <Empty title="Итогов пока нет">
+            Когда лот закончится, переведите его в «Выиграли» или «Не выиграли» и запишите сумму или
+            причину. Сейчас в работе: готовите {count(data.preparing)}, заявок подано{" "}
+            {count(data.submitted)}.
+          </Empty>
+        </div>
+      )}
+      {data && data.decided > 0 && (
         <>
           <section
             aria-label="Итоги за период"
@@ -107,32 +116,25 @@ export function TenderResults() {
               />
             </dl>
           </section>
-          {data.decided === 0 ? (
-            <Empty title="Итогов пока нет">
-              Когда лот закончится, переведите его в «Выиграли» или «Не выиграли» и запишите сумму
-              или причину.
-            </Empty>
-          ) : (
-            data.reasons.length > 0 && (
-              <Section title="Почему не выиграли">
-                <ol className="flex flex-col gap-3">
-                  {data.reasons.map((item) => (
-                    <li key={item.reason}>
-                      <div className="flex items-baseline justify-between gap-4 text-sm">
-                        <span className="min-w-0 wrap-anywhere">{item.reason}</span>
-                        <span className="text-steel tnum">{count(item.count)}</span>
-                      </div>
-                      <div aria-hidden className="mt-1 h-1 rounded-sm bg-haze">
-                        <div
-                          className="h-full rounded-sm bg-sun"
-                          style={{ width: `${(item.count / topReason) * 100}%` }}
-                        />
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-              </Section>
-            )
+          {data.reasons.length > 0 && (
+            <Section title="Почему не выиграли">
+              <ol className="flex flex-col gap-3">
+                {data.reasons.map((item) => (
+                  <li key={item.reason}>
+                    <div className="flex items-baseline justify-between gap-4 text-sm">
+                      <span className="min-w-0 wrap-anywhere">{item.reason}</span>
+                      <span className="text-steel tnum">{count(item.count)}</span>
+                    </div>
+                    <div aria-hidden className="mt-1 h-1 rounded-sm bg-haze">
+                      <div
+                        className="h-full rounded-sm bg-sun"
+                        style={{ width: `${(item.count / topReason) * 100}%` }}
+                      />
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </Section>
           )}
         </>
       )}

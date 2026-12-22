@@ -64,6 +64,18 @@ const DEADLINE = new Intl.DateTimeFormat("ru-RU", {
   minute: "2-digit",
 });
 
+const VALID = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: "UTC",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
+
+/** Срок действия документа — дата без времени: «25 декабря 2026 г.». */
+export function validDate(value: string): string {
+  return VALID.format(new Date(value.slice(0, 10)));
+}
+
 /** Дата приёма заявок по Алматы: «24 дек., 20:18». */
 export function deadlineDate(value: string): string {
   return DEADLINE.format(new Date(value));

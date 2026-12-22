@@ -13,6 +13,7 @@ import {
   scaled,
   splitWords,
   timeLeft,
+  validDate,
   validBin,
   withDocuments,
   type CalcDraft,
@@ -50,6 +51,8 @@ describe("tender math", () => {
     expect(timeLeft("2026-12-22T05:00:00Z", NOW)).toMatchObject({ over: true, urgent: false });
     expect(timeLeft(null, NOW)).toBeNull();
     expect(deadlineDate("2026-12-24T15:18:00Z")).toMatch(/24 дек.*20:18/);
+    expect(validDate("2026-12-25")).toMatch(/^25 декабря 2026/);
+    expect(validDate("2026-12-25T00:00:00Z")).toMatch(/^25 декабря 2026/);
   });
 
   it("дописывает документы в чек-лист без повторов", () => {

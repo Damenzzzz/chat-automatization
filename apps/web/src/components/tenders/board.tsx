@@ -37,9 +37,13 @@ function BoardCard({
     >
       <div className="flex items-start justify-between gap-3">
         <DeadlineFigure value={tender.deadline_at} now={now} size="sm" />
-        <span className="display text-right text-base whitespace-nowrap tnum">
-          {money(tender.our_price_kzt ?? tender.amount_kzt)}
-        </span>
+        {tender.our_price_kzt === null && tender.amount_kzt === null ? (
+          <span className="text-xs text-steel">Сумма не указана</span>
+        ) : (
+          <span className="display text-right text-base whitespace-nowrap tnum">
+            {money(tender.our_price_kzt ?? tender.amount_kzt)}
+          </span>
+        )}
       </div>
       <Link
         href={`/tenders?id=${tender.id}`}
@@ -109,7 +113,7 @@ export function TenderBoard() {
         Лоты в работе по этапам. Этап меняется прямо в карточке.
       </p>
       <div
-        className="relative -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 sm:-mx-8 sm:px-8"
+        className="relative -mx-4 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 pb-3 sm:-mx-8 sm:scroll-px-8 sm:px-8"
         tabIndex={0}
         aria-label="Доска этапов, листается вбок"
       >

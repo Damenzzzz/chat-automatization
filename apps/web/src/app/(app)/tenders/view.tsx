@@ -220,8 +220,17 @@ export function TendersView() {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const addButton = useRef<HTMLButtonElement>(null);
   const source = useSWR("/tenders/source", () => unwrap(api.GET("/tenders/source")));
+  const tabs = useRef<HTMLElement>(null);
 
   useEffect(() => () => clearTimeout(timer.current), []);
+
+  useEffect(() => {
+    const strip = tabs.current;
+    const active = strip?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (strip && active && strip.scrollWidth > strip.clientWidth) {
+      strip.scrollLeft = active.offsetLeft - strip.offsetLeft - 16;
+    }
+  }, [view, id]);
 
   if (id) return <TenderCard id={id} analysis={Boolean(source.data?.analysis)} />;
 
@@ -255,6 +264,7 @@ export function TendersView() {
       </PageHeader>
       {source.error ? <LoadError error={source.error} retry={() => void source.mutate()} /> : null}
       <nav
+        ref={tabs}
         aria-label="Разделы закупок"
         className="relative mb-6 flex gap-5 border-b border-line max-sm:-mx-4 max-sm:[scrollbar-width:none] max-sm:overflow-x-auto max-sm:px-4"
       >

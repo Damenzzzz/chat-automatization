@@ -11,12 +11,11 @@ import { Notice } from "@/components/ui/notice";
 import { FormError, LoadError, Loading, Section } from "@/components/ui/page";
 import { api } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
-import { fullDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { DOCUMENT_ACCEPT, downloadFile, uploadDocument, type TenderDocument } from "./files";
 import { type Tender } from "./forms";
-import { DOCUMENT_WARNINGS, fileSize, type ChecklistItem } from "./tender-math";
+import { DOCUMENT_WARNINGS, fileSize, validDate, type ChecklistItem } from "./tender-math";
 
 type Patch = { checklist: ChecklistItem[] };
 
@@ -29,7 +28,7 @@ export function DocumentBadge({ document }: { document: TenderDocument }) {
         <span className="wrap-anywhere">{document.title}</span>
       </span>
       {document.valid_until && (
-        <span className="tnum">действует до {fullDate(document.valid_until)}</span>
+        <span className="tnum">действует до {validDate(document.valid_until)}</span>
       )}
       {warning && (
         <span
@@ -108,7 +107,7 @@ function AttachForm({
           {library.data.map((document) => (
             <option key={document.id} value={document.id}>
               {document.title}
-              {document.valid_until ? ` · до ${fullDate(document.valid_until)}` : ""}
+              {document.valid_until ? `, до ${validDate(document.valid_until)}` : ""}
             </option>
           ))}
         </SelectField>
