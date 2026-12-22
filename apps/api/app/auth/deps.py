@@ -103,17 +103,21 @@ def require_role(*roles: str) -> Callable[[Principal], Awaitable[Principal]]:
     return dependency
 
 
+def impersonation_audit(principal: Principal, request: Request) -> AuditLog | None:
+    if not principal.actor_id or request.method in SAFE_METHODS:
+        return None
+    return AuditLog(
+        tenant_id=principal.tenant_id,
+        actor_id=principal.actor_id,
+        action=f"{request.method} {request.url.path}",
+        details={"impersonation": True},
+    )
+
+
 async def tenant_db(principal: CurrentUser, request: Request) -> AsyncIterator[AsyncSession]:
     async with tenant_session(principal.tenant_id) as session:
-        if principal.actor_id and request.method not in SAFE_METHODS:
-            session.add(
-                AuditLog(
-                    tenant_id=principal.tenant_id,
-                    actor_id=principal.actor_id,
-                    action=f"{request.method} {request.url.path}",
-                    details={"impersonation": True},
-                )
-            )
+        if audit := impersonation_audit(principal, request):
+            session.add(audit)
         yield session
 
 

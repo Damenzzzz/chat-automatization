@@ -282,16 +282,15 @@ class ToolBox:
     async def find(
         self, query: str, filters: ProductFilters, *, record: bool = False
     ) -> list[ProductHit]:
-        async with tenant_session(self.tenant_id) as session:
-            found = await search_products(
-                session,
-                query,
-                filters,
-                ml=self.ml,
-                lang=self.lang,
-                conversation_id=self.conversation_id,
-                record=record,
-            )
+        found = await search_products(
+            self.tenant_id,
+            query,
+            filters,
+            ml=self.ml,
+            lang=self.lang,
+            conversation_id=self.conversation_id,
+            record=record,
+        )
         return found.items
 
     async def get_product(self, sku: str) -> ToolOutcome:
@@ -306,15 +305,14 @@ class ToolBox:
         return ToolOutcome({"product": _public(item)}, [item])
 
     async def search_kb(self, query: str) -> ToolOutcome:
-        async with tenant_session(self.tenant_id) as session:
-            found = await search_kb(
-                session,
-                query,
-                ml=self.ml,
-                lang=self.lang,
-                conversation_id=self.conversation_id,
-                record=not self.sandbox,
-            )
+        found = await search_kb(
+            self.tenant_id,
+            query,
+            ml=self.ml,
+            lang=self.lang,
+            conversation_id=self.conversation_id,
+            record=not self.sandbox,
+        )
         items = [kb_item(hit) for hit in found.items]
         return ToolOutcome({"articles": [_public(i) for i in items]}, items)
 

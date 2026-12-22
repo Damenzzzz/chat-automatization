@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any
 
 from app.core.logging import configure_logging
-from app.db.session import tenant_session
 from app.search import search_kb, search_products
 from app.search.evaluation import threshold_rows
 from app.seed import DEMO_TENANT_ID
@@ -20,8 +19,7 @@ GRID = (0.001, 0.003, 0.01, 0.02, 0.03, 0.05, 0.1, 0.2, 0.3, 0.5)
 async def product_scores(queries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     rows = []
     for item in queries:
-        async with tenant_session(DEMO_TENANT_ID) as session:
-            found = await search_products(session, item["query"], limit=5, record=False)
+        found = await search_products(DEMO_TENANT_ID, item["query"], limit=5, record=False)
         expected = set(item.get("expected", []))
         relevant = [h.score for h in found.items if h.sku in expected and h.score is not None]
         rows.append(
@@ -40,8 +38,7 @@ async def product_scores(queries: list[dict[str, Any]]) -> list[dict[str, Any]]:
 async def kb_scores(queries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     rows = []
     for item in queries:
-        async with tenant_session(DEMO_TENANT_ID) as session:
-            found = await search_kb(session, item["query"], limit=3, record=False)
+        found = await search_kb(DEMO_TENANT_ID, item["query"], limit=3, record=False)
         expected = set(item["expected"])
         relevant = [h.score for h in found.items if h.source in expected and h.score is not None]
         rows.append(

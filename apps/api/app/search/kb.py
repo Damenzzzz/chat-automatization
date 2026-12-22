@@ -1,24 +1,23 @@
-import asyncio
 import time
 import uuid
 
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog.embedding_text import kb_text
 from app.core.config import get_settings
-from app.mlclient import MLError, get_ml_client
+from app.db.session import tenant_session
+from app.mlclient import get_ml_client
 from app.models import KbChunk
 from app.search.candidates import enable_iterative_scan, fts_kb, vector_kb
 from app.search.fusion import rrf
 from app.search.lang import detect_lang
 from app.search.log import record_search
-from app.search.products import current_tenant, log, rerank
+from app.search.ml import embed_query, rerank
 from app.search.types import KbHit, SearchML, SearchResult
 
 
 async def search_kb(
-    session: AsyncSession,
+    tenant_id: uuid.UUID,
     query: str,
     *,
     ml: SearchML | None = None,
@@ -30,25 +29,18 @@ async def search_kb(
     started = time.perf_counter()
     settings = get_settings()
     ml = ml or get_ml_client()
-    tenant_id = await current_tenant(session)
     lists: dict[str, list[uuid.UUID]] = {}
-    embedding = asyncio.ensure_future(ml.embed([query], "query"))
-    try:
+    vector = await embed_query(ml, query)
+    async with tenant_session(tenant_id) as session:
         lists["fts"] = await fts_kb(session, tenant_id, query, settings.search_candidates)
-    except BaseException:
-        embedding.cancel()
-        raise
-    try:
-        [vector] = await embedding
-    except MLError as exc:
-        log.warning("search.embed_failed", error=str(exc))
-    else:
-        await enable_iterative_scan(session, settings.search_ef_search)
-        lists["vector"] = await vector_kb(session, tenant_id, vector, settings.search_candidates)
-    fused = rrf(lists, settings.search_rrf_k)[: settings.search_rerank_top]
-
-    rows = await session.scalars(select(KbChunk).where(KbChunk.id.in_([f.id for f in fused])))
-    chunks = {c.id: c for c in rows}
+        if vector is not None:
+            await enable_iterative_scan(session, settings.search_ef_search)
+            lists["vector"] = await vector_kb(
+                session, tenant_id, vector, settings.search_candidates
+            )
+        fused = rrf(lists, settings.search_rrf_k)[: settings.search_rerank_top]
+        rows = await session.scalars(select(KbChunk).where(KbChunk.id.in_([f.id for f in fused])))
+        chunks = {c.id: c for c in rows}
     pool = [f for f in fused if f.id in chunks]
     scores = await rerank(ml, query, [kb_text(chunks[f.id].title, chunks[f.id].text) for f in pool])
     ranked = [(f, scores[i] if scores else None) for i, f in enumerate(pool)]
@@ -72,16 +64,17 @@ async def search_kb(
     lang = lang or detect_lang(query)
     latency_ms = round((time.perf_counter() - started) * 1000)
     if record:
-        await record_search(
-            session,
-            tenant_id,
-            kind="kb",
-            query=query,
-            lang=lang,
-            items=items,
-            latency_ms=latency_ms,
-            conversation_id=conversation_id,
-        )
+        async with tenant_session(tenant_id) as session:
+            await record_search(
+                session,
+                tenant_id,
+                kind="kb",
+                query=query,
+                lang=lang,
+                items=items,
+                latency_ms=latency_ms,
+                conversation_id=conversation_id,
+            )
     return SearchResult(
         items=items,
         lang=lang,
