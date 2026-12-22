@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import useSWR from "swr";
 
 import { useSession } from "@/components/shell/session";
@@ -20,6 +20,8 @@ import {
 } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
 import { apiMessage, unwrap } from "@/lib/api/errors";
+import { count, plural } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 const PATH = "/integrations/webhook";
 const HISTORY = "/integrations/webhook/deliveries";
@@ -46,7 +48,7 @@ const SIGNATURE_EXAMPLE = `время = заголовок("X-Satushy-Timestamp"
 если не constant_time_equal(ожидание, подпись): отклонить`;
 
 function deliveryText(delivery: Schemas["WebhookTest"]) {
-  const code = delivery.status_code == null ? "" : ` · код ${delivery.status_code}`;
+  const code = delivery.status_code == null ? "" : `, код ${delivery.status_code}`;
   if (delivery.success) return `Доставлено${code}`;
   if (code) return `Не доставлено${code}`;
   return apiMessage(delivery.failure) ?? "Не удалось доставить";
@@ -62,29 +64,90 @@ function DeliveryJournal({
   retry: () => void;
 }) {
   return (
-    <Section title="Последние доставки">
+    <Section
+      title="Журнал доставок"
+      description="Последние отправки на ваш адрес. Если строка красная, получатель не принял заявку."
+    >
       {error ? (
         <LoadError error={error} retry={retry} />
       ) : !rows ? (
         <Loading />
       ) : rows.length === 0 ? (
         <Empty title="Доставок пока нет">
-          Сохраните адрес и нажмите «Проверить», чтобы увидеть результат здесь.
+          Сохраните адрес и нажмите «Отправить проверку», чтобы увидеть результат здесь.
         </Empty>
       ) : (
-        <ul className="divide-y divide-line">
+        <ul aria-label="Журнал доставок" className="divide-y divide-line">
           {rows.map((row) => (
-            <li key={row.id} className="grid gap-0.5 py-3 text-sm sm:grid-cols-3 sm:gap-3">
+            <li
+              key={row.id}
+              className="grid grid-cols-[0.625rem_minmax(0,1fr)] items-baseline gap-x-3 gap-y-0.5 py-3 text-sm sm:grid-cols-[0.625rem_9rem_12rem_minmax(0,1fr)]"
+            >
+              <span
+                aria-hidden
+                className={cn("size-2.5 rounded-full", row.success ? "bg-sky" : "bg-alert")}
+              />
               <time dateTime={row.created_at} className="text-steel tnum">
                 {DATE.format(new Date(row.created_at))}
               </time>
-              <span>{EVENT_NAMES[row.event]}</span>
-              <span className={row.success ? "text-ink" : "text-alert"}>{deliveryText(row)}</span>
+              <span className="max-sm:col-start-2">{EVENT_NAMES[row.event]}</span>
+              <span
+                className={cn(
+                  "max-sm:col-start-2",
+                  row.success ? "text-ink" : "font-medium text-alert",
+                )}
+              >
+                {deliveryText(row)}
+              </span>
             </li>
           ))}
         </ul>
       )}
     </Section>
+  );
+}
+
+type Webhook = Schemas["WebhookOut"];
+
+export function webhookState(config: Webhook | null | undefined): {
+  tone: "off" | "paused" | "error" | "ok" | "waiting";
+  text: string;
+} {
+  if (!config) return { tone: "off", text: "Не настроен" };
+  if (!config.is_active) return { tone: "paused", text: "Выключен" };
+  if (config.last_success === false || config.consecutive_failures > 0) {
+    const times = config.consecutive_failures;
+    return {
+      tone: "error",
+      text:
+        times > 1
+          ? `Не доставляется: ${count(times)} ${plural(times, "раз", "раза", "раз")} подряд`
+          : "Последняя доставка не прошла",
+    };
+  }
+  if (config.last_success && config.last_delivery_at) {
+    return {
+      tone: "ok",
+      text: `Работает, последняя доставка ${DATE.format(new Date(config.last_delivery_at))}`,
+    };
+  }
+  return { tone: "waiting", text: "Сохранён, доставок ещё не было" };
+}
+
+const TONE = {
+  off: "border-2 border-control bg-paper",
+  paused: "bg-control",
+  error: "bg-alert",
+  ok: "bg-sky",
+  waiting: "bg-sun",
+};
+
+function Step({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="border-t border-line pt-5">
+      <h3 className="mb-3 text-base">{title}</h3>
+      {children}
+    </div>
   );
 }
 
@@ -182,63 +245,84 @@ function WebhookSettings({ readOnly }: { readOnly: boolean }) {
     }
   }
 
+  const state = webhookState(config);
+
   return (
     <>
-      <Section
-        title="Вебхук о заявках"
-        description="Отправляйте новые заявки и изменения статуса на свой адрес. Например, в amoCRM, Bitrix24 или Google Таблицы через сервис, который принимает вебхуки."
-      >
+      <section aria-labelledby="webhook-title" className="mb-4 panel p-5 sm:p-6">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
+          <h2 id="webhook-title" className="text-xl">
+            Заявки в вашу CRM
+          </h2>
+          {configRequest.data && (
+            <p
+              className={cn(
+                "flex items-center gap-2 text-sm",
+                state.tone === "error" ? "font-medium text-alert" : "text-ink",
+              )}
+            >
+              <span aria-hidden className={cn("size-2.5 rounded-full", TONE[state.tone])} />
+              {state.text}
+            </p>
+          )}
+        </div>
+        <p className="mt-1.5 max-w-2xl text-sm text-steel">
+          Как только бот оформит заявку или менеджер сменит её статус, Satushy сразу отправит её на
+          ваш адрес. Так заявки сами попадают в amoCRM, Bitrix24 или Google Таблицу через
+          сервис-посредник, например Make, — переносить их руками не нужно.
+        </p>
         {configRequest.error ? (
           <LoadError error={configRequest.error} retry={() => void configRequest.mutate()} />
         ) : !configRequest.data ? (
           <Loading />
         ) : (
-          <div ref={section} className="space-y-5">
+          <div ref={section} className="mt-5 max-w-2xl space-y-5">
             {readOnly && <Notice>В демо-магазине настройки доступны для чтения.</Notice>}
-            <form className="space-y-4" onSubmit={(event) => void save(event)}>
-              <TextField
-                label="Адрес вебхука"
-                placeholder="https://example.com/webhook"
-                type="url"
-                autoComplete="off"
-                maxLength={2048}
-                required
-                disabled={disabled}
-                value={form.url}
-                onChange={(event) => change({ url: event.target.value })}
-              />
-              <fieldset disabled={disabled}>
-                <legend className="text-sm font-medium">События</legend>
-                {EVENTS.map(({ value, label }) => (
-                  <label key={value} className="flex min-h-11 items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      className="size-4 accent-sky-deep"
-                      checked={form.events.includes(value)}
-                      onChange={(event) =>
-                        change({
-                          events: event.target.checked
-                            ? [...form.events, value]
-                            : form.events.filter((item) => item !== value),
-                        })
-                      }
-                    />
-                    {label}
-                  </label>
-                ))}
-              </fieldset>
-              <label className="flex min-h-11 items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  className="size-4 accent-sky-deep"
+            <Step title="Куда отправлять">
+              <form className="space-y-4" onSubmit={(event) => void save(event)}>
+                <TextField
+                  label="Адрес вебхука"
+                  hint="Его выдаёт ваша CRM или сервис-посредник в настройках входящих вебхуков."
+                  placeholder="https://example.com/webhook"
+                  type="url"
+                  autoComplete="off"
+                  maxLength={2048}
+                  required
                   disabled={disabled}
-                  checked={form.is_active}
-                  onChange={(event) => change({ is_active: event.target.checked })}
+                  value={form.url}
+                  onChange={(event) => change({ url: event.target.value })}
                 />
-                Вебхук включён
-              </label>
-              {!readOnly && (
-                <div className="flex flex-wrap gap-2">
+                <fieldset disabled={disabled}>
+                  <legend className="text-sm font-medium">Что отправлять</legend>
+                  {EVENTS.map(({ value, label }) => (
+                    <label key={value} className="flex min-h-11 items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        className="size-4 accent-sky-deep"
+                        checked={form.events.includes(value)}
+                        onChange={(event) =>
+                          change({
+                            events: event.target.checked
+                              ? [...form.events, value]
+                              : form.events.filter((item) => item !== value),
+                          })
+                        }
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </fieldset>
+                <label className="flex min-h-11 items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-sky-deep"
+                    disabled={disabled}
+                    checked={form.is_active}
+                    onChange={(event) => change({ is_active: event.target.checked })}
+                  />
+                  Вебхук включён
+                </label>
+                {!readOnly && (
                   <Button
                     type="submit"
                     loading={action === "save"}
@@ -246,67 +330,69 @@ function WebhookSettings({ readOnly }: { readOnly: boolean }) {
                   >
                     Сохранить
                   </Button>
-                  {config && (
+                )}
+              </form>
+              <div className="mt-3 space-y-3 empty:hidden">
+                {!confirming && <FormError error={error} />}
+                {saved && <Notice kind="success">Настройки сохранены</Notice>}
+              </div>
+            </Step>
+            {config && !readOnly && (
+              <Step title="Секрет подписи">
+                <p className="mb-3 text-sm text-steel">
+                  По нему ваша система поймёт, что заявка пришла от Satushy. Секрет показываем
+                  только сразу после выпуска: сохраните его у получателя.
+                </p>
+                <div className="space-y-3">
+                  {secret && (
+                    <>
+                      <CopyRow label="Секрет подписи, виден один раз" value={secret} secret />
+                      <Button variant="ghost" onClick={() => setSecret(null)}>
+                        Скрыть секрет
+                      </Button>
+                    </>
+                  )}
+                  <div className="flex flex-wrap gap-2">
                     <Button
                       variant="secondary"
-                      loading={action === "test"}
-                      disabled={disabled || draft !== null}
-                      onClick={() => void test()}
+                      disabled={disabled}
+                      onClick={(event) => {
+                        opener.current = event.currentTarget;
+                        setError(null);
+                        setConfirming("rotate");
+                      }}
                     >
-                      Проверить
+                      Выпустить новый секрет
                     </Button>
-                  )}
+                  </div>
                 </div>
-              )}
-            </form>
-            {!confirming && <FormError error={error} />}
-            {saved && <Notice kind="success">Настройки сохранены</Notice>}
-            {ping && (
-              <Notice kind={ping.success ? "success" : "error"}>{deliveryText(ping)}</Notice>
+              </Step>
             )}
             {config && !readOnly && (
-              <div className="space-y-3 border-t border-line pt-4">
-                {secret ? (
-                  <>
-                    <CopyRow label="Секрет подписи · виден один раз" value={secret} secret />
-                    <Button variant="ghost" onClick={() => setSecret(null)}>
-                      Скрыть секрет
-                    </Button>
-                  </>
-                ) : (
-                  <p className="text-sm text-steel">
-                    Секрет показывается при создании и при выпуске нового.
-                  </p>
+              <Step title="Проверка">
+                <p className="mb-3 text-sm text-steel">
+                  Отправим на адрес тестовое событие без данных покупателей и покажем, что ответил
+                  получатель.
+                </p>
+                <Button
+                  variant="secondary"
+                  loading={action === "test"}
+                  disabled={disabled || draft !== null}
+                  title={draft !== null ? "Сначала сохраните адрес" : undefined}
+                  onClick={() => void test()}
+                >
+                  Отправить проверку
+                </Button>
+                {ping && (
+                  <Notice kind={ping.success ? "success" : "error"} className="mt-3">
+                    {deliveryText(ping)}
+                  </Notice>
                 )}
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    variant="secondary"
-                    disabled={disabled}
-                    onClick={(event) => {
-                      opener.current = event.currentTarget;
-                      setError(null);
-                      setConfirming("rotate");
-                    }}
-                  >
-                    Выпустить новый секрет
-                  </Button>
-                  <Button
-                    variant="danger"
-                    disabled={disabled}
-                    onClick={(event) => {
-                      opener.current = event.currentTarget;
-                      setError(null);
-                      setConfirming("delete");
-                    }}
-                  >
-                    Удалить вебхук
-                  </Button>
-                </div>
-              </div>
+              </Step>
             )}
-            <details className="text-sm">
+            <details className="border-t border-line pt-3 text-sm">
               <summary className="flex min-h-11 cursor-pointer items-center font-medium text-sky-deep">
-                Какие данные отправляются и как проверить подпись
+                Для программиста: какие данные отправляются и как проверить подпись
               </summary>
               <p className="mb-2 text-steel">
                 В запросе приходят событие, магазин, товары и сумма в тенге, контакты покупателя,
@@ -317,9 +403,24 @@ function WebhookSettings({ readOnly }: { readOnly: boolean }) {
                 <code>{SIGNATURE_EXAMPLE}</code>
               </pre>
             </details>
+            {config && !readOnly && (
+              <div className="border-t border-line pt-4">
+                <Button
+                  variant="danger"
+                  disabled={disabled}
+                  onClick={(event) => {
+                    opener.current = event.currentTarget;
+                    setError(null);
+                    setConfirming("delete");
+                  }}
+                >
+                  Удалить вебхук
+                </Button>
+              </div>
+            )}
           </div>
         )}
-      </Section>
+      </section>
       <DeliveryJournal
         rows={history.data}
         error={history.error}
@@ -364,8 +465,18 @@ export function IntegrationsView() {
   const { me, isOwner } = useSession();
   return (
     <Page>
-      <PageHeader title="Интеграции" />
-      {!me ? <Loading /> : isOwner ? <WebhookSettings readOnly={me.demo} /> : null}
+      <PageHeader title="Интеграции">
+        Заявки из Satushy сами попадают в вашу CRM или таблицу.
+      </PageHeader>
+      {!me ? (
+        <Loading />
+      ) : isOwner ? (
+        <WebhookSettings readOnly={me.demo} />
+      ) : (
+        <Empty title="Интеграции настраивает владелец магазина">
+          Если заявки должны попадать в CRM, попросите владельца открыть этот раздел.
+        </Empty>
+      )}
     </Page>
   );
 }
