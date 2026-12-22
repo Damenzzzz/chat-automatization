@@ -69,7 +69,7 @@ export function ArticleCard({
       ) : (
         <>
           <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-            <h2 className="min-w-0 flex-1 basis-60 pt-2 text-base font-semibold break-words text-ink">
+            <h2 className="min-w-0 flex-1 basis-40 pt-2 text-base font-semibold break-words text-ink">
               {article.title ?? <span className="font-normal text-steel">Без заголовка</span>}
             </h2>
             {editable && (
@@ -100,7 +100,7 @@ export function ArticleCard({
                       className="px-3"
                     >
                       <Pencil aria-hidden />
-                      Изменить
+                      <span className="max-sm:sr-only">Изменить</span>
                     </Button>
                     <Button
                       variant="ghost"
