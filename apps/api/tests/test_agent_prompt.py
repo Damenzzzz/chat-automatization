@@ -52,6 +52,33 @@ def test_context_block_lists_language_and_prices() -> None:
     assert "Подсказка" in block
 
 
+SALON = ShopProfile(name="Айна", niche="Салон красоты и барбершоп", city="Астана")
+
+
+def test_service_business_books_instead_of_delivering() -> None:
+    prompt = system_prompt(SALON)
+    assert prompt.startswith(
+        "Ты — консультант компании «Айна» (Салон красоты и барбершоп, Астана)."
+    )
+    assert "время подтвердит менеджер" in " ".join(prompt.split())
+    assert "адрес и время доставки" not in prompt
+    assert "магазин" not in prompt
+    assert "адрес и время доставки" in system_prompt(PROFILE)
+
+
+def test_service_cards_do_not_mention_stock() -> None:
+    items = [
+        {"type": "product", "sku": None, "name": "Маникюр", "price": 8000, "stock": None},
+        {"type": "product", "sku": None, "name": "Педикюр", "price": 9000, "stock": 0},
+        {"type": "product", "sku": None, "name": "Укладка", "price": 7000, "recent": True},
+    ]
+    block = context_block(lang="ru", intent=None, slots=None, context=items, service=True)
+    assert "- «Маникюр» — 8 000 ₸\n" in block
+    assert "- «Педикюр» — 9 000 ₸, сейчас не оказывается" in block
+    assert "Услуги, о которых уже говорили" in block
+    assert "налич" not in block and "Товары" not in block
+
+
 def test_money() -> None:
     assert money(1234567) == "1 234 567 ₸"
 

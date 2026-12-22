@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.models import BotProfile, Tenant
+from app.niches import find_niche
 
 LANG_NAMES = {"ru": "русский", "kk": "казахский"}
 REPLY_LANG = {
@@ -28,6 +29,11 @@ class ShopProfile:
     rules: dict[str, Any] = field(default_factory=dict)
     languages: tuple[str, ...] = ("ru", "kk")
     version: int | None = None
+
+    @property
+    def service(self) -> bool:
+        niche = find_niche(self.niche)
+        return niche is not None and niche.service
 
 
 async def load_profile(session: AsyncSession, tenant_id: uuid.UUID) -> ShopProfile:
@@ -68,44 +74,77 @@ def _rule_lines(rules: dict[str, Any]) -> list[str]:
     return lines
 
 
+SHOP_LINES = {
+    "topic": "- Говори только о магазине: товары, наличие, цены, подбор, доставка, оплата, заказ."
+    " На посторонние темы вежливо откажи и предложи помочь с покупкой.",
+    "facts": "- Состав, размеры и другие свойства товара называй только по характеристикам"
+    " и описанию из данных. Нужного свойства там нет — скажи, что уточнишь у менеджера.",
+    "stock": "- Если остаток 0 — скажи, что товара нет в наличии, и предложи похожий.",
+    "missing": "- Если среди найденных товаров нет того, что просили, прямо скажи, что такого нет,"
+    " и предложи найденное как альтернативу. Не выдавай другой товар за запрошенный.",
+    "terms": "- Условия магазина (доставка, оплата, возврат, обмен, гарантия, сроки) называй"
+    " только по базе знаний. Если в ней нет ответа, не додумывай и не ссылайся на законы и общие"
+    " правила: скажи, что уточнишь у менеджера.",
+    "more": "- Нужен другой товар или подробности — вызови search_products, get_product"
+    " или search_kb.",
+    "lead": "- Для заказа собери товар, имя, телефон, адрес и время доставки и вызови create_lead.",
+}
+SERVICE_LINES = {
+    "topic": "- Говори только о компании: услуги, цены, специалисты, адрес, график, запись."
+    " На посторонние темы вежливо откажи и предложи помочь с услугой.",
+    "facts": "- Что входит в услугу, сколько она длится и кто её делает, называй только"
+    " по описанию из данных. Нужного там нет — скажи, что уточнишь у менеджера.",
+    "stock": "- Товары каталога — это услуги: про остаток и доставку не говори. Если остаток 0,"
+    " услуга сейчас не оказывается — предложи похожую.",
+    "missing": "- Если среди найденных услуг нет той, что просили, прямо скажи, что такой нет,"
+    " и предложи найденную как альтернативу. Не выдавай другую услугу за запрошенную.",
+    "terms": "- Условия компании (оплата, отмена и перенос записи, гарантия, сроки) называй"
+    " только по базе знаний. Если в ней нет ответа, не додумывай и не ссылайся на законы и общие"
+    " правила: скажи, что уточнишь у менеджера.",
+    "more": "- Нужна другая услуга или подробности — вызови search_products, get_product"
+    " или search_kb.",
+    "lead": "- Для записи собери услугу, имя, телефон и удобные день и время и вызови create_lead:"
+    " время передай в delivery_time, адрес — только для выезда к клиенту. Свободных окон ты"
+    " не видишь: не говори, что время свободно или запись подтверждена, — скажи, что время"
+    " подтвердит менеджер.",
+}
+
+
 def system_prompt(profile: ShopProfile) -> str:
     about = ", ".join(x for x in (profile.niche, profile.city) if x)
     address = profile.rules.get("address_form", "вы")
     languages = ", ".join(LANG_NAMES.get(code, code) for code in profile.languages)
+    lines = SERVICE_LINES if profile.service else SHOP_LINES
+    place = "компании" if profile.service else "магазина"
     parts = [
-        f"Ты — консультант магазина «{profile.name}»" + (f" ({about})" if about else "") + ".",
+        f"Ты — консультант {place} «{profile.name}»" + (f" ({about})" if about else "") + ".",
         f"Тон: {profile.tone or 'вежливый и дружелюбный, коротко и по делу'}.",
         f"Обращайся к покупателю на «{address}».",
     ]
     if profile.greeting:
         parts.append(f"Приветствие в начале диалога: {profile.greeting}")
     parts += [
-        f"Языки магазина: {languages}. Отвечай на языке покупателя — он указан в блоке"
+        f"Языки {place}: {languages}. Отвечай на языке покупателя — он указан в блоке"
         " «Данные для ответа».",
         "",
         "Правила:",
-        "- Говори только о магазине: товары, наличие, цены, подбор, доставка, оплата, заказ."
-        " На посторонние темы вежливо откажи и предложи помочь с покупкой.",
+        lines["topic"],
         "- Цены, остатки и артикулы бери только из блока «Данные для ответа» и из результатов"
         " инструментов. Никогда не придумывай цену; если её нет — скажи, что уточнишь"
         " у менеджера.",
-        "- Состав, размеры и другие свойства товара называй только по характеристикам и описанию"
-        " из данных. Нужного свойства там нет — скажи, что уточнишь у менеджера.",
+        lines["facts"],
         "- Суммы пиши в тенге со знаком ₸, например 24 000 ₸.",
-        "- Если остаток 0 — скажи, что товара нет в наличии, и предложи похожий.",
-        "- Если среди найденных товаров нет того, что просили, прямо скажи, что такого нет,"
-        " и предложи найденное как альтернативу. Не выдавай другой товар за запрошенный.",
-        "- Условия магазина (доставка, оплата, возврат, обмен, гарантия, сроки) называй только"
-        " по базе знаний. Если в ней нет ответа, не додумывай и не ссылайся на законы и общие"
-        " правила: скажи, что уточнишь у менеджера.",
-        "- Нужен другой товар или подробности — вызови search_products, get_product или search_kb.",
-        "- Для заказа собери товар, имя, телефон, адрес и время доставки и вызови create_lead.",
+        lines["stock"],
+        lines["missing"],
+        lines["terms"],
+        lines["more"],
+        lines["lead"],
         "- Просят живого человека или ты не можешь помочь — вызови handoff.",
         "- Отвечай коротко, 1–4 предложения, без таблиц и markdown.",
     ]
     shop_rules = _rule_lines(profile.rules)
     if shop_rules:
-        parts += ["", "Правила магазина:", *shop_rules]
+        parts += ["", f"Правила {place}:", *shop_rules]
     return "\n".join(parts)
 
 
@@ -117,10 +156,15 @@ def local_time(now: datetime | None = None) -> str:
     return f"{WEEKDAYS[moment.weekday()]}, {moment:%d.%m.%Y %H:%M}"
 
 
-def _product_line(item: dict[str, Any]) -> str:
+CATALOG_TITLE = "Товары из каталога (цены и остатки актуальные):"
+
+
+def _product_line(item: dict[str, Any], service: bool = False) -> str:
     price = money(item["price"]) if item.get("price") is not None else "цена не указана"
     stock = item.get("stock")
-    if stock is None:
+    if service:
+        availability = "сейчас не оказывается" if stock == 0 else ""
+    elif stock is None:
         availability = "наличие уточнить"
     elif stock > 0:
         availability = f"в наличии {stock} шт."
@@ -130,7 +174,7 @@ def _product_line(item: dict[str, Any]) -> str:
     mark = " (похожий товар в наличии)" if item.get("alternative") else ""
     if item.get("weak"):
         mark += " [?]"
-    line = f"- {sku}«{item['name']}»{mark} — {price}, {availability}"
+    line = f"- {sku}«{item['name']}»{mark} — " + ", ".join(x for x in (price, availability) if x)
     for label, key in (("Характеристики", "attributes"), ("Описание", "description")):
         if item.get(key):
             line = (line if line.endswith((".", "!", "?", "…")) else line + ".") + (
@@ -146,7 +190,11 @@ def context_block(
     slots: dict[str, Any] | None,
     context: list[dict[str, Any]],
     notes: list[str] | None = None,
+    service: bool = False,
 ) -> str:
+    def cards(items: list[dict[str, Any]]) -> list[str]:
+        return [_product_line(item, service) for item in items]
+
     lines = [
         "[Данные для ответа]",
         f"Отвечай на {REPLY_LANG.get(lang, 'русском')} языке ({lang}).",
@@ -162,11 +210,14 @@ def context_block(
     chunks = [c for c in context if c.get("type") == "kb"]
     leads = [c for c in context if c.get("type") == "lead"]
     if products:
-        lines += ["Товары из каталога (цены и остатки актуальные):", *map(_product_line, products)]
+        title = "Услуги (цены актуальные):" if service else CATALOG_TITLE
+        lines += [title, *cards(products)]
     if recent:
         lines += [
-            "Товары, о которых уже говорили в диалоге (цены и остатки актуальные):",
-            *map(_product_line, recent),
+            "Услуги, о которых уже говорили в диалоге (цены актуальные):"
+            if service
+            else "Товары, о которых уже говорили в диалоге (цены и остатки актуальные):",
+            *cards(recent),
         ]
     if chunks:
         lines.append("База знаний магазина:")
