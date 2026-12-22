@@ -145,7 +145,8 @@ describe("CustomersView", () => {
     renderCustomers();
     const table = await screen.findByRole("table", { name: "Покупатели" });
     expect(within(table).getByText("Айгерим")).toBeInTheDocument();
-    expect(within(table).getByText("2 · 32 000 ₸")).toBeInTheDocument();
+    expect(within(table).getByText("32 000 ₸")).toBeInTheDocument();
+    expect(within(table).getByText("2 заявки")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Скачать CSV" })).toHaveAttribute(
       "href",
       "/api/customers/export",
