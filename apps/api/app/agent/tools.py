@@ -1,5 +1,5 @@
 import uuid
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Any
 
@@ -9,6 +9,12 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.args import ARGS, MAX_QTY, explain
+from app.agent.booking import BookingTools
+from app.agent.items import DETAILS_LIMIT as DETAILS_LIMIT
+from app.agent.items import ToolOutcome as ToolOutcome
+from app.agent.items import clip as clip
+from app.agent.items import product_details as product_details
+from app.agent.items import product_item as product_item
 from app.agent.prompt import money
 from app.auth.identity import normalize_phone
 from app.catalog.normalize import name_hash, sku_norm
@@ -106,43 +112,6 @@ TOOLS = [
 ]
 
 
-DETAILS_LIMIT = 300
-
-
-def clip(value: str, limit: int = DETAILS_LIMIT) -> str:
-    value = " ".join(value.split())
-    return value if len(value) <= limit else value[: limit - 1].rstrip() + "…"
-
-
-def product_details(description: str | None, attributes: dict[str, Any] | None) -> dict[str, str]:
-    details: dict[str, str] = {}
-    pairs = [
-        f"{k}: {v}"
-        for k, v in (attributes or {}).items()
-        if (v.strip() if isinstance(v, str) else v not in (None, [], {}))
-    ]
-    if pairs:
-        details["attributes"] = clip("; ".join(pairs))
-    if description and description.strip():
-        details["description"] = clip(description)
-    return details
-
-
-def product_item(hit: ProductHit | Product) -> dict[str, Any]:
-    return {
-        "type": "product",
-        "id": str(hit.id),
-        "sku": hit.sku,
-        "sku_norm": sku_norm(hit.sku),
-        "name": hit.name,
-        "category": hit.category,
-        "price": hit.price,
-        "stock": hit.stock,
-        **product_details(hit.description, hit.attributes),
-        **({"weak": True} if isinstance(hit, ProductHit) and hit.weak else {}),
-    }
-
-
 def kb_item(hit: KbHit) -> dict[str, Any]:
     return {
         "type": "kb",
@@ -179,14 +148,6 @@ def _public(item: dict[str, Any]) -> dict[str, Any]:
         if k not in ("type", "id", "sku_norm")
         and (k not in ("sku", "category") or (isinstance(v, str) and v.strip()))
     }
-
-
-@dataclass
-class ToolOutcome:
-    result: dict[str, Any]
-    context: list[dict[str, Any]] = field(default_factory=list)
-    human_mode: bool = False
-    notes: list[str] = field(default_factory=list)
 
 
 MAX_ALTERNATIVES = 3
@@ -228,7 +189,7 @@ def _lead_outcome(lead: Lead, products: list[Product], *, repeated: bool) -> Too
 
 
 @dataclass
-class ToolBox:
+class ToolBox(BookingTools):
     tenant_id: uuid.UUID
     conversation_id: uuid.UUID
     ml: SearchML
@@ -282,16 +243,15 @@ class ToolBox:
     async def find(
         self, query: str, filters: ProductFilters, *, record: bool = False
     ) -> list[ProductHit]:
-        async with tenant_session(self.tenant_id) as session:
-            found = await search_products(
-                session,
-                query,
-                filters,
-                ml=self.ml,
-                lang=self.lang,
-                conversation_id=self.conversation_id,
-                record=record,
-            )
+        found = await search_products(
+            self.tenant_id,
+            query,
+            filters,
+            ml=self.ml,
+            lang=self.lang,
+            conversation_id=self.conversation_id,
+            record=record,
+        )
         return found.items
 
     async def get_product(self, sku: str) -> ToolOutcome:
@@ -306,15 +266,14 @@ class ToolBox:
         return ToolOutcome({"product": _public(item)}, [item])
 
     async def search_kb(self, query: str) -> ToolOutcome:
-        async with tenant_session(self.tenant_id) as session:
-            found = await search_kb(
-                session,
-                query,
-                ml=self.ml,
-                lang=self.lang,
-                conversation_id=self.conversation_id,
-                record=not self.sandbox,
-            )
+        found = await search_kb(
+            self.tenant_id,
+            query,
+            ml=self.ml,
+            lang=self.lang,
+            conversation_id=self.conversation_id,
+            record=not self.sandbox,
+        )
         items = [kb_item(hit) for hit in found.items]
         return ToolOutcome({"articles": [_public(i) for i in items]}, items)
 

@@ -1,16 +1,27 @@
 from app.models.automation import Automation, AutomationRun, Followup
 from app.models.billing import AuditLog, LedgerEntry, Notification, Payment, PricingSettings
+from app.models.booking import (
+    Appointment,
+    BookingSettings,
+    Staff,
+    StaffException,
+    StaffHours,
+    StaffService,
+)
 from app.models.catalog import CatalogSource, IngestJob, KbChunk, Product
 from app.models.conversation import Conversation, Customer, Lead, Message, SearchLog, Unanswered
 from app.models.integration import LeadWebhook, WebhookDelivery
-from app.models.marketing import Campaign, CampaignRecipient
+from app.models.marketing import Campaign, CampaignRecipient, MessageTemplate
+from app.models.post import Post
 from app.models.tenant import BotProfile, Channel, Tenant, User
 from app.models.tender import Tender, TenderDocument, TenderProfile, TenderSearch
 
 __all__ = [
+    "Appointment",
     "AuditLog",
     "Automation",
     "AutomationRun",
+    "BookingSettings",
     "BotProfile",
     "Campaign",
     "CampaignRecipient",
@@ -25,11 +36,17 @@ __all__ = [
     "LeadWebhook",
     "LedgerEntry",
     "Message",
+    "MessageTemplate",
     "Notification",
     "Payment",
+    "Post",
     "PricingSettings",
     "Product",
     "SearchLog",
+    "Staff",
+    "StaffException",
+    "StaffHours",
+    "StaffService",
     "Tenant",
     "Tender",
     "TenderDocument",

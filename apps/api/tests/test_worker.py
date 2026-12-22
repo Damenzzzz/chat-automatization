@@ -1,4 +1,5 @@
 import uuid
+from typing import Any
 
 import pytest
 from redis.asyncio import Redis
@@ -89,6 +90,38 @@ async def test_sweeper_requeues_stranded_buffer(
     assert await worker.sweep_inbox({}, stale_seconds=10_000) == 0
     assert await worker.sweep_inbox({}, stale_seconds=0) == 1
     assert queue.jobs[-1] == ("flush_customer", (str(tenant_id), str(channel_id), "abc", 4))
+
+
+class VanishingRedis:
+    def __init__(self, redis: Redis, vanish: str) -> None:
+        self.redis = redis
+        self.vanish = vanish
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.redis, name)
+
+    async def object(self, kind: str, name: str) -> Any:
+        if name == self.vanish:
+            await self.redis.delete(name)
+        return await self.redis.object(kind, name)
+
+
+async def test_sweeper_survives_buffer_flushed_during_scan(
+    owner_engine: AsyncEngine, redis: Redis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tenant_id, _ = await make_conversation(owner_engine)
+    channel_id = await make_channel(owner_engine, tenant_id)
+    queue = RecordingQueue()
+    monkeypatch.setattr(worker, "get_queue", lambda: queue)
+    monkeypatch.setattr(worker, "get_redis", lambda: VanishingRedis(redis, f"inbox:{channel_id}:a"))
+    pipe = redis.pipeline()
+    for key in ("a", "b"):
+        pipe.rpush(f"inbox:{channel_id}:{key}", "{}")
+        pipe.set(f"inbox-seq:{channel_id}:{key}", 1)
+    await pipe.execute()
+
+    assert await worker.sweep_inbox({}, stale_seconds=0) == 1
+    assert queue.jobs == [("flush_customer", (str(tenant_id), str(channel_id), "b", 1))]
 
 
 def test_worker_reports_health_often_enough_for_admin() -> None:

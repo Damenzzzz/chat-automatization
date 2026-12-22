@@ -15,6 +15,7 @@ Editor = Annotated[Principal, Depends(require_role("owner", "manager"))]
 
 class RowError(BaseModel):
     row: int | None
+    sheet: str | None = None
     reason: str
 
 

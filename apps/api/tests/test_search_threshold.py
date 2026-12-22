@@ -6,7 +6,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.agent.tools import product_item
 from app.agent.understand import Understanding
 from app.core.config import get_settings
-from app.db.session import tenant_session
 from app.llm.fake import FakeLLM
 from app.search import search_kb, search_products
 from app.search.types import ProductHit
@@ -51,9 +50,8 @@ def test_weak_needs_a_low_rerank_score() -> None:
 
 async def test_search_marks_unrelated_products(owner_engine: AsyncEngine) -> None:
     tenant_id = await make_shop(owner_engine, CATALOG, kb=KB)
-    async with tenant_session(tenant_id) as session:
-        found = await search_products(session, "чехол айфон", ml=FakeML(), record=False)
-        good = await search_products(session, "розовые пионы", ml=FakeML(), record=False)
+    found = await search_products(tenant_id, "чехол айфон", ml=FakeML(), record=False)
+    good = await search_products(tenant_id, "розовые пионы", ml=FakeML(), record=False)
     assert found.items and all(h.weak for h in found.items)
     assert good.items[0].sku == "PN-001"
     assert not good.items[0].weak
@@ -61,10 +59,9 @@ async def test_search_marks_unrelated_products(owner_engine: AsyncEngine) -> Non
 
 async def test_unrelated_kb_chunks_are_dropped(owner_engine: AsyncEngine) -> None:
     tenant_id = await make_shop(owner_engine, CATALOG, kb=KB)
-    async with tenant_session(tenant_id) as session:
-        none = await search_kb(session, "вакансии флориста", ml=FakeML(), record=False)
-        some = await search_kb(session, "сколько стоит доставка", ml=FakeML(), record=False)
-        offline = await search_kb(session, "доставка", ml=FakeML(fail=True), record=False)
+    none = await search_kb(tenant_id, "вакансии флориста", ml=FakeML(), record=False)
+    some = await search_kb(tenant_id, "сколько стоит доставка", ml=FakeML(), record=False)
+    offline = await search_kb(tenant_id, "доставка", ml=FakeML(fail=True), record=False)
     assert none.items == []
     assert [h.source for h in some.items] == ["delivery"]
     assert [(h.source, h.score) for h in offline.items] == [("delivery", None)]
