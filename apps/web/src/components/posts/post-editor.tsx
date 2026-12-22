@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, ImageUp, Send, Sparkles, Trash2 } from "lucide-react";
+import { Check, ChevronLeft, Download, ImageUp, Send, Sparkles, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import useSWR from "swr";
 
@@ -9,20 +9,25 @@ import {
   PLATFORMS,
   PUBLISH_ERRORS,
   fullText,
+  STAGES,
   localInput,
   parseHashtags,
+  stagesDone,
 } from "@/components/posts/labels";
+import { InstagramPreview, TelegramPreview } from "@/components/posts/post-preview";
+import { useSession } from "@/components/shell/session";
 import { StatusBadge, kindLabel } from "@/components/posts/post-calendar";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { CopyButton } from "@/components/ui/copy";
 import { SelectField, TextArea, TextField } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { Notice } from "@/components/ui/notice";
-import { FormError, LoadError, Loading, Section } from "@/components/ui/page";
+import { FormError, LoadError, Loading } from "@/components/ui/page";
 import { api, apiFetch, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { fullDate, money } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 type Post = Schemas["PostOut"];
 
@@ -65,8 +70,8 @@ export function PostEditor({
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <Button variant="secondary" onClick={onBack}>
-          К плану
+        <Button variant="ghost" className="-ml-3" onClick={onBack}>
+          <ChevronLeft aria-hidden />К плану
         </Button>
       </div>
       {isLoading && !data && <Loading />}
@@ -122,6 +127,8 @@ function EditorBody({
   const [error, setError] = useState<unknown>(null);
   const [confirm, setConfirm] = useState<"publish" | "delete" | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [view, setView] = useState(platforms[0] ?? "telegram");
+  const { shop } = useSession();
 
   const scheduledIso = when ? new Date(when).toISOString() : null;
   const dirty =
@@ -173,59 +180,88 @@ function EditorBody({
     );
   }
 
+  const done = stagesDone(post);
+  const current = STAGES.find((stage) => !done[stage.id])?.id;
+  const shopName = shop?.name ?? "Ваш магазин";
+  const channelName = settings?.telegram_channel_title ?? shopName;
+  const shown = platforms.includes(view) || platforms.length === 0 ? view : platforms[0];
+  const time = when
+    ? new Date(when).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })
+    : "без срока";
+
   return (
     <>
-      <Section
-        title={post.topic}
-        description={
-          <span className="flex flex-wrap items-center gap-2">
-            <StatusBadge status={post.status} />
-            <span>{kindLabel(post.kind)}</span>
-            {post.published_at && <span>вышел {fullDate(post.published_at)}</span>}
-          </span>
-        }
-      >
-        {post.error && (
-          <Notice kind="error" className="mb-4">
-            {PUBLISH_ERRORS[post.error] ?? "Пост не вышел."}
-          </Notice>
-        )}
-        {post.reminded_at && (
-          <Notice kind="success" className="mb-4">
-            Напоминание для Instagram отправлено вам в Telegram {fullDate(post.reminded_at)}.
-          </Notice>
-        )}
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
-          <div className="flex flex-col gap-4">
-            <TextField
-              label="Тема"
-              value={topic}
-              maxLength={200}
-              disabled={!editable}
-              onChange={(event) => setTopic(event.target.value)}
-            />
-            <TextArea
-              label="Текст поста"
-              rows={8}
-              value={body}
-              maxLength={2200}
-              disabled={!editable}
-              onChange={(event) => setBody(event.target.value)}
-            />
-            {editable && (
-              <div className="flex flex-col gap-3 rounded-md border border-line p-3">
-                <TextField
-                  label="Повод"
-                  optional
-                  placeholder="Например: скидка 10% до воскресенья"
-                  hint="Скидки и сроки помощник напишет, только если они есть здесь."
-                  value={occasion}
-                  maxLength={300}
-                  onChange={(event) => setOccasion(event.target.value)}
-                />
-                <div>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] xl:grid-cols-[minmax(0,1fr)_26rem]">
+        <div className="min-w-0">
+          <div className="mb-5">
+            <p className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-steel">
+              <StatusBadge status={post.status} />
+              <span>{kindLabel(post.kind)}</span>
+              {post.published_at && <span>вышел {fullDate(post.published_at)}</span>}
+            </p>
+            <h2 className="text-2xl wrap-anywhere sm:text-[2rem] sm:leading-10">{post.topic}</h2>
+            <ol aria-label="Путь поста" className="mt-4 flex flex-wrap gap-x-1 gap-y-2">
+              {STAGES.map((stage) => (
+                <li
+                  key={stage.id}
+                  aria-current={current === stage.id ? "step" : undefined}
+                  className={cn(
+                    "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-sm",
+                    done[stage.id]
+                      ? "text-ink"
+                      : current === stage.id
+                        ? "bg-sun-soft font-semibold text-ink"
+                        : "text-steel",
+                  )}
+                >
+                  {done[stage.id] ? (
+                    <Check className="size-4 text-sky-deep" aria-label="готово" />
+                  ) : null}
+                  {stage.label}
+                </li>
+              ))}
+            </ol>
+          </div>
+
+          {post.error && (
+            <Notice kind="error" className="mb-4">
+              {PUBLISH_ERRORS[post.error] ?? "Пост не вышел."}
+            </Notice>
+          )}
+          {post.reminded_at && (
+            <Notice kind="success" className="mb-4">
+              Напоминание для Instagram отправлено вам в Telegram {fullDate(post.reminded_at)}.
+            </Notice>
+          )}
+
+          <div className="divide-y divide-line panel">
+            <section aria-labelledby="post-text" className="flex flex-col gap-4 p-5 sm:p-6">
+              <h3 id="post-text" className="text-lg">
+                Текст
+              </h3>
+              <TextField
+                label="Тема"
+                value={topic}
+                maxLength={200}
+                disabled={!editable}
+                onChange={(event) => setTopic(event.target.value)}
+              />
+              {editable && (
+                <div className="flex flex-col gap-3 rounded-[14px] bg-canvas p-3 sm:flex-row sm:items-end">
+                  <div className="min-w-0 flex-1">
+                    <TextField
+                      label="Повод"
+                      optional
+                      placeholder="Например: скидка 10% до воскресенья"
+                      hint="Скидки и сроки помощник напишет, только если они есть здесь."
+                      value={occasion}
+                      maxLength={300}
+                      onChange={(event) => setOccasion(event.target.value)}
+                    />
+                  </div>
                   <Button
-                    variant="secondary"
+                    variant={post.body ? "secondary" : "primary"}
+                    className="sm:mb-6"
                     disabled={busy}
                     onClick={() =>
                       void run(async () => {
@@ -243,99 +279,57 @@ function EditorBody({
                     {post.body ? "Написать заново" : "Написать текст"}
                   </Button>
                 </div>
-              </div>
-            )}
-            <TextField
-              label="Хэштеги"
-              hint="Через пробел, до пяти."
-              value={tags}
-              disabled={!editable}
-              onChange={(event) => setTags(event.target.value)}
-            />
-            <div className="grid gap-4 sm:grid-cols-2">
-              <SelectField
-                label="Язык"
-                value={lang}
-                disabled={!editable}
-                onChange={(event) => setLang(event.target.value)}
-              >
-                <option value="ru">Русский</option>
-                <option value="kk">Қазақша</option>
-              </SelectField>
-              <TextField
-                label="Когда выйдет"
-                type="datetime-local"
-                value={when}
-                disabled={!editable}
-                onChange={(event) => setWhen(event.target.value)}
-              />
-            </div>
-            <fieldset className="flex flex-col gap-2" disabled={!editable}>
-              <legend className="mb-1 text-sm font-medium">Где выйдет</legend>
-              {PLATFORMS.map((platform) => (
-                <label key={platform.id} className="flex min-h-11 items-center gap-3 sm:min-h-10">
-                  <input
-                    type="checkbox"
-                    className="size-5"
-                    checked={platforms.includes(platform.id)}
-                    onChange={() => togglePlatform(platform.id)}
-                  />
-                  <span className="text-sm">{platform.label}</span>
-                </label>
-              ))}
-              {platforms.includes("telegram") && settings && !settings.telegram_channel_title && (
-                <p className="text-sm text-steel">Telegram-канал ещё не подключён.</p>
               )}
-            </fieldset>
-            {post.products.length > 0 && (
-              <div>
-                <p className="mb-2 text-sm font-medium">Товары в посте</p>
-                <ul className="flex flex-wrap gap-2">
-                  {post.products.map((product) => (
-                    <li key={product.id}>
-                      <Chip>
-                        {product.name} · {money(product.price)}
-                      </Chip>
-                    </li>
-                  ))}
-                </ul>
+              <TextArea
+                label="Текст поста"
+                rows={8}
+                value={body}
+                maxLength={2200}
+                disabled={!editable}
+                onChange={(event) => setBody(event.target.value)}
+              />
+              <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_12rem]">
+                <TextField
+                  label="Хэштеги"
+                  hint="Через пробел, до пяти."
+                  value={tags}
+                  disabled={!editable}
+                  onChange={(event) => setTags(event.target.value)}
+                />
+                <SelectField
+                  label="Язык"
+                  value={lang}
+                  disabled={!editable}
+                  onChange={(event) => setLang(event.target.value)}
+                >
+                  <option value="ru">Русский</option>
+                  <option value="kk">Қазақша</option>
+                </SelectField>
               </div>
-            )}
-          </div>
-
-          <div className="flex flex-col gap-3">
-            <p className="text-sm font-medium">Как увидят подписчики</p>
-            <div className="overflow-hidden rounded-md border border-line bg-paper">
-              {src ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={src} alt="Картинка поста" className="aspect-[4/5] w-full object-cover" />
-              ) : (
-                <div className="flex aspect-[4/5] items-center justify-center bg-mist p-6 text-center text-sm text-steel">
-                  Картинки пока нет
+              {post.products.length > 0 && (
+                <div>
+                  <p className="mb-2 text-sm font-medium">Товары в посте</p>
+                  <ul className="flex flex-wrap gap-2">
+                    {post.products.map((product) => (
+                      <li key={product.id}>
+                        <Chip>
+                          {product.name}, {money(product.price)}
+                        </Chip>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               )}
-              <p className="p-3 text-sm break-words whitespace-pre-line">
-                {preview || "Текста пока нет"}
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {preview && <CopyButton value={preview} label="Скопировать текст" />}
-              {src && (
-                <a
-                  href={src}
-                  download={`post-${post.id}.jpg`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex min-h-11 items-center gap-2 rounded-md border border-line bg-paper px-4 text-sm font-semibold hover:bg-mist sm:min-h-10"
-                >
-                  <Download className="size-4" aria-hidden />
-                  Скачать картинку
-                </a>
-              )}
-            </div>
+            </section>
+
             {editable && (
-              <div className="flex flex-col gap-2 rounded-md border border-line p-3">
-                <p className="text-sm font-medium">Картинка</p>
+              <section aria-labelledby="post-image" className="flex flex-col gap-3 p-5 sm:p-6">
+                <h3 id="post-image" className="text-lg">
+                  Картинка
+                </h3>
+                <p className="text-sm text-steel">
+                  Карточка с ценой рисуется из каталога: фото товара, название, цена и имя магазина.
+                </p>
                 <input
                   ref={fileInput}
                   type="file"
@@ -348,35 +342,10 @@ function EditorBody({
                     if (file) void run(() => uploadImage(post.id, file));
                   }}
                 />
-                <Button
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={() => fileInput.current?.click()}
-                >
-                  <ImageUp aria-hidden />
-                  Загрузить фото
-                </Button>
-                {post.products.map((product) => (
-                  <div key={product.id} className="flex flex-wrap gap-2">
-                    {product.image && (
-                      <Button
-                        variant="secondary"
-                        disabled={busy}
-                        onClick={() =>
-                          void run(() =>
-                            unwrap(
-                              api.POST("/posts/{post_id}/image/product", {
-                                ...path,
-                                body: { product_id: product.id },
-                              }),
-                            ),
-                          )
-                        }
-                      >
-                        Фото «{product.name}»
-                      </Button>
-                    )}
+                <div className="flex flex-wrap gap-2">
+                  {post.products.map((product) => (
                     <Button
+                      key={`card-${product.id}`}
                       variant="secondary"
                       disabled={busy}
                       onClick={() =>
@@ -392,92 +361,225 @@ function EditorBody({
                     >
                       Карточка с ценой «{product.name}»
                     </Button>
-                  </div>
-                ))}
-                {src && (
+                  ))}
+                  {post.products.map((product) =>
+                    product.image ? (
+                      <Button
+                        key={`photo-${product.id}`}
+                        variant="secondary"
+                        disabled={busy}
+                        onClick={() =>
+                          void run(() =>
+                            unwrap(
+                              api.POST("/posts/{post_id}/image/product", {
+                                ...path,
+                                body: { product_id: product.id },
+                              }),
+                            ),
+                          )
+                        }
+                      >
+                        Фото «{product.name}»
+                      </Button>
+                    ) : null,
+                  )}
                   <Button
-                    variant="ghost"
+                    variant="secondary"
                     disabled={busy}
+                    onClick={() => fileInput.current?.click()}
+                  >
+                    <ImageUp aria-hidden />
+                    Загрузить фото
+                  </Button>
+                  {src && (
+                    <Button
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(() => unwrap(api.DELETE("/posts/{post_id}/image", path)))
+                      }
+                    >
+                      Убрать картинку
+                    </Button>
+                  )}
+                </div>
+              </section>
+            )}
+
+            <section aria-labelledby="post-when" className="flex flex-col gap-4 p-5 sm:p-6">
+              <h3 id="post-when" className="text-lg">
+                Когда и где
+              </h3>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <TextField
+                  label="Когда выйдет"
+                  type="datetime-local"
+                  value={when}
+                  disabled={!editable}
+                  onChange={(event) => setWhen(event.target.value)}
+                />
+                <fieldset className="flex flex-col gap-1" disabled={!editable}>
+                  <legend className="mb-1.5 text-sm font-medium">Где выйдет</legend>
+                  <div className="flex flex-wrap gap-2">
+                    {PLATFORMS.map((platform) => (
+                      <label
+                        key={platform.id}
+                        className={cn(
+                          "flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-3 text-sm has-focus-visible:outline-2 sm:min-h-10",
+                          platforms.includes(platform.id) ? "bg-ink text-paper" : "bg-canvas",
+                        )}
+                      >
+                        <input
+                          type="checkbox"
+                          className="size-4 accent-sky"
+                          checked={platforms.includes(platform.id)}
+                          onChange={() => togglePlatform(platform.id)}
+                        />
+                        {platform.label}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              </div>
+              {platforms.includes("telegram") && settings && !settings.telegram_channel_title && (
+                <p className="text-sm text-steel">
+                  Telegram-канал ещё не подключён: подключите его на странице плана.
+                </p>
+              )}
+              {platforms.includes("instagram") && (
+                <p className="text-sm text-steel">
+                  В Instagram сами не публикуем: в срок пришлём вам картинку и текст в Telegram.
+                </p>
+              )}
+            </section>
+          </div>
+
+          {notice && (
+            <Notice kind="success" className="mt-4">
+              {notice}
+            </Notice>
+          )}
+          {error ? (
+            <div className="mt-4">
+              <FormError error={error} />
+            </div>
+          ) : null}
+
+          {isOwner && (
+            <div className="sticky bottom-0 z-10 -mx-4 mt-4 flex flex-wrap gap-2 bg-canvas/95 px-4 py-3 sm:static sm:mx-0 sm:bg-transparent sm:px-0">
+              {editable && (
+                <>
+                  <Button
+                    disabled={busy || !when || platforms.length === 0}
                     onClick={() =>
-                      void run(() => unwrap(api.DELETE("/posts/{post_id}/image", path)))
+                      void run(async () => {
+                        if (dirty) await saveDraft();
+                        return unwrap(
+                          api.POST("/posts/{post_id}/schedule", {
+                            ...path,
+                            body: { scheduled_at: scheduledIso ?? "", platforms },
+                          }),
+                        );
+                      }, "Пост запланирован.")
                     }
                   >
-                    Убрать картинку
+                    Запланировать
                   </Button>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {notice && (
-          <Notice kind="success" className="mt-4">
-            {notice}
-          </Notice>
-        )}
-        {error ? (
-          <div className="mt-4">
-            <FormError error={error} />
-          </div>
-        ) : null}
-
-        {isOwner && (
-          <div className="mt-6 flex flex-wrap gap-2 border-t border-line pt-4">
-            {editable && (
-              <>
-                <Button disabled={busy || !dirty} onClick={() => void run(saveDraft, "Сохранено.")}>
-                  Сохранить
-                </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={busy || !dirty}
+                    onClick={() => void run(saveDraft, "Сохранено.")}
+                  >
+                    Сохранить
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={busy || platforms.length === 0}
+                    onClick={() => setConfirm("publish")}
+                  >
+                    <Send aria-hidden />
+                    Опубликовать сейчас
+                  </Button>
+                </>
+              )}
+              {post.status === "scheduled" && (
                 <Button
                   variant="secondary"
-                  disabled={busy || !when || platforms.length === 0}
+                  disabled={busy}
                   onClick={() =>
-                    void run(async () => {
-                      if (dirty) await saveDraft();
-                      return unwrap(
-                        api.POST("/posts/{post_id}/schedule", {
-                          ...path,
-                          body: { scheduled_at: scheduledIso ?? "", platforms },
-                        }),
-                      );
-                    }, "Пост запланирован.")
+                    void run(
+                      () => unwrap(api.POST("/posts/{post_id}/cancel", path)),
+                      "Публикация отменена.",
+                    )
                   }
                 >
-                  Запланировать
+                  Снять с публикации
                 </Button>
+              )}
+              {editable && (
                 <Button
-                  variant="secondary"
-                  disabled={busy || platforms.length === 0}
-                  onClick={() => setConfirm("publish")}
+                  variant="ghost"
+                  className="text-alert sm:ml-auto"
+                  disabled={busy}
+                  onClick={() => setConfirm("delete")}
                 >
-                  <Send aria-hidden />
-                  Опубликовать сейчас
+                  <Trash2 aria-hidden />
+                  Удалить
                 </Button>
-              </>
-            )}
-            {post.status === "scheduled" && (
-              <Button
-                variant="secondary"
-                disabled={busy}
-                onClick={() =>
-                  void run(
-                    () => unwrap(api.POST("/posts/{post_id}/cancel", path)),
-                    "Публикация отменена.",
-                  )
-                }
+              )}
+            </div>
+          )}
+        </div>
+
+        <aside
+          aria-label="Предпросмотр"
+          className="flex flex-col gap-3 lg:sticky lg:top-4 lg:self-start"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-lg">Как увидят подписчики</h3>
+          </div>
+          <div
+            role="group"
+            aria-label="Где смотреть"
+            className="flex self-start rounded-md bg-paper p-1"
+          >
+            {PLATFORMS.map((platform) => (
+              <button
+                key={platform.id}
+                type="button"
+                aria-pressed={shown === platform.id}
+                onClick={() => setView(platform.id)}
+                className={cn(
+                  "min-h-11 rounded-[8px] px-3 text-sm font-medium sm:min-h-8",
+                  shown === platform.id ? "bg-ink text-paper" : "hover:bg-haze",
+                )}
               >
-                Снять с публикации
-              </Button>
-            )}
-            {editable && (
-              <Button variant="danger" disabled={busy} onClick={() => setConfirm("delete")}>
-                <Trash2 aria-hidden />
-                Удалить
-              </Button>
+                {platform.id === "telegram" ? "Telegram" : "Instagram"}
+              </button>
+            ))}
+          </div>
+          {shown === "instagram" ? (
+            <InstagramPreview account={shopName} src={src} text={preview} />
+          ) : (
+            <TelegramPreview channel={channelName} src={src} text={preview} time={time} />
+          )}
+          <div className="flex flex-wrap gap-2">
+            {preview && <CopyButton value={preview} label="Скопировать текст" />}
+            {src && (
+              <a
+                href={src}
+                download={`post-${post.id}.jpg`}
+                target="_blank"
+                rel="noreferrer"
+                className={buttonVariants({ variant: "secondary" })}
+              >
+                <Download aria-hidden />
+                Скачать картинку
+              </a>
             )}
           </div>
-        )}
-      </Section>
+        </aside>
+      </div>
 
       {confirm === "publish" && (
         <Modal title="Опубликовать сейчас?" onClose={() => setConfirm(null)} busy={busy}>

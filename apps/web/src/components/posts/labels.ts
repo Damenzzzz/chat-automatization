@@ -85,3 +85,60 @@ export function localInput(value: string | null | undefined): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${isoDay(date)}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
+
+/** Праздники с постоянной датой — те же, что знает помощник (`apps/api/app/posts/holidays.py`). */
+export const HOLIDAYS: [number, number, string][] = [
+  [1, 1, "Новый год"],
+  [1, 7, "Рождество"],
+  [2, 14, "День влюблённых"],
+  [3, 8, "Международный женский день"],
+  [3, 15, "День Конституции"],
+  [3, 21, "Наурыз мейрамы"],
+  [5, 1, "День единства народа Казахстана"],
+  [5, 7, "День защитника Отечества"],
+  [5, 9, "День Победы"],
+  [6, 1, "День защиты детей"],
+  [7, 6, "День столицы"],
+  [9, 1, "День знаний"],
+  [10, 25, "День Республики"],
+  [12, 16, "День Независимости"],
+  [12, 31, "Канун Нового года"],
+];
+
+/** Ближайший праздник в ближайшие `within` дней, включая сегодня. */
+export function nextOccasion(today: Date, within = 14): { date: Date; title: string } | null {
+  for (let offset = 0; offset < within; offset += 1) {
+    const day = addDays(today, offset);
+    const found = HOLIDAYS.find(([m, d]) => m === day.getMonth() + 1 && d === day.getDate());
+    if (found) return { date: day, title: found[2] };
+  }
+  return null;
+}
+
+export type Stage = "topic" | "text" | "image" | "time" | "out";
+
+export const STAGES: { id: Stage; label: string }[] = [
+  { id: "topic", label: "Идея" },
+  { id: "text", label: "Текст" },
+  { id: "image", label: "Картинка" },
+  { id: "time", label: "Срок" },
+  { id: "out", label: "Вышел" },
+];
+
+/** Сколько шагов пути «идея → текст → картинка → срок → вышел» уже пройдено. */
+export function stagesDone(post: {
+  body: string;
+  status: string;
+  scheduled_at: string | null;
+  image_source?: string | null;
+  image_version?: string | null;
+}): Record<Stage, boolean> {
+  const out = post.status === "published";
+  return {
+    topic: true,
+    text: Boolean(post.body.trim()) || out,
+    image: Boolean(post.image_source || post.image_version) || out,
+    time: ["scheduled", "publishing", "published"].includes(post.status),
+    out,
+  };
+}
