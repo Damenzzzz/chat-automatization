@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   calcBody,
   computeCalc,
-  countdown,
   decision,
   deadlineDate,
   emptyLine,
@@ -51,22 +50,6 @@ describe("tender math", () => {
     expect(timeLeft("2026-12-22T05:00:00Z", NOW)).toMatchObject({ over: true, urgent: false });
     expect(timeLeft(null, NOW)).toBeNull();
     expect(deadlineDate("2026-12-24T15:18:00Z")).toMatch(/24 дек.*20:18/);
-  });
-
-  it("показывает обратный отсчёт", () => {
-    expect(countdown("2026-12-22T06:30:00Z", NOW)).toEqual({
-      text: "Осталось 30 мин",
-      urgent: true,
-      over: false,
-    });
-    expect(countdown("2026-12-22T09:15:00Z", NOW)?.text).toBe("Осталось 3 ч 15 мин");
-    expect(countdown("2026-12-27T08:00:00Z", NOW)).toEqual({
-      text: "Осталось 5 дн 2 ч",
-      urgent: false,
-      over: false,
-    });
-    expect(countdown("2026-12-21T06:00:00Z", NOW)?.over).toBe(true);
-    expect(countdown(null, NOW)).toBeNull();
   });
 
   it("дописывает документы в чек-лист без повторов", () => {

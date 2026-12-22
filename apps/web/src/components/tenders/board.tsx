@@ -11,35 +11,47 @@ import { unwrap } from "@/lib/api/errors";
 import { money } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-import { Deadline } from "./tender-card";
-import { STAGE_KEYS, STAGES, type Stage } from "./tender-math";
+import { DeadlineFigure, useNow } from "./lot-list";
+import { STAGE_KEYS, STAGES, timeLeft, type Stage } from "./tender-math";
 
 type Row = Schemas["TenderRow"];
 
 function BoardCard({
   tender,
+  now,
   busy,
   onMove,
 }: {
   tender: Row;
+  now: number;
   busy: boolean;
   onMove: (stage: Stage) => void;
 }) {
+  const left = timeLeft(tender.deadline_at, now);
   return (
-    <li className="rounded-md border border-line bg-paper p-3">
+    <li
+      className={cn(
+        "border-l-4 py-3 pr-3 pl-2",
+        left?.urgent ? "border-sun bg-sun-soft/40" : "border-transparent",
+      )}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <DeadlineFigure value={tender.deadline_at} now={now} size="sm" />
+        <span className="display text-right text-base whitespace-nowrap tnum">
+          {money(tender.our_price_kzt ?? tender.amount_kzt)}
+        </span>
+      </div>
       <Link
         href={`/tenders?id=${tender.id}`}
-        className="block font-medium wrap-anywhere text-ink underline-offset-2 hover:underline"
+        className="mt-2 block text-sm font-semibold wrap-anywhere text-ink underline-offset-2 hover:underline"
       >
         {tender.title}
       </Link>
       {tender.customer_name && (
-        <p className="mt-0.5 text-xs wrap-anywhere text-steel">{tender.customer_name}</p>
+        <p className="mt-0.5 line-clamp-2 text-xs wrap-anywhere text-steel">
+          {tender.customer_name}
+        </p>
       )}
-      <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-        <span className="tnum">{money(tender.our_price_kzt ?? tender.amount_kzt)}</span>
-        <Deadline value={tender.deadline_at} className="text-xs whitespace-normal" />
-      </p>
       <label className="mt-2 block">
         <span className="sr-only">Этап лота «{tender.title}»</span>
         <select
@@ -65,6 +77,7 @@ export function TenderBoard() {
     unwrap(api.GET("/tenders/board")),
   );
   const [moving, setMoving] = useState<string | null>(null);
+  const now = useNow();
   const [moveError, setMoveError] = useState<unknown>(null);
 
   async function move(id: string, stage: Stage) {
@@ -92,25 +105,33 @@ export function TenderBoard() {
   return (
     <>
       <FormError error={moveError} />
-      <div className="grid gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <p className="mb-3 text-sm text-steel">
+        Лоты в работе по этапам. Этап меняется прямо в карточке.
+      </p>
+      <div
+        className="relative -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 sm:-mx-8 sm:px-8"
+        tabIndex={0}
+        aria-label="Доска этапов, листается вбок"
+      >
         {data.map((column) => (
           <section
             key={column.stage}
             aria-label={STAGES[column.stage as Stage] ?? column.stage}
-            className="min-w-0 rounded-lg bg-mist p-2"
+            className="flex w-[17rem] shrink-0 snap-start flex-col overflow-hidden panel"
           >
-            <h3 className="flex items-baseline justify-between gap-2 px-1 pb-2 text-sm font-semibold">
+            <h3 className="flex items-baseline justify-between gap-2 border-b border-line px-4 py-3 text-base">
               {STAGES[column.stage as Stage] ?? column.stage}
-              <span className="text-xs font-normal text-steel tnum">{column.total}</span>
+              <span className="text-sm font-normal text-steel tnum">{column.total}</span>
             </h3>
             {column.items.length === 0 ? (
-              <p className="px-1 pb-2 text-xs text-steel">Пусто</p>
+              <p className="px-4 py-4 text-sm text-steel">Пока пусто</p>
             ) : (
-              <ul className="flex flex-col gap-2">
+              <ul className="divide-y divide-line">
                 {column.items.map((tender) => (
                   <BoardCard
                     key={tender.id}
                     tender={tender}
+                    now={now}
                     busy={moving === tender.id}
                     onMove={(stage) => void move(tender.id, stage)}
                   />
@@ -120,7 +141,7 @@ export function TenderBoard() {
             {column.total > column.items.length && (
               <Link
                 href={`/tenders?stage=${column.stage}`}
-                className="mt-2 flex min-h-11 items-center px-1 text-xs text-sky-deep underline-offset-2 hover:underline sm:min-h-9"
+                className="mt-auto flex min-h-11 items-center border-t border-line px-4 text-sm text-sky-deep underline-offset-2 hover:underline sm:min-h-10"
               >
                 Все {column.total} в списке
               </Link>

@@ -17,12 +17,10 @@ import { cn } from "@/lib/utils";
 import { CalcSection } from "./calc-section";
 import { ChecklistSection } from "./checklist-section";
 import { MoneyField, type Tender } from "./forms";
-import { useNow } from "./lot-list";
 import { DecisionPanel, StageTrack } from "./lot-summary";
 import { Outcome } from "./outcome";
 import {
   PORTALS,
-  countdown,
   formatMoneyInput,
   margin,
   overBudget,
@@ -35,23 +33,6 @@ import {
 import { placeNames } from "./regions";
 
 type Patch = Schemas["TenderPatch"];
-
-export function Deadline({ value, className }: { value: string | null; className?: string }) {
-  const now = useNow();
-  const left = countdown(value, now);
-  if (!left) return <span className={cn("text-steel", className)}>Срок не указан</span>;
-  return (
-    <span
-      className={cn(
-        left.urgent && "rounded-sm bg-sun-soft px-1 font-medium whitespace-nowrap text-ink",
-        left.over && "text-steel",
-        className,
-      )}
-    >
-      {left.text}
-    </span>
-  );
-}
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
