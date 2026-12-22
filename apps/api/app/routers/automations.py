@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent.runtime import Agent, get_agent
 from app.auth.deps import Principal, TenantDb, require_role
 from app.automations.base import Context, Deps, Preview, Service
-from app.automations.booking_reminders import BookingReminders
+from app.automations.booking_reminders import BookingReminders, BookingReminderSettings
 from app.automations.digest import DigestSettings
 from app.automations.followup import FollowupSettings, deliver, reject_pending
 from app.automations.lead_reminders import LeadReminderSettings
@@ -38,7 +38,7 @@ router = APIRouter(tags=["automations"])
 
 Member = Annotated[Principal, Depends(require_role("owner", "manager"))]
 Owner = Annotated[Principal, Depends(require_role("owner"))]
-Kind = Literal["digest", "stock", "followup", "lead_reminders", "tenders"]
+Kind = Literal["digest", "stock", "followup", "lead_reminders", "tenders", "booking_reminders"]
 FollowupStatus = Literal["pending", "sent", "rejected", "expired", "failed"]
 RUNS_PER_HOUR = 6
 PREVIEWS_PER_HOUR = 120
@@ -47,7 +47,12 @@ FollowupText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=10, max_length=500)
 ]
 SettingsOut = (
-    DigestSettings | StockSettings | FollowupSettings | LeadReminderSettings | TenderSettings
+    DigestSettings
+    | StockSettings
+    | FollowupSettings
+    | LeadReminderSettings
+    | TenderSettings
+    | BookingReminderSettings
 )
 
 
