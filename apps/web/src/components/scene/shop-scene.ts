@@ -30,7 +30,10 @@ import { buildYurt, COUNTER } from "./yurt";
 export type ShopScene = {
   setGuests: (guests: Guest[]) => void;
   setHour: (hour: number) => void;
-  setDisplay: (display: Display) => void;
+  /** `null` — пустые полки. */
+  setDisplay: (display: Display | null) => void;
+  /** Продавец за прилавком: без него юрта пустая. */
+  setSeller: (present: boolean) => void;
   setFraming: (framing: Framing) => void;
   select: (id: string | null) => void;
   nudge: (yaw: number, pitch: number) => void;
@@ -39,7 +42,8 @@ export type ShopScene = {
 
 export type ShopSceneOptions = {
   hour: number;
-  display: Display;
+  display: Display | null;
+  seller?: boolean;
   reducedMotion: boolean;
   /** Подписи DOM над головами: ключ — id покупателя или `seller`. */
   labels?: () => Map<string, HTMLElement>;
@@ -112,7 +116,8 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
   scene.add(yurt.group);
   const seller = buildSeller(felt);
   seller.group.position.set(0, 0, 1.98);
-  seller.group.scale.setScalar(0.98);
+  let sellerGoal = options.seller === false ? 0.001 : 0.98;
+  seller.group.scale.setScalar(sellerGoal);
   scene.add(seller.group);
 
   const fill = new HemisphereLight(0xffffff, 0x8aa08a, 1);
@@ -178,8 +183,9 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
     options.onLight?.(light);
   }
 
-  function put(display: Display, first: boolean) {
+  function put(display: Display | null, first: boolean) {
     for (const item of items) item.leaving = true;
+    if (!display) return;
     const goods = makeGoods(display, 17, felt);
     goods.forEach((group, i) => {
       const counter = i < 5;
@@ -359,6 +365,14 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
   }
 
   function moveSeller(seconds: number) {
+    const size = seller.group.scale.x;
+    if (Math.abs(sellerGoal - size) > 0.002) {
+      const next = options.reducedMotion
+        ? sellerGoal
+        : size + (sellerGoal - size) * Math.min(1, seconds * 5);
+      seller.group.scale.setScalar(next);
+      seller.group.visible = next > 0.01;
+    }
     if (options.reducedMotion) return;
     let goal: Vector3 | null = null;
     const focus = actors.get(selected ?? hovered ?? "");
@@ -578,6 +592,10 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
     },
     setDisplay(display) {
       put(display, false);
+      invalidate();
+    },
+    setSeller(present) {
+      sellerGoal = present ? 0.98 : 0.001;
       invalidate();
     },
     setFraming(value) {

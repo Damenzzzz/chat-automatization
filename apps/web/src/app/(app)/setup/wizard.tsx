@@ -1,9 +1,10 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { useSWRConfig } from "swr";
+import useSWR, { useSWRConfig } from "swr";
 
 import { useSession } from "@/components/shell/session";
 import { BusinessForm } from "@/components/shop/business-form";
@@ -12,6 +13,9 @@ import { FormError, Loading, Page } from "@/components/ui/page";
 import { Stepper } from "@/components/ui/stepper";
 import { api } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
+import { plural } from "@/lib/format";
+
+import { SetupScene, stageOf } from "./setup-scene";
 
 const CatalogImport = dynamic(
   () => import("@/components/catalog/catalog-import").then((mod) => mod.CatalogImport),
@@ -35,6 +39,26 @@ const ChannelsPanel = dynamic(
 
 const STEPS = ["Бизнес", "Товары", "Характер бота", "Песочница", "Каналы"];
 
+const TITLES = [
+  {
+    title: "Расскажите о магазине",
+    text: "Так бот будет представляться покупателям и понимать, что вы продаёте.",
+  },
+  {
+    title: "Загрузите товары",
+    text: "ИИ подскажет, что в какой колонке лежит, а вы подтвердите. Позже файл можно загрузить снова: цены и остатки обновятся, а новые товары добавятся.",
+  },
+  { title: "Как бот разговаривает с покупателями", text: "Тон, приветствие и о чём молчать." },
+  {
+    title: "Проверьте бота",
+    text: "Спросите то, что обычно спрашивают ваши покупатели. Ниже бот может проверить себя сам по вашему каталогу.",
+  },
+  {
+    title: "Подключите каналы",
+    text: "Начните с Telegram или сайта, они подключаются за пять минут. Бот начнёт отвечать покупателям после пополнения баланса.",
+  },
+];
+
 function StepFooter({
   onNext,
   nextLabel = "Продолжить",
@@ -51,7 +75,7 @@ function StepFooter({
   error?: unknown;
 }) {
   return (
-    <div className="mt-6 flex flex-col gap-3 border-t border-line pt-5">
+    <div className="mt-8 flex flex-col gap-3 border-t border-line pt-5">
       <FormError error={error} />
       <div className="flex flex-wrap gap-2">
         <Button onClick={onNext} disabled={disabled} loading={loading}>
@@ -76,12 +100,20 @@ export function SetupWizard() {
   const [advancing, setAdvancing] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [uploaded, setUploaded] = useState(false);
+  const requested = Number(params.get("step"));
+  const reached = shop
+    ? Math.max(shop.onboarding_step, shop.status === "onboarding" ? 1 : STEPS.length)
+    : 1;
+  const step = requested >= 1 && requested <= reached ? requested : Math.min(reached, STEPS.length);
+  const channels = useSWR(shop && step === 5 ? "/channels" : null, () =>
+    unwrap(api.GET("/channels")),
+  );
 
   if (!shop) return <Loading className="px-8" />;
 
-  const reached = Math.max(shop.onboarding_step, shop.status === "onboarding" ? 1 : STEPS.length);
-  const requested = Number(params.get("step"));
-  const step = requested >= 1 && requested <= reached ? requested : Math.min(reached, STEPS.length);
+  const connected = (channels.data ?? []).some((channel) => channel.status === "active");
+  const stage = stageOf(step, uploaded, connected);
+  const left = STEPS.length - step;
 
   async function go(next: number) {
     setError(null);
@@ -115,96 +147,99 @@ export function SetupWizard() {
   }
 
   return (
-    <Page>
-      <h1 className="text-2xl">Настройка магазина</h1>
-      <p className="mt-1.5 mb-5 text-steel">
-        Шаг {step} из {STEPS.length}: {STEPS[step - 1].toLowerCase()}. Можно прервать и вернуться,
-        всё сохранится.
-      </p>
-      <Stepper
-        steps={STEPS}
-        current={step}
-        reached={reached}
-        onSelect={(next) => {
-          setError(null);
-          router.push(`/setup?step=${next}`);
-          document.getElementById("content")?.focus();
-        }}
-      />
-      <div className="mt-8">
-        {step === 1 && (
-          <BusinessForm
-            shop={shop}
-            saveLabel="Сохранить и продолжить"
-            onDone={(saved) => {
-              void mutate("/shop", saved, { revalidate: false });
-              void go(2);
-            }}
-          />
-        )}
-        {step === 2 && (
-          <>
-            <h2 className="text-lg">Загрузите товары</h2>
-            <p className="mt-1 mb-5 max-w-2xl text-sm text-steel">
-              ИИ подскажет, что в какой колонке лежит, а вы подтвердите. Позже файл можно загрузить
-              снова: цены и остатки обновятся, а новые товары добавятся.
-            </p>
-            <CatalogImport onDone={() => setUploaded(true)} />
-            <StepFooter
-              onNext={() => void go(3)}
-              onSkip={uploaded ? undefined : () => void go(3)}
-              disabled={!uploaded}
-              loading={advancing}
-              error={error}
+    <Page className="max-w-[78rem]">
+      <div className="flex items-center justify-between gap-x-6 text-sm text-steel">
+        <p>
+          <span className="max-sm:hidden">Настройка магазина, шаг</span>
+          <span className="sm:hidden">Шаг</span> {step} из {STEPS.length}.{" "}
+          <span className="max-sm:hidden">
+            {left > 0
+              ? `Осталось ${left} ${plural(left, "шаг", "шага", "шагов")}, всё сохраняется.`
+              : "Последний шаг."}
+          </span>
+        </p>
+        <Link
+          href="/overview"
+          className="inline-flex min-h-11 items-center font-medium text-ink underline underline-offset-2 sm:min-h-9"
+        >
+          {shop.status === "onboarding" ? "Доделать позже" : "Вернуться в кабинет"}
+        </Link>
+      </div>
+      <div className="mb-4 sm:mt-2 sm:mb-6">
+        <Stepper
+          steps={STEPS}
+          current={step}
+          reached={reached}
+          onSelect={(next) => {
+            setError(null);
+            router.push(`/setup?step=${next}`);
+            document.getElementById("content")?.focus();
+          }}
+        />
+      </div>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-10 xl:grid-cols-[minmax(0,1fr)_26rem]">
+        <SetupScene
+          step={step}
+          stage={stage}
+          niche={shop.niche}
+          className="h-48 sm:h-64 lg:sticky lg:top-6 lg:order-2 lg:h-[34rem]"
+        />
+        <div className="min-w-0 lg:order-1">
+          <h1 className="text-[2rem] leading-tight sm:text-[2.5rem]">{TITLES[step - 1].title}</h1>
+          <p className="mt-2 mb-7 max-w-2xl text-steel">{TITLES[step - 1].text}</p>
+          {step === 1 && (
+            <BusinessForm
+              shop={shop}
+              saveLabel="Сохранить и продолжить"
+              onDone={(saved) => {
+                void mutate("/shop", saved, { revalidate: false });
+                void go(2);
+              }}
             />
-          </>
-        )}
-        {step === 3 && (
-          <div className="max-w-2xl">
-            <h2 className="mb-5 text-lg">Как бот разговаривает с покупателями</h2>
-            <ProfileForm saveLabel="Сохранить и продолжить" onSaved={() => void go(4)} />
-            <div className="mt-3 empty:hidden">
+          )}
+          {step === 2 && (
+            <>
+              <CatalogImport onDone={() => setUploaded(true)} />
+              <StepFooter
+                onNext={() => void go(3)}
+                onSkip={uploaded ? undefined : () => void go(3)}
+                disabled={!uploaded}
+                loading={advancing}
+                error={error}
+              />
+            </>
+          )}
+          {step === 3 && (
+            <div className="max-w-2xl">
+              <ProfileForm saveLabel="Сохранить и продолжить" onSaved={() => void go(4)} />
+              <div className="mt-3 empty:hidden">
+                <FormError error={error} />
+              </div>
+            </div>
+          )}
+          {step === 4 && (
+            <>
+              <SandboxChat />
+              <h2 className="mt-10 text-xl">Автопроверка</h2>
+              <p className="mt-1 mb-4 text-sm text-steel">
+                Мы зададим боту вопросы по вашему каталогу и проверим ответы.
+              </p>
+              <Autotest />
+              <StepFooter onNext={() => void go(5)} loading={advancing} error={error} />
+            </>
+          )}
+          {step === 5 && (
+            <>
+              <ChannelsPanel />
               <FormError error={error} />
-            </div>
-          </div>
-        )}
-        {step === 4 && (
-          <>
-            <div className="grid gap-8 lg:grid-cols-2">
-              <div>
-                <h2 className="text-lg">Поговорите с ботом</h2>
-                <p className="mt-1 mb-4 text-sm text-steel">
-                  Спросите то, что обычно спрашивают ваши покупатели.
-                </p>
-                <SandboxChat />
+              <div className="mt-8 border-t border-line pt-5">
+                <Button loading={finishing} onClick={() => void finish()}>
+                  Закончить настройку
+                </Button>
               </div>
-              <div>
-                <h2 className="text-lg">Автопроверка</h2>
-                <p className="mt-1 mb-4 text-sm text-steel">
-                  Мы зададим боту вопросы по вашему каталогу и проверим ответы.
-                </p>
-                <Autotest />
-              </div>
-            </div>
-            <StepFooter onNext={() => void go(5)} loading={advancing} error={error} />
-          </>
-        )}
-        {step === 5 && (
-          <>
-            <h2 className="mb-2 text-lg">Подключите каналы</h2>
-            <p className="mb-4 max-w-2xl text-sm text-steel">
-              Начните с Telegram или сайта, они подключаются за пять минут. Бот начнёт отвечать
-              покупателям после пополнения баланса.
-            </p>
-            <ChannelsPanel />
-            <FormError error={error} />
-            <div className="border-t border-line pt-5">
-              <Button loading={finishing} onClick={() => void finish()}>
-                Закончить настройку
-              </Button>
-            </div>
-          </>
-        )}
+            </>
+          )}
+        </div>
       </div>
     </Page>
   );
