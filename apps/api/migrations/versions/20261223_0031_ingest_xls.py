@@ -1,16 +1,16 @@
 """ingest jobs accept xls
 
-Revision ID: 0033
-Revises: 0029
-Create Date: 2026-12-22
+Revision ID: 0031
+Revises: 0030
+Create Date: 2026-12-23
 """
 
 from collections.abc import Sequence
 
 from alembic import op
 
-revision: str = "0033"
-down_revision: str | None = "0029"
+revision: str = "0031"
+down_revision: str | None = "0030"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
