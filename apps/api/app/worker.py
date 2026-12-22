@@ -32,6 +32,7 @@ from app.core.redis import get_redis
 from app.core.storage import get_storage
 from app.integrations.delivery import DELIVER_WEBHOOK, MAX_ATTEMPTS, deliver_lead_webhook
 from app.llm import get_llm
+from app.marketing.sender import SEND_CAMPAIGN, SenderDeps, process_campaign
 from app.mlclient import get_ml_client
 
 _settings = get_settings()
@@ -153,6 +154,17 @@ async def run_automations(ctx: dict[str, Any]) -> int:
     return await run_due(deps)
 
 
+async def send_campaign(ctx: dict[str, Any], tenant_id: str, campaign_id: str) -> str:
+    agent: Agent = ctx["agent"]
+    deps = SenderDeps(
+        redis=get_redis(),
+        outbound=Outbound(get_adapters()),
+        queue=ArqQueue(_settings.redis_url, pool=ctx.get("redis")),
+        remember=agent.remember_manager_reply,
+    )
+    return await process_campaign(uuid.UUID(tenant_id), uuid.UUID(campaign_id), deps)
+
+
 async def sweep_inbox(ctx: dict[str, Any], stale_seconds: int = STALE_BUFFER_SECONDS) -> int:
     redis, queue, swept = get_redis(), get_queue(), 0
     async for name in redis.scan_iter(match="inbox:*", count=200):
@@ -183,6 +195,7 @@ class WorkerSettings:
         func(flush_customer, name=FLUSH, keep_result=0, max_tries=FLUSH_MAX_TRIES),
         func(meter_delivered_turn, name=METER_DELIVERED, keep_result=0),
         func(reindex_embeddings, name=REINDEX, keep_result=0),
+        func(send_campaign, name=SEND_CAMPAIGN, keep_result=0),
     ]
     cron_jobs: ClassVar[list[Any]] = [
         cron(reindex_all, minute=set(range(0, 60, 10)), run_at_startup=True),
