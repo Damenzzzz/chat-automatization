@@ -18,6 +18,7 @@ const product: Schemas["CatalogProduct"] = {
   description: "Букет",
   price: 5000,
   stock: 4,
+  duration_min: null,
   attributes: {},
   images: [],
   indexed: false,
@@ -78,6 +79,39 @@ describe("ProductForm", () => {
       },
     });
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+  });
+
+  it("у услуги вместо остатка спрашивает длительность и проверяет её", async () => {
+    const user = userEvent.setup();
+    patch.mockResolvedValue({
+      data: { ...product, duration_min: 45 },
+      response: new Response(null, { status: 200 }),
+    } as never);
+    render(
+      <ProductForm
+        product={{ ...product, duration_min: 60 }}
+        service
+        onDone={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByLabelText("Остаток")).not.toBeInTheDocument();
+    const duration = screen.getByLabelText("Длительность");
+    expect(duration).toHaveValue("60");
+    await user.clear(duration);
+    await user.type(duration, "3");
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+    expect(duration).toHaveAttribute("aria-invalid", "true");
+    expect(patch).not.toHaveBeenCalled();
+
+    await user.clear(duration);
+    await user.type(duration, "45");
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+    expect(patch).toHaveBeenCalledWith("/products/{product_id}", {
+      params: { path: { product_id: product.id } },
+      body: { duration_min: 45 },
+    });
   });
 
   it("сохраняет ввод при конфликте артикула и показывает ошибку у поля", async () => {

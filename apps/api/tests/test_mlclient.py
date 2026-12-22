@@ -221,3 +221,30 @@ async def test_disabled_reranker_is_cached_without_retry_or_pause() -> None:
     assert len(await client.embed(["пионы"], "query")) == 1
     assert calls == ["/rerank", "/embed"]
     assert sleeps == []
+
+
+async def test_transcribe_timeout_is_not_retried() -> None:
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        raise httpx.ReadTimeout("slow")
+
+    client, sleeps = _client(handler)
+    with pytest.raises(MLError):
+        await client.transcribe(b"ogg", "audio/ogg")
+    assert len(calls) == 1 and sleeps == []
+
+
+async def test_transcribe_retries_while_models_load() -> None:
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(503, json={"detail": "models_loading"})
+        return httpx.Response(200, json={"text": "пионы", "language": "ru"})
+
+    client, sleeps = _client(handler)
+    assert (await client.transcribe(b"ogg", "audio/ogg")).text == "пионы"
+    assert len(calls) == 2 and len(sleeps) == 1

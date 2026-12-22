@@ -1,6 +1,6 @@
 # Поиск
 
-- `app.search`: `search_products(session, query, filters)` → топ-5 товаров с ценой и остатком из БД; `search_kb(session, query)` → топ-3 куска базы знаний. Вызывать внутри `tenant_session` / `TenantDb`.
+- `app.search`: `search_products(tenant_id, query, filters)` → топ-5 товаров с ценой и остатком из БД; `search_kb(tenant_id, query)` → топ-3 куска базы знаний. Поиск сам открывает короткие `tenant_session`: эмбеддинг запроса и реранкер идут без открытого соединения с базой (тест `test_turn_cost.py`). Не вызывать его внутри своей сессии и не держать `TenantDb` на время поиска — это второе соединение на запрос.
 - Конвейер: три списка по 50 — vector (pgvector cosine, `hnsw.iterative_scan = relaxed_order`), fts (`websearch_to_tsquery` russian + simple, слова через ИЛИ), sku (точно и триграммы по `sku_norm`, только если в запросе есть похожий на артикул токен) → RRF (k = 60) → фильтры → реранкер по топ-20 (`SEARCH_RERANK_TOP`) → топ-5. Точное совпадение артикула всегда первое и из отбора не выпадает.
 - Фильтры `ProductFilters(price_min, price_max, in_stock, category)` стоят и в SQL кандидатов, и повторно после слияния. `in_stock` пропускает неизвестный остаток (`NULL`), но не `0`.
 - ML недоступен → поиск работает без вектора и реранкера (fts + sku, порядок RRF). Вызовы поиска к ML (`fast` в `app/mlclient.py`) ждут не дольше `SEARCH_TIMEOUT`, таймаут не повторяют, а после сбоя 30 секунд (`FAST_PAUSE`) не обращаются к этому пути вовсе: один ход бота не платит за таймаут на каждом поиске. Индексация товаров (`document`) под паузу не попадает.

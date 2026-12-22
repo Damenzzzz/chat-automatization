@@ -94,6 +94,25 @@ describe("unwrap", () => {
   });
 });
 
+describe("ошибки импорта каталога", () => {
+  it.each([
+    ["bad_csv", "Не удалось прочитать CSV"],
+    ["bad_xlsx", "Excel-файл"],
+    ["only_xlsx_or_csv", ".xlsx, .xls"],
+    ["encrypted", "Снимите пароль"],
+    ["ods", "LibreOffice"],
+    ["markup", "веб-страница"],
+    ["unknown_encoding", "UTF-8 или Windows-1251"],
+    ["no_header", "названиями колонок"],
+    ["no_data_rows", "добавьте строки с товарами"],
+  ])("переводит код %s", async (code, fragment) => {
+    await expect(unwrap(mockCall({ error: { detail: code }, status: 422 }))).rejects.toMatchObject({
+      code,
+      message: expect.stringContaining(fragment),
+    });
+  });
+});
+
 describe("errorText", () => {
   it("возвращает null для пустых ошибок", () => {
     expect(errorText(null)).toBeNull();

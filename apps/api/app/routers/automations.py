@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent.runtime import Agent, get_agent
 from app.auth.deps import Principal, TenantDb, require_role
 from app.automations.base import Context, Deps, Preview, Service
+from app.automations.booking_reminders import BookingReminders
 from app.automations.digest import DigestSettings
 from app.automations.followup import FollowupSettings, deliver, reject_pending
 from app.automations.lead_reminders import LeadReminderSettings
@@ -24,6 +25,7 @@ from app.automations.runner import (
     read_settings,
 )
 from app.automations.stock import StockSettings
+from app.booking.service import booking_enabled
 from app.channels.outbound import Outbound
 from app.channels.registry import get_adapters
 from app.core.net import client_ip
@@ -154,7 +156,12 @@ async def automation_out(db: AsyncSession, service: Service[Any]) -> AutomationO
 
 @router.get("/automations")
 async def list_automations(principal: Member, db: TenantDb) -> list[AutomationOut]:
-    return [await automation_out(db, service) for service in SERVICES.values()]
+    hidden = set() if await booking_enabled(db) else {BookingReminders.kind}
+    return [
+        await automation_out(db, service)
+        for service in SERVICES.values()
+        if service.kind not in hidden
+    ]
 
 
 @router.put("/automations/{kind}")

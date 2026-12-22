@@ -103,14 +103,14 @@ function PickSource({ onPicked }: { onPicked: (job: Job) => void }) {
           <div>
             <p className="font-medium">Файл Excel или CSV</p>
             <p className="text-sm text-steel">
-              До 20 МБ. Перетащите сюда или выберите на устройстве.
+              .xlsx, .xls или .csv до 20 МБ. Перетащите сюда или выберите на устройстве.
             </p>
           </div>
         </div>
         <input
           ref={input}
           type="file"
-          accept=".xlsx,.csv"
+          accept=".xlsx,.xlsm,.xls,.csv"
           className="sr-only"
           aria-label="Файл с товарами"
           tabIndex={-1}
@@ -427,12 +427,17 @@ function ProgressStep({
   const percent = Math.round((data?.progress ?? 0) * 100);
   const stats = (data?.stats ?? {}) as Record<string, number>;
   const errors = data?.errors ?? [];
+  const failure = errors.find((item) => item.row == null)?.reason;
+  const rowErrors = errors.filter((item) => item.row != null);
+  const errorCount = Math.max(stats.errors ?? 0, errors.length) - (failure ? 1 : 0);
 
   return (
     <div className="flex flex-col gap-4">
       {data?.status === "failed" ? (
         <Notice kind="error">
-          Файл не загрузился. Проверьте его содержимое и попробуйте снова.
+          {failure
+            ? `Файл не загрузился: ${failure}.`
+            : "Файл не загрузился. Проверьте его содержимое и попробуйте снова."}
         </Notice>
       ) : finished ? (
         <p className="flex items-center gap-2 font-medium">
@@ -479,19 +484,26 @@ function ProgressStep({
             ))}
         </dl>
       )}
-      {errors.length > 0 && (
-        <details className="text-sm">
-          <summary className="font-medium">
-            {count(errors.length)} {plural(errors.length, "строка", "строки", "строк")} с ошибками
+      {rowErrors.length > 0 && (
+        <details className="text-sm" open={rowErrors.length <= 5}>
+          <summary className="min-h-11 py-2 font-medium sm:min-h-10">
+            {count(errorCount)}{" "}
+            {plural(errorCount, "строка пропущена", "строки пропущены", "строк пропущено")}.
+            Исправьте их в файле и загрузите его снова
           </summary>
-          <ul className="mt-2 flex flex-col gap-1 text-steel">
-            {errors.slice(0, 20).map((item, index) => (
+          <ul className="mt-2 flex max-h-80 flex-col gap-1.5 overflow-y-auto break-words text-steel">
+            {rowErrors.map((item, index) => (
               <li key={index}>
-                {item.row ? `Строка ${item.row}: ` : ""}
-                {item.reason}
+                <span className="font-medium text-ink">{rowLabel(item)}:</span> {item.reason}
               </li>
             ))}
           </ul>
+          {errorCount > rowErrors.length && (
+            <p className="mt-2 text-steel">
+              Показаны первые {count(rowErrors.length)}. Исправьте их и загрузите файл снова, чтобы
+              увидеть остальные.
+            </p>
+          )}
         </details>
       )}
       {(finished || data?.status === "failed") && (
@@ -503,6 +515,11 @@ function ProgressStep({
       )}
     </div>
   );
+}
+
+function rowLabel(item: { row?: number | null; sheet?: string | null }): string {
+  const row = `строка ${item.row}`;
+  return item.sheet ? `Лист «${item.sheet}», ${row}` : row[0].toUpperCase() + row.slice(1);
 }
 
 export function CatalogImport({ onDone }: { onDone?: () => void }) {

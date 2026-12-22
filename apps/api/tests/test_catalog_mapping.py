@@ -54,7 +54,8 @@ def test_saved_mapping_wins() -> None:
 def test_reader_skips_title_rows_and_detects_csv_dialect() -> None:
     data = csv_bytes([["Прайс на май"], [], ["Название", "Цена"], ["Пион", "100"]], delimiter=";")
     table = open_table(data, "csv")
-    assert table.headers == ["Прайс на май"]
+    assert table.headers == ["Название", "Цена"]
+    assert table.header_row == 3
 
     data = csv_bytes(
         [["Название", "Цена", "Цена"], ["Пион", "100", "90"]], delimiter=";", encoding="cp1251"
