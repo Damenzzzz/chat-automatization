@@ -37,6 +37,7 @@ class CatalogProduct(BaseModel):
     attributes: dict[str, Any]
     price: int | None
     stock: int | None
+    duration_min: int | None
     images: list[str]
     indexed: bool
     updated_at: datetime
@@ -56,6 +57,7 @@ class ProductCreate(BaseModel):
     description: str | None = None
     price: int | None = Field(default=None, strict=True, ge=0, le=1_000_000_000)
     stock: int | None = Field(default=None, strict=True, ge=0, le=1_000_000)
+    duration_min: int | None = Field(default=None, strict=True, ge=5, le=1440)
 
 
 class ProductPatch(BaseModel):
@@ -68,6 +70,7 @@ class ProductPatch(BaseModel):
 
     price: int | None = Field(default=None, ge=0, le=1_000_000_000)
     stock: int | None = Field(default=None, ge=0, le=1_000_000)
+    duration_min: int | None = Field(default=None, ge=5, le=1440)
     is_active: bool | None = None
 
 
@@ -83,6 +86,7 @@ COLUMNS = (
     Product.attributes,
     Product.price,
     Product.stock,
+    Product.duration_min,
     Product.images,
     (Product.embedding.is_not(None) & Product.embedding_stale.is_(False)).label("indexed"),
     Product.updated_at,
@@ -212,6 +216,7 @@ async def create_product(
         attributes={},
         price=body.price,
         stock=body.stock,
+        duration_min=body.duration_min,
     )
     _mark_for_reindex(product)
     db.add(product)
