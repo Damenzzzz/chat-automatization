@@ -85,6 +85,19 @@ const MESSAGES: Record<string, string> = {
   tender_portal_field: "Данные лота с портала меняются только на портале.",
   amount_range_invalid: "Сумма «от» больше суммы «до».",
   keywords_required: "Добавьте хотя бы одно слово для поиска.",
+  campaign_not_found: "Рассылка не найдена. Обновите список.",
+  campaign_not_editable: "Отправленную или отменённую рассылку уже нельзя изменить.",
+  campaign_not_sendable: "Эту рассылку уже запустили или отменили.",
+  campaign_not_cancellable: "Остановить можно только запланированную или идущую рассылку.",
+  campaign_confirm_required: "Подтвердите отправку с числом получателей.",
+  campaign_audience_changed:
+    "Число получателей изменилось. Проверьте аудиторию и подтвердите снова.",
+  campaign_no_recipients: "Нет покупателей, которым можно отправить это сообщение.",
+  campaign_text_invalid:
+    "Модель указала неподходящую цену или выдумала условия. Попробуйте ещё раз или напишите текст вручную.",
+  owner_telegram_not_linked:
+    "Не удалось отправить себе: подключите Telegram-бота и привяжите свой чат в настройках.",
+  audience_filter_invalid: "Проверьте диапазон дней последнего сообщения.",
 };
 
 export function apiMessage(code: string | null): string | null {

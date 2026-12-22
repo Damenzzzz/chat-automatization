@@ -175,6 +175,8 @@ describe("CustomersView", () => {
       leads_count: 1,
       leads_total_kzt: 15000,
       first_seen_at: "2026-12-01T10:00:00Z",
+      marketing_opt_out: false,
+      marketing_opt_out_at: null,
       conversations: [
         {
           id: "conv-1",

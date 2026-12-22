@@ -6,6 +6,7 @@ import {
   CustomerLeadsList,
   CustomerMeta,
   CustomerNoteField,
+  CustomerOptOutField,
   CustomerTagsField,
   customerInitial,
   invalidateCustomerQueries,
@@ -48,6 +49,17 @@ export function CustomerCard({
     return saved.tags;
   }
 
+  async function saveOptOut(marketing_opt_out: boolean) {
+    await unwrap(
+      api.PATCH("/conversations/{conversation_id}/customer", {
+        params: { path: { conversation_id: conversationId } },
+        body: { marketing_opt_out },
+      }),
+    );
+    onSaved();
+    invalidateCustomerQueries(mutate);
+  }
+
   return (
     <div className="flex flex-col gap-4 text-sm">
       <div className="flex items-center gap-3">
@@ -73,6 +85,13 @@ export function CustomerCard({
         dialogs={customer.dialogs}
       />
       <CustomerLeadsList leads={customer.leads} />
+      <CustomerOptOutField
+        key={`optout-${customer.id}`}
+        customerId={customer.id}
+        optedOut={customer.marketing_opt_out}
+        optedOutAt={customer.marketing_opt_out_at}
+        onToggle={saveOptOut}
+      />
       <CustomerTagsField
         key={`tags-${customer.id}`}
         customerId={customer.id}

@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { CustomerNoteField, CustomerTagsField } from "./customer-fields";
+import { CustomerNoteField, CustomerOptOutField, CustomerTagsField } from "./customer-fields";
 
 describe("CustomerTagsField", () => {
   it("добавляет и удаляет метки покупателя", async () => {
@@ -37,5 +37,37 @@ describe("CustomerNoteField", () => {
 
     expect(onSave).toHaveBeenCalledWith("Звонить до 18:00");
     expect(await screen.findByRole("status")).toHaveTextContent("Сохранено");
+  });
+});
+
+describe("CustomerOptOutField", () => {
+  it("показывает статус отказа и переключает его", async () => {
+    const user = userEvent.setup();
+    const onToggle = vi.fn(async () => {});
+
+    const { rerender } = render(
+      <CustomerOptOutField
+        customerId="c-1"
+        optedOut={false}
+        optedOutAt={null}
+        onToggle={onToggle}
+      />,
+    );
+
+    expect(screen.getByText("Может получать рассылки")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Запретить рассылки" }));
+    expect(onToggle).toHaveBeenCalledWith(true);
+
+    rerender(
+      <CustomerOptOutField
+        customerId="c-1"
+        optedOut={true}
+        optedOutAt="2026-12-20T10:00:00Z"
+        onToggle={onToggle}
+      />,
+    );
+    expect(screen.getByText(/Отказался от рассылок/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Разрешить рассылки" }));
+    expect(onToggle).toHaveBeenCalledWith(false);
   });
 });
