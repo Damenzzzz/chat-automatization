@@ -51,7 +51,7 @@ function readFilters(params: URLSearchParams): Filters {
   return {
     stage: isStage(stage) ? stage : undefined,
     q: params.get("q")?.trim() ?? "",
-    sort: params.get("sort") === "deadline" ? "deadline" : "new",
+    sort: params.get("sort") === "new" ? "new" : "deadline",
   };
 }
 
@@ -59,7 +59,7 @@ function toQuery(filters: Filters): string {
   const params = new URLSearchParams();
   if (filters.stage) params.set("stage", filters.stage);
   if (filters.q) params.set("q", filters.q);
-  if (filters.sort !== "new") params.set("sort", filters.sort);
+  if (filters.sort !== "deadline") params.set("sort", filters.sort);
   return params.toString();
 }
 
@@ -324,8 +324,8 @@ export function TendersView() {
                 }}
                 className={cn(control, "min-h-11 caret pr-9 sm:min-h-10")}
               >
-                <option value="new">Сначала новые</option>
                 <option value="deadline">Сначала срочные</option>
+                <option value="new">Сначала новые</option>
               </select>
             </label>
           </div>
