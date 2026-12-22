@@ -263,6 +263,40 @@
   animation: typing 1.2s infinite ease-in-out;
 }
 
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+/* Окно поднимается снизу на телефоне и проявляется на широком экране. */
+@utility animate-sheet {
+  animation: sheet-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  @media (width < 40rem) {
+    animation: sheet-up 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* Заглушка на время загрузки: ровная полоса, которая медленно дышит. */
+@utility skeleton {
+  background: var(--haze);
+  border-radius: 6px;
+  animation: breathe 1.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,

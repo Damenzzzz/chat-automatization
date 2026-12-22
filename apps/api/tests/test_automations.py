@@ -1,6 +1,6 @@
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, get_args
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -15,10 +15,11 @@ from app.automations import base, runner
 from app.automations.base import Deps, plural
 from app.automations.digest import Digest, DigestSettings
 from app.automations.followup import FollowupSettings, quiet
+from app.automations.registry import SERVICES
 from app.automations.runner import due_automations, execute
 from app.channels.types import ChannelError, OutgoingMessage
 from app.core.config import get_settings
-from app.routers.automations import get_deps, get_light_deps
+from app.routers.automations import Kind, get_deps, get_light_deps
 from tests.agent_helpers import make_conversation
 from tests.channel_helpers import make_channel
 from tests.conftest import FakeSender, create_user, login
@@ -177,6 +178,23 @@ async def test_services_are_listed_with_defaults(client: AsyncClient, owner: uui
     assert services["followup"]["settings"]["mode"] == "approve"
     assert services["stock"]["last_run"] is None
     assert all(item["title"] and item["description"] for item in services.values())
+
+
+def test_every_service_has_a_kind_in_the_api() -> None:
+    assert set(get_args(Kind)) == set(SERVICES)
+
+
+async def test_booking_reminders_are_listed_when_booking_is_on(
+    client: AsyncClient, owner: uuid.UUID
+) -> None:
+    rules = {"enabled": True, "step_min": 15, "auto_confirm": False}
+    assert (await client.put("/booking/settings", json=rules)).status_code == 200
+    services = {item["kind"]: item for item in (await client.get("/automations")).json()}
+    assert services["booking_reminders"]["settings"] == {"day_before": True, "hours_before": 2}
+
+    wanted = {"day_before": False, "hours_before": 3}
+    saved = await client.put("/automations/booking_reminders", json={"settings": wanted})
+    assert (saved.status_code, saved.json()["settings"]) == (200, wanted)
 
 
 async def test_owner_saves_settings_and_manager_cannot(

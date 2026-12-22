@@ -9,6 +9,7 @@ import { FormError } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { whenShort } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 import { ArticleForm } from "./article-form";
 
@@ -32,7 +33,9 @@ export function ArticleCard({
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
+  const [expanded, setExpanded] = useState(false);
   const label = article.title ?? "Статья без заголовка";
+  const long = article.text.length > 280 || article.text.split("\n").length > 3;
 
   async function remove() {
     setRemoving(true);
@@ -51,7 +54,7 @@ export function ArticleCard({
   }
 
   return (
-    <article className="py-4 first:pt-2 last:pb-2">
+    <article className="py-3 first:pt-1 last:pb-1">
       {editing ? (
         <div className="rounded-lg bg-mist p-3 sm:p-4">
           <ArticleForm
@@ -65,29 +68,12 @@ export function ArticleCard({
         </div>
       ) : (
         <>
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <h2 className="min-w-0 flex-1 text-base font-semibold break-words text-ink">
+          <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+            <h2 className="min-w-0 flex-1 basis-40 pt-2 text-base font-semibold break-words text-ink">
               {article.title ?? <span className="font-normal text-steel">Без заголовка</span>}
             </h2>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Chip>{sourceLabel(article.source)}</Chip>
-              {article.indexing && (
-                <Chip className="bg-sky-soft font-medium text-ink">Индексируется</Chip>
-              )}
-            </div>
-          </div>
-          <p className="mt-2 text-sm leading-relaxed break-words whitespace-pre-line text-ink">
-            {article.text}
-          </p>
-          {error ? (
-            <div className="mt-3">
-              <FormError error={error} />
-            </div>
-          ) : null}
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs text-steel tnum">Обновлено {whenShort(article.updated_at)}</p>
             {editable && (
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1">
                 {confirming ? (
                   <>
                     <Button variant="danger" loading={removing} onClick={() => void remove()}>
@@ -114,7 +100,7 @@ export function ArticleCard({
                       className="px-3"
                     >
                       <Pencil aria-hidden />
-                      Изменить
+                      <span className="max-sm:sr-only">Изменить</span>
                     </Button>
                     <Button
                       variant="ghost"
@@ -126,13 +112,45 @@ export function ArticleCard({
                       className="px-3 text-steel hover:text-alert"
                     >
                       <Trash2 aria-hidden />
-                      Удалить
+                      <span className="max-sm:sr-only">Удалить</span>
                     </Button>
                   </>
                 )}
               </div>
             )}
           </div>
+          <p
+            id={`kb-text-${article.id}`}
+            className={cn(
+              "mt-1 max-w-3xl text-sm leading-relaxed break-words whitespace-pre-line text-ink",
+              long && !expanded && "line-clamp-3",
+            )}
+          >
+            {article.text}
+          </p>
+          {long && (
+            <button
+              type="button"
+              aria-expanded={expanded}
+              aria-controls={`kb-text-${article.id}`}
+              onClick={() => setExpanded(!expanded)}
+              className="min-h-11 text-sm font-medium text-sky-deep underline-offset-2 hover:underline sm:min-h-8"
+            >
+              {expanded ? "Свернуть" : "Показать полностью"}
+            </button>
+          )}
+          {error ? (
+            <div className="mt-3">
+              <FormError error={error} />
+            </div>
+          ) : null}
+          <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-steel">
+            <span>{sourceLabel(article.source)}</span>
+            <span className="tnum">Обновлено {whenShort(article.updated_at)}</span>
+            {article.indexing && (
+              <Chip className="bg-sky-soft font-medium text-ink">Бот ещё запоминает</Chip>
+            )}
+          </p>
         </>
       )}
     </article>

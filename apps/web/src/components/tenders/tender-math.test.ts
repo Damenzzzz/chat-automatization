@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   calcBody,
   computeCalc,
-  countdown,
+  decision,
+  deadlineDate,
   emptyLine,
   margin,
   overBudget,
@@ -11,6 +12,8 @@ import {
   readAnalysis,
   scaled,
   splitWords,
+  timeLeft,
+  validDate,
   validBin,
   withDocuments,
   type CalcDraft,
@@ -32,20 +35,24 @@ describe("tender math", () => {
     expect(overBudget(5, null)).toBeNull();
   });
 
-  it("показывает обратный отсчёт", () => {
-    expect(countdown("2026-12-22T06:30:00Z", NOW)).toEqual({
-      text: "Осталось 30 мин",
+  it("даёт короткий срок для списка", () => {
+    expect(timeLeft("2026-12-22T06:20:00Z", NOW)).toEqual({
+      value: "20",
+      unit: "мин",
       urgent: true,
       over: false,
     });
-    expect(countdown("2026-12-22T09:15:00Z", NOW)?.text).toBe("Осталось 3 ч 15 мин");
-    expect(countdown("2026-12-27T08:00:00Z", NOW)).toEqual({
-      text: "Осталось 5 дн 2 ч",
+    expect(timeLeft("2026-12-23T15:00:00Z", NOW)).toMatchObject({ value: "33", unit: "ч" });
+    expect(timeLeft("2026-12-27T06:00:00Z", NOW)).toMatchObject({
+      value: "5",
+      unit: "дн",
       urgent: false,
-      over: false,
     });
-    expect(countdown("2026-12-21T06:00:00Z", NOW)?.over).toBe(true);
-    expect(countdown(null, NOW)).toBeNull();
+    expect(timeLeft("2026-12-22T05:00:00Z", NOW)).toMatchObject({ over: true, urgent: false });
+    expect(timeLeft(null, NOW)).toBeNull();
+    expect(deadlineDate("2026-12-24T15:18:00Z")).toMatch(/24 дек.*20:18/);
+    expect(validDate("2026-12-25")).toMatch(/^25 декабря 2026/);
+    expect(validDate("2026-12-25T00:00:00Z")).toMatch(/^25 декабря 2026/);
   });
 
   it("дописывает документы в чек-лист без повторов", () => {
@@ -126,5 +133,29 @@ describe("tender math", () => {
     expect(validBin("9712 4000 1315")).toBe(true);
     expect(validBin("971240001316")).toBe(false);
     expect(validBin("000000000000")).toBe(false);
+  });
+
+  it("берёт цифры решения из расчёта, а без него — из быстрой оценки", () => {
+    const base = { amount_kzt: 1_000_000, our_price_kzt: 900_000, cost_kzt: 720_000, calc: null };
+    expect(decision(base as never)).toEqual({
+      price: 900_000,
+      profit: 180_000,
+      percent: 20,
+      reserve: 100_000,
+      fromCalc: false,
+    });
+    const calc = { offer_kzt: 1_100_000, cost_kzt: 990_000, profit_kzt: 110_000 };
+    expect(decision({ ...base, calc } as never)).toMatchObject({
+      price: 1_100_000,
+      profit: 110_000,
+      percent: 10,
+      reserve: -100_000,
+      fromCalc: true,
+    });
+    expect(decision({ ...base, our_price_kzt: null, amount_kzt: null } as never)).toMatchObject({
+      price: null,
+      profit: null,
+      reserve: null,
+    });
   });
 });

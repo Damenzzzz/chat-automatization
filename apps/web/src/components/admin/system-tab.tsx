@@ -55,7 +55,7 @@ function mlDetail(ml: Schemas["MLStatus"]): string {
       ? `голос: ${ml.asr.backend ?? "—"} (${ml.asr.loaded ? "загружен" : "не загружен"})`
       : null,
   ].filter(Boolean);
-  return models.length ? `статус ${ml.status} · ${models.join(" · ")}` : `статус ${ml.status}`;
+  return models.length ? `статус ${ml.status}; ${models.join("; ")}` : `статус ${ml.status}`;
 }
 
 function buildRows(data: Schemas["AdminSystemOut"]): SystemRow[] {
@@ -65,7 +65,7 @@ function buildRows(data: Schemas["AdminSystemOut"]): SystemRow[] {
       name: "PostgreSQL",
       state: postgres.ok ? "ok" : "down",
       detail: postgres.ok
-        ? `задержка ${postgres.latency_ms ?? 0} мс · размер ${formatBytes(postgres.db_size_bytes)} · миграция ${postgres.migration_version ?? "—"}`
+        ? `задержка ${postgres.latency_ms ?? 0} мс, размер ${formatBytes(postgres.db_size_bytes)}, миграция ${postgres.migration_version ?? "—"}`
         : "база данных недоступна",
       action: postgres.ok ? undefined : "Проверьте контейнер базы данных и строку DATABASE_URL.",
     },
@@ -73,7 +73,7 @@ function buildRows(data: Schemas["AdminSystemOut"]): SystemRow[] {
       name: "Redis",
       state: redis.ok ? "ok" : "down",
       detail: redis.ok
-        ? `задержка ${redis.latency_ms ?? 0} мс · память ${formatBytes(redis.used_memory_bytes)}`
+        ? `задержка ${redis.latency_ms ?? 0} мс, память ${formatBytes(redis.used_memory_bytes)}`
         : "Redis недоступен",
       action: redis.ok ? undefined : "Проверьте службу Redis и переменную REDIS_URL.",
     },
@@ -82,7 +82,7 @@ function buildRows(data: Schemas["AdminSystemOut"]): SystemRow[] {
       state: arq.ok && arq.worker_alive ? "ok" : "down",
       detail: !arq.ok
         ? "очередь недоступна без Redis"
-        : `в очереди: ${count(arq.queued ?? 0)}${arq.oldest_age_seconds !== null && arq.oldest_age_seconds !== undefined ? ` · ждёт ${arq.oldest_age_seconds} с` : ""} · ${arq.worker_alive ? "воркер активен" : "воркер не отвечает"}`,
+        : `в очереди: ${count(arq.queued ?? 0)}${arq.oldest_age_seconds !== null && arq.oldest_age_seconds !== undefined ? `, ждёт ${arq.oldest_age_seconds} с` : ""}, ${arq.worker_alive ? "воркер активен" : "воркер не отвечает"}`,
       action: !arq.ok
         ? "Восстановите подключение к Redis."
         : arq.worker_alive

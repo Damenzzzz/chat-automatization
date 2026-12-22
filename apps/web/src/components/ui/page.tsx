@@ -85,7 +85,7 @@ export function LoadError({ error, retry }: { error: unknown; retry?: () => void
         <button
           type="button"
           onClick={retry}
-          className="mt-1 inline-flex min-h-11 items-center font-medium underline underline-offset-2 sm:min-h-9"
+          className="-mx-1 mt-1 inline-flex min-h-11 items-center rounded-sm px-1 font-semibold text-ink underline decoration-alert/50 underline-offset-4 hover:decoration-alert sm:min-h-9"
         >
           Попробовать снова
         </button>
@@ -105,9 +105,9 @@ export function Empty({
 }) {
   return (
     <div className="max-w-md py-8">
-      <p className="font-medium">{title}</p>
-      {children && <p className="mt-1 text-sm text-steel">{children}</p>}
-      {action && <div className="mt-4">{action}</div>}
+      <p className="display text-xl leading-tight">{title}</p>
+      {children && <p className="mt-1.5 text-sm text-steel">{children}</p>}
+      {action && <div className="mt-4 flex flex-wrap gap-2">{action}</div>}
     </div>
   );
 }

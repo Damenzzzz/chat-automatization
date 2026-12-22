@@ -148,14 +148,14 @@ function PricingForm({
         {models.length === 0 ? (
           <Empty title="Список моделей пуст" />
         ) : (
-          <div className="mt-3 grid gap-3">
+          <div className="mt-3 divide-y divide-line border-y border-line">
             {models.map((model) => (
               <div
                 key={model}
-                className="grid gap-3 rounded-lg border border-line bg-mist/40 p-4 sm:grid-cols-[minmax(0,1fr)_11rem_11rem] sm:items-start"
+                className="grid gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_11rem_11rem] sm:items-start"
               >
                 <div className="min-w-0 sm:pt-7">
-                  <p className="font-medium break-all text-ink">{model}</p>
+                  <p className="font-semibold break-all text-ink">{model}</p>
                 </div>
                 <TextField
                   label="Вход, $ / 1M"
@@ -195,7 +195,7 @@ function PricingForm({
         )}
       </div>
 
-      <div className="flex flex-wrap justify-end gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button type="submit" loading={busy}>
           Сохранить цены
         </Button>

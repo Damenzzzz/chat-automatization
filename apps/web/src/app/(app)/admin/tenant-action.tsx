@@ -112,7 +112,7 @@ export function TenantAction({
   }
 
   return (
-    <Modal title={`${labels[action]} · ${tenant.name}`} onClose={onClose} busy={busy}>
+    <Modal title={`${labels[action]}: ${tenant.name}`} onClose={onClose} busy={busy}>
       <form onSubmit={submit} className="grid gap-4">
         {action === "topup" && (
           <fieldset disabled={busy} className="grid min-w-0 gap-4">

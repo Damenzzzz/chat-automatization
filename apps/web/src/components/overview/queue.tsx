@@ -5,64 +5,132 @@ import type { ReactNode } from "react";
 import useSWR from "swr";
 
 import { CHANNEL_NAMES, customerName } from "@/components/dialogs/labels";
+import { NextStepButton } from "@/components/leads/lead-fields";
+import { useLeadEdit, type LeadRow } from "@/components/leads/use-lead";
 import { useSession } from "@/components/shell/session";
+import { deadlineDate, timeLeft } from "@/components/tenders/tender-math";
 import { buttonVariants } from "@/components/ui/button";
-import { LoadError, Loading } from "@/components/ui/page";
+import { FormError, LoadError, Loading } from "@/components/ui/page";
 import { api } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
-import { money, plural, waitedFor } from "@/lib/format";
+import { money, plural, waitedFor, whenShort } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 type Range = { date_from: string; date_to: string };
 
 const LOW_BALANCE_DAYS = 5;
 const MAX_WAITING = 5;
+const MAX_LEADS = 3;
+const TENDER_HOURS = 72;
+const TENDER_WORK = ["new", "watching", "preparing"];
+
+type Figure = { value: string; unit: string; note: string };
 
 function Row({
   urgent,
+  figure,
   title,
   text,
-  wait,
-  href,
-  action,
-  primary,
+  children,
 }: {
   urgent?: boolean;
-  title: string;
-  text: ReactNode;
-  wait?: string;
-  href: string;
-  action: string;
-  primary?: boolean;
+  figure?: Figure;
+  title: ReactNode;
+  text?: ReactNode;
+  children: ReactNode;
 }) {
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-5">
-      <span
-        aria-hidden
-        className={cn(
-          "size-2.5 shrink-0 rounded-full",
-          urgent ? "border border-ink bg-sun" : "bg-sky",
-        )}
-      />
-      <div className="min-w-0 flex-1 basis-48">
-        <p className="text-sm font-semibold break-words">{title}</p>
-        <p className="text-sm break-words text-steel">{text}</p>
-      </div>
-      {wait && (
-        <span className="rounded-full bg-sun-soft px-2.5 py-0.5 text-xs font-semibold tnum">
-          ждёт {wait}
-        </span>
+    <li
+      className={cn(
+        "grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2 border-l-4 py-3 pr-4 pl-3 sm:grid-cols-[4.5rem_minmax(0,1fr)_auto] sm:gap-x-4 sm:pr-5 sm:pl-4",
+        urgent ? "border-sun bg-sun-soft/40" : "border-transparent",
       )}
-      <Link
-        href={href}
-        className={cn(buttonVariants({ variant: primary ? "primary" : "secondary" }), "px-3")}
-      >
-        {action}
-      </Link>
+    >
+      <span className="flex flex-col self-start pt-0.5">
+        {figure ? (
+          <>
+            <span className="flex items-baseline gap-1">
+              <span className="display text-xl leading-none tnum">{figure.value}</span>
+              <span className="text-xs text-steel">{figure.unit}</span>
+            </span>
+            <span className="mt-0.5 text-xs text-steel">{figure.note}</span>
+          </>
+        ) : (
+          <span
+            aria-hidden
+            className={cn(
+              "mt-1.5 size-2.5 rounded-full",
+              urgent ? "border border-ink bg-sun" : "bg-sky",
+            )}
+          />
+        )}
+      </span>
+      <div className="min-w-0">
+        <p className="text-sm font-semibold break-words">{title}</p>
+        {text && <p className="text-sm break-words text-steel">{text}</p>}
+      </div>
+      <div className="col-start-2 flex flex-wrap gap-2 sm:col-start-auto sm:justify-end">
+        {children}
+      </div>
     </li>
   );
 }
 
+function Go({ href, primary, children }: { href: string; primary?: boolean; children: string }) {
+  return (
+    <Link
+      href={href}
+      className={cn(buttonVariants({ variant: primary ? "primary" : "secondary" }), "px-3")}
+    >
+      {children}
+    </Link>
+  );
+}
+
+function waited(value: string | null | undefined): Figure | undefined {
+  const text = waitedFor(value);
+  const match = /^(\d+) (.+)$/.exec(text);
+  return match ? { value: match[1], unit: match[2], note: "ждёт" } : undefined;
+}
+
+function NewLead({ source }: { source: LeadRow }) {
+  const { lead, error, save } = useLeadEdit(source);
+  return (
+    <Row
+      figure={waited(lead.created_at)}
+      title={
+        <>
+          {lead.contact_name || "Без имени"}
+          {lead.total_kzt !== null && (
+            <span className="font-normal">, {money(lead.total_kzt)}</span>
+          )}
+        </>
+      }
+      text={
+        <>
+          Новая заявка № {lead.number}
+          {lead.contact_phone && (
+            <>
+              ,{" "}
+              <a href={`tel:${lead.contact_phone}`} className="tnum underline underline-offset-2">
+                {lead.contact_phone}
+              </a>
+            </>
+          )}
+        </>
+      }
+    >
+      <NextStepButton lead={lead} save={save} className="px-3" />
+      {error ? <FormError error={error} /> : null}
+    </Row>
+  );
+}
+
+function leadHref(lead: LeadRow): string {
+  return lead.conversation_id ? `/dialogs?id=${lead.conversation_id}` : "/leads";
+}
+
+/** Что требует человека прямо сейчас: сверху то, что останавливает продажи. */
 export function Queue({ range }: { range: Range }) {
   const { shop, isOwner } = useSession();
   const waiting = useSWR("/conversations?filter=human", () =>
@@ -71,6 +139,25 @@ export function Queue({ range }: { range: Range }) {
   const leads = useSWR("/leads?status=new&badge", () =>
     unwrap(api.GET("/leads", { params: { query: { status: "new" } } })),
   );
+  const due = useSWR("/leads?due=true", () =>
+    unwrap(api.GET("/leads", { params: { query: { due: true, limit: MAX_LEADS } } })),
+  );
+  const tenders = useSWR("/tenders?queue", () => {
+    const now = Date.now();
+    return unwrap(
+      api.GET("/tenders", {
+        params: {
+          query: {
+            open_only: true,
+            sort: "deadline",
+            limit: 5,
+            deadline_from: new Date(now).toISOString(),
+            deadline_to: new Date(now + TENDER_HOURS * 3_600_000).toISOString(),
+          },
+        },
+      }),
+    );
+  });
   const unanswered = useSWR(`/analytics/unanswered?${range.date_from}&${range.date_to}`, () =>
     unwrap(api.GET("/analytics/unanswered", { params: { query: range } })),
   );
@@ -78,23 +165,34 @@ export function Queue({ range }: { range: Range }) {
 
   if (!waiting.data && waiting.isLoading) return <Loading className="px-4 sm:px-5" />;
 
-  const firstError = waiting.error ?? leads.error ?? unanswered.error ?? balance.error;
+  const sources = [waiting, leads, due, tenders, unanswered, balance];
+  const firstError = sources.find((source) => source.error)?.error;
   function retryAll() {
-    if (waiting.error) void waiting.mutate();
-    if (leads.error) void leads.mutate();
-    if (unanswered.error) void unanswered.mutate();
-    if (balance.error) void balance.mutate();
+    for (const source of sources) if (source.error) void source.mutate();
   }
 
-  const dialogs = (waiting.data?.items ?? []).filter((row) => row.waiting);
-  const fresh = leads.data?.items ?? [];
-  const total = fresh.reduce((sum, lead) => sum + (lead.total_kzt ?? 0), 0);
+  const dialogs = (waiting.data?.items ?? [])
+    .filter((row) => row.waiting)
+    .sort((a, b) => (a.last_message_at ?? "").localeCompare(b.last_message_at ?? ""));
+  const reminders = due.data?.items ?? [];
+  const fresh = (leads.data?.items ?? []).filter(
+    (lead) => !reminders.some((other) => other.id === lead.id),
+  );
+  const lots = (tenders.data?.items ?? []).filter((row) => TENDER_WORK.includes(row.stage));
   const questions = unanswered.data?.total ?? 0;
   const top = unanswered.data?.groups[0];
   const days = balance.data?.days_left;
   const empty = balance.data !== undefined && balance.data.balance_kzt <= 0;
-  const low = empty || (days !== null && days !== undefined && days <= LOW_BALANCE_DAYS);
-  const nothing = !dialogs.length && !fresh.length && !questions && !low && !shop?.bot_paused;
+  const low = !empty && days !== null && days !== undefined && days <= LOW_BALANCE_DAYS;
+  const nothing =
+    !dialogs.length &&
+    !fresh.length &&
+    !reminders.length &&
+    !lots.length &&
+    !questions &&
+    !low &&
+    !empty &&
+    !shop?.bot_paused;
 
   if (nothing) {
     if (firstError) {
@@ -119,67 +217,110 @@ export function Queue({ range }: { range: Range }) {
         </div>
       ) : null}
       <ul className="divide-y divide-line">
+        {empty && (
+          <Row
+            urgent
+            title="Баланс закончился"
+            text="Бот передаёт все диалоги менеджеру. Пополните баланс, и он вернётся к работе."
+          >
+            <Go href="/balance" primary>
+              Пополнить
+            </Go>
+          </Row>
+        )}
         {shop?.bot_paused && (
           <Row
             urgent
             title="Бот на паузе"
             text="Покупатели не получают ответа, пока вы не ответите сами или не включите бота."
-            href="/dialogs"
-            action="К диалогам"
-          />
+          >
+            <Go href="/dialogs">К диалогам</Go>
+          </Row>
         )}
         {dialogs.slice(0, MAX_WAITING).map((row) => (
           <Row
             key={row.id}
             urgent
-            primary
+            figure={waited(row.last_message_at)}
             title={`${customerName(row)}, ${CHANNEL_NAMES[row.channel ?? ""] ?? "чат"}`}
             text={row.preview ?? "Голосовое сообщение"}
-            wait={waitedFor(row.last_message_at)}
-            href={`/dialogs?id=${row.id}&filter=human`}
-            action="Ответить"
-          />
+          >
+            <Go href={`/dialogs?id=${row.id}&filter=human`} primary>
+              Ответить
+            </Go>
+          </Row>
         ))}
         {dialogs.length > MAX_WAITING && (
+          <Row urgent title={`Ещё ${dialogs.length - MAX_WAITING} ждут ответа`}>
+            <Go href="/dialogs?filter=human">Все</Go>
+          </Row>
+        )}
+        {reminders.map((lead) => (
           <Row
+            key={lead.id}
             urgent
-            title={`Ещё ${dialogs.length - MAX_WAITING} ждут ответа`}
-            text="Откройте список, чтобы увидеть всех."
-            href="/dialogs?filter=human"
-            action="Все"
-          />
-        )}
-        {fresh.length > 0 && (
-          <Row
-            title={`${fresh.length} ${plural(fresh.length, "новая заявка", "новые заявки", "новых заявок")} на ${money(total)}`}
+            title={`Пора напомнить: ${lead.contact_name || "без имени"}`}
             text={
-              [...new Set(fresh.map((lead) => lead.contact_name).filter(Boolean))].join(", ") ||
-              "Позвоните покупателям и подтвердите заказ."
+              lead.note ||
+              `Заявка № ${lead.number}${lead.remind_at ? `, напоминание на ${whenShort(lead.remind_at)}` : ""}`
             }
-            href="/leads?status=new"
-            action="Открыть"
-          />
+          >
+            <Go href={leadHref(lead)}>Написать</Go>
+          </Row>
+        ))}
+        {fresh.slice(0, MAX_LEADS).map((lead) => (
+          <NewLead key={lead.id} source={lead} />
+        ))}
+        {fresh.length > MAX_LEADS && (
+          <Row
+            title={`Ещё ${fresh.length - MAX_LEADS} ${plural(fresh.length - MAX_LEADS, "новая заявка", "новые заявки", "новых заявок")}`}
+          >
+            <Go href="/leads?status=new">Все заявки</Go>
+          </Row>
         )}
+        {lots.map((lot) => {
+          const left = timeLeft(lot.deadline_at);
+          return (
+            <Row
+              key={lot.id}
+              figure={
+                left && !left.over
+                  ? { value: left.value, unit: left.unit, note: "осталось" }
+                  : undefined
+              }
+              title={`Закупка: ${lot.title}`}
+              text={[
+                lot.deadline_at && `Приём заявок до ${deadlineDate(lot.deadline_at)}`,
+                lot.amount_kzt !== null && `сумма лота ${money(lot.amount_kzt)}`,
+              ]
+                .filter(Boolean)
+                .join(", ")}
+            >
+              <Go href={`/tenders?id=${lot.id}`}>Открыть лот</Go>
+            </Row>
+          );
+        })}
         {questions > 0 && (
           <Row
-            title={`${questions} ${plural(questions, "вопрос", "вопроса", "вопросов")} бот не знал`}
+            figure={{
+              value: String(questions),
+              unit: "",
+              note: plural(questions, "вопрос", "вопроса", "вопросов"),
+            }}
+            title="Бот не знал ответа"
             text={top ? `Чаще всего: «${top.question}»` : "Ответьте один раз, и бот запомнит."}
-            href="#unanswered"
-            action="Научить бота"
-          />
+          >
+            <Go href="#unanswered">Научить бота</Go>
+          </Row>
         )}
         {low && (
           <Row
-            urgent={empty}
-            title={empty ? "Баланс закончился" : `Баланса хватит примерно на ${days} дн.`}
-            text={
-              empty
-                ? "Бот передаёт все диалоги менеджеру. Пополните баланс, и он вернётся к работе."
-                : `На счёте ${money(balance.data?.balance_kzt)}. Пополните заранее, чтобы бот не остановился.`
-            }
-            href="/balance"
-            action="Пополнить"
-          />
+            figure={{ value: String(days), unit: "дн", note: "хватит" }}
+            title={`Баланса хватит примерно на ${days} дн.`}
+            text={`На счёте ${money(balance.data?.balance_kzt)}. Пополните заранее, чтобы бот не остановился.`}
+          >
+            <Go href="/balance">Пополнить</Go>
+          </Row>
         )}
       </ul>
     </>

@@ -45,9 +45,15 @@ const NAV_GROUPS: NavGroup[] = [
       ...DAILY_TABS,
       { href: "/schedule", label: "Запись", icon: CalendarClock },
       { href: "/customers", label: "Покупатели", icon: Users },
-      { href: "/tenders", label: "Закупки", icon: Landmark },
+    ],
+  },
+  {
+    id: "growth",
+    label: "Новые продажи",
+    items: [
       { href: "/marketing", label: "Рассылки", icon: Megaphone },
       { href: "/posts", label: "Посты", icon: Newspaper },
+      { href: "/tenders", label: "Закупки", icon: Landmark },
     ],
   },
   {

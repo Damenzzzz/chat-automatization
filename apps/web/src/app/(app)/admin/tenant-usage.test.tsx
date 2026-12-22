@@ -114,7 +114,7 @@ it("открывает маржу выбранного магазина и по�
 
   await user.click(await screen.findByRole("button", { name: "Цветы" }));
 
-  const modal = within(screen.getByRole("dialog", { name: "Расход и маржа · Цветы" }));
+  const modal = within(screen.getByRole("dialog", { name: "Цветы: расход и маржа" }));
   await waitFor(() =>
     expect(get).toHaveBeenLastCalledWith("/admin/tenants/{tenant_id}/usage", {
       params: { path: { tenant_id: shop.id }, query: { days: 30 } },

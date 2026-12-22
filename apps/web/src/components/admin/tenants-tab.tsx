@@ -187,7 +187,7 @@ function TenantTable({
           >
             <td
               role="cell"
-              className="max-w-52 font-semibold wrap-anywhere max-md:col-span-2 max-md:max-w-none md:py-3 md:pr-3"
+              className="max-w-52 font-semibold wrap-anywhere max-md:col-span-2 max-md:max-w-none md:py-1.5 md:pr-3"
             >
               <button
                 type="button"
@@ -197,19 +197,19 @@ function TenantTable({
                 {tenant.name}
               </button>
             </td>
-            <td role="cell" className="md:py-4 md:pr-3">
+            <td role="cell" className="md:py-3 md:pr-3">
               <Chip className={statusStyles[tenant.status]}>{statusLabels[tenant.status]}</Chip>
             </td>
-            <td role="cell" className="md:py-4 md:pr-3">
+            <td role="cell" className="md:py-3 md:pr-3">
               <p className="text-xs text-steel md:hidden" aria-hidden>
                 Баланс
               </p>
               <p className="font-semibold tnum">{money(tenant.balance_kzt)}</p>
-              <p className="mt-1 text-xs text-steel tnum">
+              <p className="mt-0.5 text-xs text-steel tnum">
                 За 30 дней списано {money(tenant.spent_30d_kzt)}
               </p>
             </td>
-            <td role="cell" className="max-md:col-span-2 md:py-4 md:pr-3">
+            <td role="cell" className="max-md:col-span-2 md:py-3 md:pr-3">
               <p className="text-xs text-steel md:hidden" aria-hidden>
                 Последнее пополнение
               </p>
@@ -221,9 +221,9 @@ function TenantTable({
                 <span className="text-steel">Пополнений нет</span>
               )}
             </td>
-            <td role="cell" className="max-md:col-span-2 md:py-3">
-              <div className="flex flex-wrap gap-2">
-                <Button variant="secondary" onClick={() => onAction(tenant, "topup")}>
+            <td role="cell" className="max-md:col-span-2 md:py-1.5">
+              <div className="flex flex-wrap gap-1">
+                <Button variant="ghost" onClick={() => onAction(tenant, "topup")}>
                   Пополнить
                 </Button>
                 <Button variant="ghost" onClick={() => onAction(tenant, "impersonate")}>
@@ -312,7 +312,7 @@ export function TenantsTab() {
         )}
       </Section>
       {selected?.action === "usage" && (
-        <Modal title={`Расход и маржа · ${selected.tenant.name}`} onClose={() => setSelected(null)}>
+        <Modal title={`${selected.tenant.name}: расход и маржа`} onClose={() => setSelected(null)}>
           <TenantUsage tenantId={selected.tenant.id} />
         </Modal>
       )}

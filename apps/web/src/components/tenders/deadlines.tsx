@@ -10,8 +10,9 @@ import { Empty, LoadError, Loading } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { money } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
-import { STAGES, type Stage } from "./tender-math";
+import { StageTag } from "./lot-list";
 
 const ZONE = "Asia/Almaty";
 const MONTHS = [
@@ -109,7 +110,7 @@ export function DeadlineCalendar() {
         >
           <ChevronLeft aria-hidden />
         </Button>
-        <h3 className="min-w-40 text-center text-lg first-letter:uppercase" aria-live="polite">
+        <h3 className="min-w-40 text-center text-xl first-letter:uppercase" aria-live="polite">
           {title}
         </h3>
         <Button
@@ -133,32 +134,39 @@ export function DeadlineCalendar() {
         </Empty>
       )}
       {groups.length > 0 && (
-        <ol className="flex flex-col gap-3">
+        <ol className="overflow-hidden panel">
           {groups.map(([day, items]) => (
-            <li key={day} className="panel p-4">
-              <h4 className="text-sm font-semibold first-letter:uppercase">
+            <li key={day} className="border-b border-line last:border-b-0">
+              <h4
+                className={cn(
+                  "flex flex-wrap items-baseline gap-x-3 px-4 pt-4 pb-1 text-base first-letter:uppercase sm:px-5",
+                  day < today && "text-steel",
+                )}
+              >
                 {dayTitle(day)}
                 {day === today && (
-                  <span className="ml-2 text-xs font-normal text-steel">сегодня</span>
+                  <span className="rounded-sm bg-sun px-1.5 py-0.5 font-sans text-xs font-semibold text-ink">
+                    сегодня
+                  </span>
                 )}
                 {day < today && (
-                  <span className="ml-2 text-xs font-normal text-steel">приём закончился</span>
+                  <span className="font-sans text-xs font-normal">приём закончился</span>
                 )}
               </h4>
-              <ul className="mt-2 divide-y divide-line">
+              <ul className="divide-y divide-line">
                 {items.map((tender) => (
                   <li key={tender.id}>
                     <Link
                       href={`/tenders?id=${tender.id}`}
-                      className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-2 hover:bg-mist"
+                      className="grid min-h-11 grid-cols-[3.5rem_minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1 px-4 py-2.5 hover:bg-mist sm:grid-cols-[3.5rem_minmax(0,1fr)_9rem_8rem] sm:px-5"
                     >
-                      <span className="w-12 text-sm text-steel tnum">
-                        {time(tender.deadline_at ?? "")}
+                      <span className="font-semibold tnum">{time(tender.deadline_at ?? "")}</span>
+                      <span className="min-w-0 wrap-anywhere">{tender.title}</span>
+                      <span className="text-right text-sm whitespace-nowrap tnum">
+                        {tender.amount_kzt === null ? "" : money(tender.amount_kzt)}
                       </span>
-                      <span className="min-w-0 flex-1 basis-48 wrap-anywhere">{tender.title}</span>
-                      <span className="text-sm tnum">{money(tender.amount_kzt)}</span>
-                      <span className="rounded-sm bg-haze px-1.5 py-0.5 text-xs">
-                        {STAGES[tender.stage as Stage] ?? tender.stage}
+                      <span className="col-start-2 sm:col-start-auto sm:text-right">
+                        <StageTag stage={tender.stage} />
                       </span>
                     </Link>
                   </li>

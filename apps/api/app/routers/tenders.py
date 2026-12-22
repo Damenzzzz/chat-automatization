@@ -488,8 +488,9 @@ async def list_tenders(
                 Tender.customer_bin.like(pattern),
             )
         )
+    expired = case((Tender.deadline_at < datetime.now(UTC), 1), else_=0)
     order = (
-        (Tender.deadline_at.asc().nulls_last(), Tender.created_at.desc())
+        (expired, Tender.deadline_at.asc().nulls_last(), Tender.created_at.desc(), Tender.id)
         if sort == "deadline"
         else (Tender.created_at.desc(), Tender.id)
     )

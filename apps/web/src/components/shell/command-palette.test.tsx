@@ -1,0 +1,66 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { SWRConfig } from "swr";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { api } from "@/lib/api/client";
+
+import { CommandPalette } from "./command-palette";
+
+const push = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+vi.mock("@/lib/api/client", () => ({ api: { GET: vi.fn() } }));
+vi.mock("./session", () => ({ useSession: () => ({ isOwner: true, isAdmin: false }) }));
+
+beforeEach(() => {
+  push.mockReset();
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+    this.dispatchEvent(new Event("close"));
+  };
+  const ok = (data: unknown) => ({ data, response: new Response(null, { status: 200 }) });
+  vi.mocked(api.GET).mockImplementation((async (path: string) => {
+    if (path === "/products")
+      return ok({ items: [{ id: "p1", name: "Пион белый", sku: "P-1", price: 15000 }] });
+    if (path === "/customers")
+      return ok({
+        items: [{ id: "c1", name: "Айгерим", phone: "+77010000000", last_conversation_id: "d7" }],
+      });
+    return ok({ items: [] });
+  }) as never);
+});
+
+describe("CommandPalette", () => {
+  it("группирует разделы как в меню и без запроса не ходит в api", async () => {
+    render(<CommandPalette />);
+    await userEvent.keyboard("{Meta>}k{/Meta}");
+    const palette = screen.getByRole("dialog", { name: "Поиск по кабинету" });
+    expect(within(palette).getByText("Каждый день")).toBeInTheDocument();
+    expect(within(palette).getByRole("option", { name: "Сегодня" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(api.GET).not.toHaveBeenCalled();
+  });
+
+  it("находит товар и покупателя и открывает выбранное клавишей Enter", async () => {
+    const user = userEvent.setup();
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <CommandPalette />
+      </SWRConfig>,
+    );
+    await user.keyboard("{Meta>}k{/Meta}");
+    await user.type(screen.getByRole("combobox", { name: "Что найти" }), "пи");
+
+    const product = await screen.findByRole("option", { name: /Пион белый/ });
+    expect(product).toHaveTextContent("15 000");
+    expect(screen.getByRole("option", { name: /Айгерим/ })).toBeInTheDocument();
+
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(push).toHaveBeenCalledWith("/dialogs?id=d7");
+  });
+});

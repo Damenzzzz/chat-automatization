@@ -7,6 +7,7 @@ import {
   hourLabel,
   hours,
   type AnySettings,
+  type BookingReminderSettings,
   type DigestSettings,
   type FollowupSettings,
   type Kind,
@@ -365,6 +366,31 @@ function TendersForm({ value, onChange, disabled }: FormProps<TenderSettings>) {
   );
 }
 
+function BookingRemindersForm({ value, onChange, disabled }: FormProps<BookingReminderSettings>) {
+  return (
+    <>
+      <Check
+        checked={value.day_before}
+        disabled={disabled}
+        onChange={() => onChange({ ...value, day_before: !value.day_before })}
+      >
+        Напомнить накануне
+      </Check>
+      <TextField
+        label="Напомнить в день визита за"
+        type="number"
+        inputMode="numeric"
+        min={0}
+        max={12}
+        value={value.hours_before}
+        disabled={disabled}
+        onChange={(event) => onChange({ ...value, hours_before: clamp(event.target.value, 0, 12) })}
+        hint="Часов. Ноль — в день визита не напоминать."
+      />
+    </>
+  );
+}
+
 export function SettingsForm({
   kind,
   value,
@@ -392,6 +418,13 @@ export function SettingsForm({
       )}
       {kind === "tenders" && (
         <TendersForm value={value as TenderSettings} onChange={change} disabled={disabled} />
+      )}
+      {kind === "booking_reminders" && (
+        <BookingRemindersForm
+          value={value as BookingReminderSettings}
+          onChange={change}
+          disabled={disabled}
+        />
       )}
     </div>
   );

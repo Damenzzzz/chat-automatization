@@ -48,10 +48,9 @@ export function NichePreset({ onApplied }: { onApplied: () => void }) {
   }
 
   return (
-    <div className="mb-6 flex flex-col gap-4 rounded-lg border border-line bg-mist p-4">
+    <div className="flex flex-col gap-4">
       <div>
-        <h3 className="text-base">Заготовка по категории</h3>
-        <p className="mt-1 text-sm text-steel">
+        <p className="text-sm text-steel">
           Заменит тон, приветствие и правила бота. Доставка, оплата и скидки останутся вашими.
           Вернуть прежние настройки можно в «Прошлых версиях».
         </p>

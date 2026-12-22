@@ -9,6 +9,7 @@ import useSWR from "swr";
 import { useSeason } from "@/components/festive/season";
 import { ArticleCard } from "@/components/knowledge/article-card";
 import { ArticleForm } from "@/components/knowledge/article-form";
+import { UnansweredQuestions, useUnanswered } from "@/components/knowledge/unanswered-questions";
 import { useSession } from "@/components/shell/session";
 import { Button } from "@/components/ui/button";
 import { Empty, LoadError, Loading, Page, PageHeader } from "@/components/ui/page";
@@ -38,6 +39,7 @@ function Knowledge({ query, openNew }: { query: string; openNew: boolean }) {
   const { me } = useSession();
   const editable = Boolean(me && !me.demo);
   const season = useSeason();
+  const questions = useUnanswered().data?.groups.length ?? 0;
   const [input, setInput] = useState(query);
   const [q, setQ] = useState(query);
   const [offset, setOffset] = useState(0);
@@ -81,7 +83,7 @@ function Knowledge({ query, openNew }: { query: string; openNew: boolean }) {
         actions={
           editable ? (
             <Button
-              variant={draft ? "secondary" : "primary"}
+              variant={draft || questions > 0 ? "secondary" : "primary"}
               onClick={() => (draft ? setDraft(null) : openDraft(""))}
             >
               {draft ? "Скрыть форму" : "Добавить статью"}
@@ -93,6 +95,8 @@ function Knowledge({ query, openNew }: { query: string; openNew: boolean }) {
           ? `В базе ${count(total)} ${plural(total, "статья", "статьи", "статей")}. Бот отвечает покупателям о доставке, оплате и условиях по ним.`
           : "Ответы о доставке, оплате, возврате и графике, на которые опирается бот."}
       </PageHeader>
+
+      <UnansweredQuestions editable={editable} onLearned={() => void mutate()} />
 
       {editable && season && <HolidayForm onDone={() => void mutate()} />}
 
@@ -111,6 +115,8 @@ function Knowledge({ query, openNew }: { query: string; openNew: boolean }) {
           />
         </section>
       )}
+
+      {!noArticles && <h2 className="mt-2 mb-3 text-xl">Что бот уже знает</h2>}
 
       {!noArticles && (
         <div className="relative mb-3 max-w-md">

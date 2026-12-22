@@ -6,24 +6,22 @@ import { useSWRConfig } from "swr";
 
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
-import { FormError, Section } from "@/components/ui/page";
+import { FormError } from "@/components/ui/page";
 import { useSession } from "@/components/shell/session";
 import { api } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
-import { whenShort } from "@/lib/format";
 
-import { ICONS, schedule, type AnySettings, type Automation, type Preview } from "./catalog";
+import { type AnySettings, type Automation, type Preview } from "./catalog";
 import { FOLLOWUPS_KEY, FollowupQueue } from "./followup-queue";
 import { RunHistory, runsKey } from "./run-history";
 import { SettingsForm } from "./settings-forms";
-import { Toggle } from "./toggle";
 
 function PreviewBox({ preview }: { preview: Preview }) {
   return (
-    <div className="mt-4 rounded-lg border border-line bg-mist p-4" aria-live="polite">
+    <div className="mt-4 rounded-lg bg-paper p-4" aria-live="polite">
       <p className="text-sm font-medium">{preview.summary}</p>
       {preview.text && (
-        <p className="mt-3 max-w-xl rounded-lg rounded-tl-sm bg-paper p-3 text-sm whitespace-pre-wrap">
+        <p className="mt-3 max-w-xl rounded-lg rounded-tl-sm bg-sky-soft p-3 text-sm whitespace-pre-wrap">
           {preview.text}
         </p>
       )}
@@ -58,11 +56,10 @@ export function ServicePanel({ item }: { item: Automation }) {
   const { mutate } = useSWRConfig();
   const saved = item.settings as AnySettings;
   const [draft, setDraft] = useState<AnySettings>(saved);
-  const [busy, setBusy] = useState<"save" | "toggle" | "preview" | "run" | null>(null);
+  const [busy, setBusy] = useState<"save" | "preview" | "run" | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [done, setDone] = useState<string | null>(null);
-  const Icon = ICONS[item.kind];
   const path = { params: { path: { kind: item.kind } } };
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
 
@@ -95,12 +92,6 @@ export function ServicePanel({ item }: { item: Automation }) {
       setDone("Настройки сохранены.");
     });
 
-  const toggle = (enabled: boolean) =>
-    act("toggle", async () => {
-      await unwrap(api.PUT("/automations/{kind}", { ...path, body: { enabled } }));
-      await refresh();
-    });
-
   const check = () =>
     act("preview", async () => {
       setPreview(
@@ -118,26 +109,8 @@ export function ServicePanel({ item }: { item: Automation }) {
     });
 
   return (
-    <>
-      <Section
-        title={item.title}
-        description={item.description}
-        actions={
-          <Toggle
-            checked={item.enabled}
-            disabled={!isOwner || busy !== null}
-            label={`${item.title}: включить или выключить`}
-            onChange={(next) => void toggle(next)}
-          />
-        }
-      >
-        <p className="mb-5 flex items-center gap-2 text-sm text-steel">
-          <Icon className="size-4 shrink-0" aria-hidden />
-          <span>
-            Срабатывает {schedule(item)}.
-            {item.last_run_at ? ` Последняя проверка ${whenShort(item.last_run_at)}.` : ""}
-          </span>
-        </p>
+    <div className="flex flex-col gap-6">
+      <div>
         <SettingsForm
           kind={item.kind}
           value={draft}
@@ -189,21 +162,27 @@ export function ServicePanel({ item }: { item: Automation }) {
           {done && <Notice kind="success">{done}</Notice>}
         </div>
         {preview && <PreviewBox preview={preview} />}
-      </Section>
+      </div>
 
       {item.kind === "followup" && (
-        <Section
-          id="queue"
-          title="Ждут вашего решения"
-          description="Сообщения, которые автоматизация подготовила покупателям. Текст можно поправить перед отправкой."
-        >
+        <section id="queue" aria-labelledby="queue-title" className="scroll-mt-4">
+          <h3 id="queue-title" className="text-base">
+            Ждут вашего решения
+          </h3>
+          <p className="mt-1 mb-2 text-sm text-steel">
+            Сообщения, которые автоматизация подготовила покупателям. Текст можно поправить перед
+            отправкой.
+          </p>
           <FollowupQueue />
-        </Section>
+        </section>
       )}
 
-      <Section title="История запусков">
+      <section aria-labelledby={`runs-${item.kind}`}>
+        <h3 id={`runs-${item.kind}`} className="text-base">
+          История запусков
+        </h3>
         <RunHistory kind={item.kind} />
-      </Section>
-    </>
+      </section>
+    </div>
   );
 }

@@ -218,7 +218,7 @@ export function buildLand(felt: Felt): Land {
       // Свой свет, иначе снизу облака зеленеют от травы и мешают заголовку.
       cloudMaterial.emissiveIntensity = 0.55 * (1 - light.stars);
       moonMaterial.opacity = light.stars;
-      sun.position.set(light.arc * 26 + 4, light.sun * 19 - 4, -74);
+      sun.position.set(light.arc * 26 + 4, light.sun * 26 - 4, -74);
       sun.lookAt(0, 2, 12);
       sun.visible = light.sun > -0.2 && light.stars < 0.9;
     },

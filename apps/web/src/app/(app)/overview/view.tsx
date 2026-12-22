@@ -214,11 +214,18 @@ export function OverviewView() {
         <BalanceLine />
       </Now>
       <Page className="max-w-6xl pt-4 sm:pt-4">
-        <section aria-label="Ждут вас" className="mb-4 overflow-hidden panel">
-          <h2 className="border-b border-line px-4 py-3 text-lg sm:px-5">Ждут вас</h2>
-          <Queue range={range} />
-        </section>
-        {festive && <LeadTree />}
+        <div
+          className={cn(
+            "mb-4 grid items-start gap-4",
+            festive && "lg:grid-cols-[minmax(0,1fr)_18rem]",
+          )}
+        >
+          <section aria-label="Ждут вас" className="overflow-hidden panel">
+            <h2 className="border-b border-line px-4 py-3 text-lg sm:px-5">Ждут вас</h2>
+            <Queue range={range} />
+          </section>
+          {festive && <LeadTree className="max-lg:hidden" />}
+        </div>
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 pt-4 pb-3">
           <h2 className="text-xl">Итоги</h2>
           <div role="group" aria-label="Период" className="flex gap-1">
@@ -260,7 +267,7 @@ export function OverviewView() {
             <Loading />
           )}
         </Section>
-        <div className="grid gap-x-10 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <div className="grid gap-x-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
           <Section title="Что ищут покупатели">
             {queries.data ? (
               <TopQueries items={queries.data} />
@@ -278,6 +285,7 @@ export function OverviewView() {
             <Unanswered range={range} />
           </Section>
         </div>
+        {festive && <LeadTree className="lg:hidden" />}
       </Page>
     </>
   );

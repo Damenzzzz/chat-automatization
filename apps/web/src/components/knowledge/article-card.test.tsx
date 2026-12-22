@@ -57,7 +57,7 @@ describe("ArticleCard", () => {
 
     expect(screen.getByText("Без заголовка")).toBeInTheDocument();
     expect(screen.getByText("Из вопросов покупателей")).toBeInTheDocument();
-    expect(screen.getByText("Индексируется")).toBeInTheDocument();
+    expect(screen.getByText("Бот ещё запоминает")).toBeInTheDocument();
     expect(screen.getByText("Обновлено 08:30")).toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
@@ -65,7 +65,7 @@ describe("ArticleCard", () => {
   it("не показывает метку индексации после её завершения", () => {
     render(<ArticleCard article={baseArticle} editable onChanged={vi.fn()} />);
 
-    expect(screen.queryByText("Индексируется")).not.toBeInTheDocument();
+    expect(screen.queryByText("Бот ещё запоминает")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Изменить: График работы" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Удалить: График работы" })).toBeInTheDocument();
   });

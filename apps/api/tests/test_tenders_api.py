@@ -143,6 +143,26 @@ async def test_list_filters_search_and_pages(
     assert (await client.get("/tenders", params={"q": "%"})).json()["total"] == 0
 
 
+async def test_urgent_first_puts_expired_lots_last(
+    client: AsyncClient, owner: uuid.UUID, owner_engine: AsyncEngine
+) -> None:
+    now = datetime.now(UTC)
+    for title, deadline in (
+        ("Закончился", now - timedelta(days=1)),
+        ("Без срока", None),
+        ("Через неделю", now + timedelta(days=7)),
+        ("Завтра", now + timedelta(days=1)),
+    ):
+        await make_tender(owner_engine, owner, title, deadline_at=deadline)
+    listed = (await client.get("/tenders", params={"sort": "deadline"})).json()
+    assert [item["title"] for item in listed["items"]] == [
+        "Завтра",
+        "Через неделю",
+        "Без срока",
+        "Закончился",
+    ]
+
+
 async def test_other_shop_lot_is_not_found(
     client: AsyncClient, owner: uuid.UUID, owner_engine: AsyncEngine
 ) -> None:

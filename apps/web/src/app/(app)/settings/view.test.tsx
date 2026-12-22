@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { SWRConfig } from "swr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { setAlerts } from "@/components/shell/attention";
 import { api } from "@/lib/api/client";
 
 import { SettingsView } from "./view";
@@ -98,5 +99,22 @@ describe("SettingsView", () => {
     expect(inviteInput).toHaveAttribute("aria-invalid", "true");
     await user.type(inviteInput, "1");
     expect(inviteInput).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("даёт оглавление групп и включает уведомления в браузере переключателем", async () => {
+    getMock.mockResolvedValue({ data: [], response: new Response(null, { status: 200 }) } as never);
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <SettingsView />
+      </SWRConfig>,
+    );
+    const contents = screen.getByRole("navigation", { name: "Разделы настроек" });
+    expect(contents.querySelectorAll("a")).toHaveLength(4);
+    expect(screen.getByRole("link", { name: "Команда" })).toHaveAttribute("href", "#team");
+
+    const toggle = screen.getByRole("switch", { name: /Звук и уведомления в браузере/ });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    await userEvent.click(toggle);
+    await vi.waitFor(() => expect(setAlerts).toHaveBeenCalledWith(true));
   });
 });

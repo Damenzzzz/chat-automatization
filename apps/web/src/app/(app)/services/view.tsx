@@ -1,107 +1,87 @@
 "use client";
 
-import { ArrowUpRight } from "lucide-react";
-import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import type { ReactNode } from "react";
 import useSWR from "swr";
 
-import { BOT, ICONS, isKind, schedule, type Automation } from "@/components/services/catalog";
-import { ServicePanel } from "@/components/services/service-panel";
-import { useSession } from "@/components/shell/session";
+import { AutomationRow, BotRow, FOR_CUSTOMER } from "@/components/services/automation-row";
+import { type Automation } from "@/components/services/catalog";
 import { Empty, LoadError, Loading, Page, PageHeader } from "@/components/ui/page";
 import { api } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
-import { cn } from "@/lib/utils";
 
-function State({ on, attention }: { on: boolean; attention?: string | null }) {
+function Group({
+  id,
+  title,
+  description,
+  children,
+}: {
+  id: string;
+  title: string;
+  description: string;
+  children: ReactNode;
+}) {
   return (
-    <span className="flex items-center gap-1.5 text-xs text-steel">
-      <span
-        aria-hidden
-        className={cn("size-2 rounded-full", attention ? "bg-sun" : on ? "bg-sky" : "bg-control")}
-      />
-      {attention ?? (on ? "Работает" : "Выключен")}
-    </span>
-  );
-}
-
-function BotRow() {
-  const { shop } = useSession();
-  const Icon = ICONS[BOT];
-  return (
-    <li>
-      <Link
-        href="/bot"
-        className="flex min-h-16 items-center gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-mist"
-      >
-        <Icon className="size-5 shrink-0 text-steel" aria-hidden />
-        <span className="min-w-0 flex-1">
-          <span className="block font-medium">Бот-консультант</span>
-          {shop && <State on={!shop.bot_paused} attention={shop.bot_paused ? "На паузе" : null} />}
-        </span>
-        <ArrowUpRight className="size-4 shrink-0 text-steel" aria-hidden />
-      </Link>
-    </li>
-  );
-}
-
-function ServiceRow({ item, active }: { item: Automation; active: boolean }) {
-  const Icon = ICONS[item.kind];
-  const waiting = item.pending > 0 ? `Ждут решения: ${item.pending}` : null;
-  return (
-    <li>
-      <Link
-        href={`/services?service=${item.kind}`}
-        scroll={false}
-        aria-current={active ? "page" : undefined}
-        className={cn(
-          "flex min-h-16 items-center gap-3 rounded-lg px-3 py-2.5 transition-colors",
-          active ? "bg-sky-soft" : "hover:bg-mist",
-        )}
-      >
-        <Icon className={cn("size-5 shrink-0", active ? "text-ink" : "text-steel")} aria-hidden />
-        <span className="min-w-0 flex-1">
-          <span className="block font-medium">{item.title}</span>
-          <State on={item.enabled} attention={waiting} />
-        </span>
-      </Link>
-    </li>
+    <section aria-labelledby={id} className="mb-6">
+      <h2 id={id} className="text-xl">
+        {title}
+      </h2>
+      <p className="mt-1 mb-3 text-sm text-steel">{description}</p>
+      <ul className="panel px-4 sm:px-6">{children}</ul>
+    </section>
   );
 }
 
 export function ServicesView() {
   const params = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
   const { data, error, mutate } = useSWR("/automations", () => unwrap(api.GET("/automations")));
-  const wanted = params.get("service");
-  const selected = data?.find((item) => item.kind === wanted) ?? data?.[0];
+  const opened = params.get("service");
+
+  function open(kind: string, next: boolean) {
+    router.replace(next ? `${pathname}?service=${kind}` : pathname, { scroll: false });
+  }
+
+  const row = (item: Automation) => (
+    <AutomationRow
+      key={item.kind}
+      item={item}
+      open={opened === item.kind}
+      onOpen={(next) => open(item.kind, next)}
+    />
+  );
+  const forCustomer = data?.filter((item) => FOR_CUSTOMER.includes(item.kind)) ?? [];
+  const forYou = data?.filter((item) => !FOR_CUSTOMER.includes(item.kind)) ?? [];
 
   return (
     <Page>
       <PageHeader title="Автоматизации">
-        Включайте, настраивайте и проверяйте автоматизации перед запуском.
+        Что магазин делает сам, пока вы заняты. Включите нужное и проверьте без отправки.
       </PageHeader>
       {error && <LoadError error={error} retry={() => void mutate()} />}
       {!data && !error && <Loading />}
       {data && data.length === 0 && <Empty title="Автоматизаций пока нет" />}
-      {data && selected && (
-        <div className="grid items-start gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
-          <nav aria-label="Автоматизации" className="panel p-2 lg:sticky lg:top-6">
-            <ul className="flex flex-col gap-0.5">
-              <BotRow />
-              {data.map((item) => (
-                <ServiceRow key={item.kind} item={item} active={item.kind === selected.kind} />
-              ))}
-            </ul>
-            <p className="px-3 pt-2 pb-1.5 text-xs text-steel">
-              {isKind(wanted) || !wanted
-                ? `«${selected.title}» срабатывает ${schedule(selected)}.`
-                : "Эта автоматизация недоступна. Открыта первая из списка."}
-            </p>
-          </nav>
-          <div className="min-w-0">
-            <ServicePanel key={selected.kind} item={selected} />
-          </div>
-        </div>
+      {data && data.length > 0 && (
+        <>
+          <Group
+            id="for-customer"
+            title="Для покупателя"
+            description="Что покупатель получает без вашего участия."
+          >
+            <BotRow />
+            {forCustomer.map(row)}
+          </Group>
+          {forYou.length > 0 && (
+            <Group
+              id="for-you"
+              title="Для вас"
+              description="Что Satushy присылает вам и менеджерам в Telegram, чтобы ничего не упустить."
+            >
+              {forYou.map(row)}
+            </Group>
+          )}
+        </>
       )}
     </Page>
   );

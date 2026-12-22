@@ -11,9 +11,11 @@ import { TemplatesForm } from "@/components/shop/templates-form";
 import { Button } from "@/components/ui/button";
 import { TextField } from "@/components/ui/field";
 import { FormError, LoadError, Loading, Page, PageHeader, Section } from "@/components/ui/page";
+import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { parseIdentity } from "@/lib/identity";
+import { cn } from "@/lib/utils";
 
 const ROLES: Record<string, string> = {
   owner: "Владелец",
@@ -178,9 +180,6 @@ function Team() {
           </Button>
         </div>
       </form>
-      <p className="text-sm text-steel">
-        Менеджер входит по коду на этот номер или почту и видит диалоги и заявки.
-      </p>
     </div>
   );
 }
@@ -241,19 +240,14 @@ function BrowserAlerts() {
   }
 
   return (
-    <div className="flex max-w-2xl flex-col gap-3">
-      <div>
-        {enabled ? (
-          <Button variant="secondary" onClick={() => setAlerts(false)}>
-            Выключить звук и уведомления
-          </Button>
-        ) : (
-          <Button variant="secondary" onClick={() => void enable()}>
-            Включить звук и уведомления
-          </Button>
-        )}
-      </div>
-      <p role="status" className="text-sm text-steel">
+    <div className="max-w-2xl">
+      <Switch
+        checked={enabled}
+        onChange={(next) => (next ? void enable() : setAlerts(false))}
+        label="Звук и уведомления в браузере"
+        hint="Когда новый покупатель ждёт ответа менеджера."
+      />
+      <p role="status" className="mt-1 text-sm text-steel">
         {enabled
           ? "Включено на этом устройстве. Работает, пока кабинет открыт во вкладке."
           : "Выключено. Настройка действует только на этом устройстве."}
@@ -263,62 +257,140 @@ function BrowserAlerts() {
   );
 }
 
+type Group = { id: string; title: string };
+
+function useActiveGroup(groups: Group[]) {
+  const [active, setActive] = useState(groups[0]?.id);
+  const ids = groups.map((group) => group.id).join(",");
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.find((entry) => entry.isIntersecting);
+        if (visible) setActive(visible.target.id);
+      },
+      { rootMargin: "-15% 0px -70% 0px" },
+    );
+    for (const id of ids.split(",")) {
+      const node = document.getElementById(id);
+      if (node) observer.observe(node);
+    }
+    return () => observer.disconnect();
+  }, [ids]);
+  return active;
+}
+
+function Contents({ groups }: { groups: Group[] }) {
+  const active = useActiveGroup(groups);
+  return (
+    <nav aria-label="Разделы настроек" className="sticky top-6 hidden lg:block">
+      <ul className="flex flex-col gap-0.5 border-l border-line">
+        {groups.map((group) => (
+          <li key={group.id}>
+            <a
+              href={`#${group.id}`}
+              aria-current={active === group.id ? "true" : undefined}
+              className={cn(
+                "-ml-px flex min-h-10 items-center border-l-2 pl-4 text-sm",
+                active === group.id
+                  ? "border-ink font-semibold text-ink"
+                  : "border-transparent text-steel hover:text-ink",
+              )}
+            >
+              {group.title}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
 export function SettingsView() {
   const { shop, isOwner } = useSession();
   const { mutate } = useSWRConfig();
+  const groups: Group[] = isOwner
+    ? [
+        { id: "shop", title: "Магазин" },
+        { id: "templates", title: "Шаблоны ответов" },
+        { id: "team", title: "Команда" },
+        { id: "alerts", title: "Уведомления" },
+      ]
+    : [{ id: "alerts", title: "Уведомления" }];
   return (
-    <Page>
+    <Page className="max-w-6xl">
       <PageHeader title="Настройки">
         {isOwner
           ? "Данные магазина, шаблоны, команда и уведомления."
           : "Уведомления о покупателях, которые ждут ответа."}
       </PageHeader>
-      {isOwner && (
-        <>
-          <Section title="Магазин">
-            {shop ? (
-              <BusinessForm
-                key={shop.id}
-                shop={shop}
-                saveLabel="Сохранить"
-                showSaved
-                onDone={(saved) => void mutate("/shop", saved, { revalidate: false })}
-              />
-            ) : (
-              <Loading />
-            )}
-          </Section>
+      <div
+        className={cn(
+          "grid items-start gap-8",
+          groups.length > 1 && "lg:grid-cols-[minmax(0,50rem)_11rem]",
+        )}
+      >
+        <div className="min-w-0">
+          {isOwner && (
+            <>
+              <Section id="shop" title="Магазин">
+                {shop ? (
+                  <BusinessForm
+                    key={shop.id}
+                    shop={shop}
+                    saveLabel="Сохранить"
+                    showSaved
+                    onDone={(saved) => void mutate("/shop", saved, { revalidate: false })}
+                  />
+                ) : (
+                  <Loading />
+                )}
+              </Section>
+              <Section
+                id="templates"
+                title="Шаблоны ответов"
+                description="Готовые ответы появятся кнопками под полем сообщения в диалогах."
+              >
+                {shop ? (
+                  <TemplatesForm
+                    key={shop.id}
+                    templates={shop.reply_templates}
+                    onDone={(saved) => void mutate("/shop", saved, { revalidate: false })}
+                  />
+                ) : (
+                  <Loading />
+                )}
+              </Section>
+              <Section
+                id="team"
+                title="Команда"
+                description="Менеджер входит по коду на свой номер или почту и видит диалоги и заявки."
+              >
+                <Team />
+              </Section>
+            </>
+          )}
           <Section
-            title="Шаблоны ответов"
-            description="Готовые ответы появятся кнопками под полем сообщения в диалогах."
+            id="alerts"
+            title="Уведомления"
+            description="Когда покупатель ждёт менеджера, пришла заявка или на балансе мало денег."
           >
-            {shop ? (
-              <TemplatesForm
-                key={shop.id}
-                templates={shop.reply_templates}
-                onDone={(saved) => void mutate("/shop", saved, { revalidate: false })}
-              />
-            ) : (
-              <Loading />
-            )}
+            <div className="max-w-2xl divide-y divide-line">
+              <div className="pb-5">
+                <h3 className="text-base">Telegram</h3>
+                <p className="mt-0.5 mb-3 text-sm text-steel">
+                  Сообщение придёт, даже когда кабинет закрыт.
+                </p>
+                <TelegramNotifications />
+              </div>
+              <div className="pt-4">
+                <BrowserAlerts />
+              </div>
+            </div>
           </Section>
-          <Section title="Команда">
-            <Team />
-          </Section>
-        </>
-      )}
-      <Section
-        title="Уведомления в Telegram"
-        description="Напишем, когда покупатель ждёт менеджера, пришла заявка или на балансе мало денег."
-      >
-        <TelegramNotifications />
-      </Section>
-      <Section
-        title="Уведомления в браузере"
-        description="Звук и всплывающее уведомление, когда новый покупатель ждёт ответа менеджера."
-      >
-        <BrowserAlerts />
-      </Section>
+        </div>
+        {groups.length > 1 && <Contents groups={groups} />}
+      </div>
     </Page>
   );
 }
