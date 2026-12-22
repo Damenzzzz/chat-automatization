@@ -1,6 +1,6 @@
 "use client";
 
-import { Pencil, Search } from "lucide-react";
+import { Download, Pencil, Search } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -8,7 +8,7 @@ import useSWR from "swr";
 
 import { ProductEditor } from "@/components/catalog/product-editor";
 import { useSession } from "@/components/shell/session";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { control } from "@/components/ui/field";
 import { Empty, LoadError, Loading, Page, PageHeader } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
@@ -200,6 +200,16 @@ function Products({ query, upload }: { query: string; upload: boolean }) {
             >
               {importing ? "Скрыть загрузку" : "Загрузить файл"}
             </Button>
+            {data && total > 0 && (
+              <a
+                href="/api/products/export"
+                download
+                className={buttonVariants({ variant: "secondary" })}
+              >
+                <Download aria-hidden />
+                Скачать CSV
+              </a>
+            )}
             {editable && (
               <Button ref={addButton} onClick={(event) => openEditor("new", event.currentTarget)}>
                 {noCatalog ? "Добавить вручную" : "Добавить товар"}

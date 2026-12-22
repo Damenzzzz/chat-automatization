@@ -57,7 +57,7 @@ class IngestJob(IdMixin, TimestampMixin, TenantMixin, Base):
         CheckConstraint(
             "status IN ('pending', 'queued', 'running', 'done', 'failed')", name="status"
         ),
-        CheckConstraint("file_type IN ('xlsx', 'csv')", name="file_type"),
+        CheckConstraint("file_type IN ('xlsx', 'xls', 'csv')", name="file_type"),
     )
 
     source_id: Mapped[uuid.UUID] = mapped_column(

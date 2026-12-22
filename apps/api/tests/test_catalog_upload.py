@@ -52,7 +52,7 @@ async def test_upload_reuses_source(client: AsyncClient, owner: uuid.UUID) -> No
 
 
 async def test_upload_rejects_bad_files(client: AsyncClient, owner: uuid.UUID) -> None:
-    wrong = await client.post("/catalog/uploads", files={"file": ("a.xls", b"old", "x")})
+    wrong = await client.post("/catalog/uploads", files={"file": ("a.pdf", b"%PDF-1", "x")})
     assert wrong.status_code == 415
 
     settings = get_settings()
