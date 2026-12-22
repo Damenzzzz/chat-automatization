@@ -141,6 +141,7 @@ services:
       ML_EMBEDDER: ${ML_EMBEDDER:-bge-m3-onnx}
       ML_RERANKER: ${ML_RERANKER:-bge-m3-onnx}
       ML_THREADS: ${ML_THREADS:-4}
+      ML_ONNX_CPU_MEM_ARENA: ${ML_ONNX_CPU_MEM_ARENA:-true}
       ML_ASR: ${ML_ASR:-faster-whisper}
       ML_ASR_IDLE_SECONDS: ${ML_ASR_IDLE_SECONDS:-300}
     mem_limit: ${ML_MEM_LIMIT:-4g}

@@ -41,3 +41,42 @@ def test_bge_m3_backends_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     assert embedder.kwargs["query_prompt"] is None
     assert reranker.name == "BAAI/bge-reranker-v2-m3"
     assert reranker.kwargs["max_tokens"] == 512
+
+
+def test_onnx_backends_preserve_limits_and_use_cpu_options(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.models import onnx
+
+    def capture_onnx(name: str, revision: str, **options: Any) -> Capture:
+        return Capture(name, revision=revision, **options)
+
+    monkeypatch.setattr(onnx, "OnnxEmbedder", capture_onnx)
+    monkeypatch.setattr(onnx, "OnnxReranker", capture_onnx)
+    monkeypatch.delenv("ML_ONNX_CPU_MEM_ARENA", raising=False)
+    settings = Settings(
+        ml_embedder="bge-m3-onnx",
+        ml_reranker="bge-m3-onnx",
+        ml_threads=4,
+        ml_embed_max_tokens=400,
+        ml_embed_batch_size=16,
+        ml_rerank_max_tokens=1024,
+        ml_rerank_batch_size=8,
+    )
+    embedder: Any = hub.build_embedder(settings, "cpu")
+    reranker: Any = hub.build_reranker(settings, "cpu")
+
+    assert embedder.name == onnx.EMBEDDER_REPO
+    assert embedder.kwargs == {
+        "revision": onnx.EMBEDDER_REVISION,
+        "max_tokens": 400,
+        "batch_size": 16,
+        "threads": 4,
+        "cpu_mem_arena": True,
+    }
+    assert reranker.name == onnx.RERANKER_REPO
+    assert reranker.kwargs == {
+        "revision": onnx.RERANKER_REVISION,
+        "max_tokens": 512,
+        "batch_size": 8,
+        "threads": 4,
+        "cpu_mem_arena": True,
+    }

@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     ml_device: str = "auto"
     ml_dtype: str = "auto"
     ml_threads: Annotated[int, Field(ge=0)] = 0
-    ml_onnx_cpu_mem_arena: bool = False
+    ml_onnx_cpu_mem_arena: bool = True
     ml_preload: bool = True
     ml_query_task: str = QUERY_TASK
 

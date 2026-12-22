@@ -71,6 +71,7 @@ def test_small_server_limits_are_overridable() -> None:
     assert ml["build"]["args"]["ML_INSTALL_TORCH"] == "${ML_INSTALL_TORCH:-0}"
     assert ml["environment"]["ML_EMBEDDER"] == "${ML_EMBEDDER:-bge-m3-onnx}"
     assert ml["environment"]["ML_RERANKER"] == "${ML_RERANKER:-bge-m3-onnx}"
+    assert ml["environment"]["ML_ONNX_CPU_MEM_ARENA"] == "${ML_ONNX_CPU_MEM_ARENA:-true}"
 
 
 def test_data_services_have_bounded_memory() -> None:
