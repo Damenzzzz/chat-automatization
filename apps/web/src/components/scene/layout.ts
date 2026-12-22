@@ -1,7 +1,8 @@
 export type GuestTone = "waiting" | "human" | "bot" | "done";
 export type Guest = { id: string; tone: GuestTone };
 /** Сдвиг сцены в долях размера холста и расстояние камеры. */
-export type Framing = { x?: number; y?: number; distance?: number };
+/** `turn` — поворот камеры вокруг юрты в радианах от обычного вида. */
+export type Framing = { x?: number; y?: number; distance?: number; turn?: number };
 
 export const DISPLAYS = [
   "flowers",

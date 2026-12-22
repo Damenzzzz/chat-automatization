@@ -33,6 +33,10 @@ const WIDE: Framing = { x: 0.3, y: 0.09, distance: 17 };
 const NARROW: Framing = { x: 0.06, y: 0.3, distance: 31 };
 const TOY_WIDE = 15;
 const TOY_NARROW = 26;
+/** Камера обходит юрту: у каждого отрезка дня свой поворот. */
+const TURNS = [0, 0.26, -0.24, 0.3, 0.06, 0.24, -0.02, 0];
+/** На телефоне поворот меньше: иначе покупатель уходит за край. */
+const NARROW_TURN = 0.3;
 const PAIR_MS = 7000;
 const ANSWER_MS = 1800;
 
@@ -83,6 +87,8 @@ function StepText({ step, first }: { step: Step; first: boolean }) {
   return (
     <section
       data-phase
+      data-stop
+      data-hour={step.hour}
       aria-labelledby={`step-${step.id}`}
       className="pointer-events-none relative flex min-h-svh px-5 pt-24 pb-16 sm:px-10 lg:items-center lg:py-24"
     >
@@ -93,7 +99,10 @@ function StepText({ step, first }: { step: Step; first: boolean }) {
           </h2>
         )}
         <p className="flex flex-wrap items-baseline gap-x-4">
-          <time className="display text-[4.5rem] leading-none font-extrabold tnum sm:text-[6.5rem]">
+          <time
+            data-flow-clock
+            className="display text-[4.5rem] leading-none font-extrabold tnum sm:text-[6.5rem]"
+          >
             {step.clock}
           </time>
           <span className="text-lg font-semibold">{step.channel}</span>
@@ -158,6 +167,7 @@ function SphereButton({
 export function DayTrack({ standalone, demo }: { standalone: boolean; demo: ReactNode }) {
   const track = useRef<HTMLDivElement>(null);
   const [phase, setPhase] = useState(0);
+  const [covered, setCovered] = useState(false);
   const [sphere, setSphere] = useState(SPHERES[0]);
   const [asking, setAsking] = useState<string | null>(null);
   const wide = useWide();
@@ -177,11 +187,13 @@ export function DayTrack({ standalone, demo }: { standalone: boolean; demo: Reac
         parts.map((part) => part.getBoundingClientRect().top),
         line,
       );
+      const bottom = parts[parts.length - 1].getBoundingClientRect().bottom;
       setPhase(next);
+      setCovered(bottom < 2);
       const hour = next === 0 ? HERO.hour : next <= STEPS.length ? STEPS[next - 1].hour : TOY_HOUR;
       setDayLook({
         tone: textTone(hour),
-        sheet: root.getBoundingClientRect().bottom < 72,
+        sheet: bottom < 72,
       });
     };
     const onScroll = () => {
@@ -201,13 +213,14 @@ export function DayTrack({ standalone, demo }: { standalone: boolean; demo: Reac
   const distance = toy ? (wide ? TOY_WIDE : TOY_NARROW) : framing.distance;
 
   return (
-    <div ref={track} id="day" className="relative scroll-mt-0">
-      <div className="sticky top-0 -mb-[100svh] h-svh overflow-hidden">
+    <div ref={track} id="day" className="flow-day relative scroll-mt-0">
+      <div data-flow-scene className="sticky top-0 -mb-[100lvh] h-lvh overflow-hidden">
         <ShopSceneView
           guests={current.guests}
           hour={current.hour}
           display={toy ? sphere.display : "flowers"}
-          framing={{ ...framing, distance }}
+          framing={{ ...framing, distance, turn: TURNS[phase] * (wide ? 1 : NARROW_TURN) }}
+          paused={covered}
           bubbles={(phase === 0 ? heroBubbles : current.bubbles).map(tidy)}
           onPick={(guest: ShopGuest) => setAsking(guest.note)}
           label="Лавка-юрта магазина с покупателями. Стрелки поворачивают юрту, нажатие на покупателя открывает чат с его вопросом."
@@ -215,10 +228,13 @@ export function DayTrack({ standalone, demo }: { standalone: boolean; demo: Reac
           fallback={<div className="size-full" style={{ background: skyCss(current.hour) }} />}
         />
         <FestiveLayer />
+        <i data-flow-scene-dim aria-hidden className="stage-dim" />
       </div>
 
       <section
         data-phase
+        data-stop
+        data-hour={HERO.hour}
         aria-labelledby="hero-title"
         className="pointer-events-none relative flex min-h-svh flex-col px-5 pt-24 pb-10 sm:px-10 sm:pt-32 lg:justify-center lg:pt-24"
       >
@@ -271,6 +287,8 @@ export function DayTrack({ standalone, demo }: { standalone: boolean; demo: Reac
 
       <section
         data-phase
+        data-stop
+        data-hour={TOY_HOUR + 24}
         id="niche"
         aria-labelledby="niche-title"
         className="pointer-events-none relative flex min-h-svh scroll-mt-0 px-5 pt-24 pb-24 sm:px-10 lg:items-center"

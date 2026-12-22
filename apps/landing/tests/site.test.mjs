@@ -105,3 +105,8 @@ test("robots.txt и sitemap.xml указывают на satushy.app", () => {
   const sitemap = readFileSync(join(out, "sitemap.xml"), "utf8");
   assert.ok(sitemap.includes("<loc>https://satushy.app/</loc>"), "в sitemap нет главной");
 });
+
+test("разделы сменяются плавно, а без скриптов страница остаётся обычной", () => {
+  assert.ok((html.match(/data-stop/g) ?? []).length >= 16);
+  assert.doesNotMatch(html, /<html[^>]*data-flow/);
+});
