@@ -41,6 +41,7 @@ export function ShopSceneView({
   guests,
   hour,
   display,
+  seller = true,
   framing,
   label,
   hrefOf,
@@ -51,7 +52,10 @@ export function ShopSceneView({
 }: {
   guests: ShopGuest[];
   hour: number;
-  display: Display;
+  /** `null` — пустые полки. */
+  display: Display | null;
+  /** Продавец за прилавком. */
+  seller?: boolean;
   framing?: Framing;
   label: string;
   hrefOf?: (guest: ShopGuest) => string;
@@ -65,7 +69,7 @@ export function ShopSceneView({
   const canvas = useRef<HTMLCanvasElement>(null);
   const labels = useRef(new Map<string, HTMLElement>());
   const scene = useRef<ShopScene | null>(null);
-  const latest = useRef({ guests, hour, display, framing, onReady });
+  const latest = useRef({ guests, hour, display, seller, framing, onReady });
   const [ready, setReady] = useState(false);
   const [broken, setBroken] = useState(false);
   const supported = useSyncExternalStore(subscribe, canDraw, () => true);
@@ -74,7 +78,7 @@ export function ShopSceneView({
   const failed = broken || !supported;
 
   useEffect(() => {
-    latest.current = { guests, hour, display, framing, onReady };
+    latest.current = { guests, hour, display, seller, framing, onReady };
   });
 
   useEffect(() => {
@@ -89,6 +93,7 @@ export function ShopSceneView({
         created = createShopScene(element, {
           hour: start.hour,
           display: start.display,
+          seller: start.seller,
           reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
           labels: () => labels.current,
           onHover: (id, x, y) => setHover(id ? { id, x, y } : null),
@@ -116,6 +121,7 @@ export function ShopSceneView({
 
   useEffect(() => scene.current?.setGuests(guests), [guests]);
   useEffect(() => scene.current?.setHour(hour), [hour]);
+  useEffect(() => scene.current?.setSeller(seller), [seller]);
   const shown = useRef(display);
   useEffect(() => {
     if (shown.current === display) return;
