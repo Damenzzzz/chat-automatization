@@ -111,6 +111,21 @@ describe("ProductsView", () => {
     expect(await screen.findByText("Файл Excel или CSV")).toBeInTheDocument();
   });
 
+  it("даёт скачать каталог, только когда в нём есть товары", async () => {
+    getMock.mockResolvedValueOnce(catalog([product]));
+    const { unmount } = renderProducts();
+
+    const link = await screen.findByRole("link", { name: "Скачать CSV" });
+    expect(link).toHaveAttribute("href", "/api/products/export");
+    expect(link).toHaveAttribute("download");
+    unmount();
+
+    getMock.mockResolvedValueOnce(catalog([]));
+    renderProducts();
+    await screen.findByRole("button", { name: "Добавить вручную" });
+    expect(screen.queryByRole("link", { name: "Скачать CSV" })).toBeNull();
+  });
+
   it("показывает два пути для пустого каталога и обновляет список после создания", async () => {
     const user = userEvent.setup();
     const pending = { ...product, indexed: false };
