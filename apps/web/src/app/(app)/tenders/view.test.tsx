@@ -152,7 +152,7 @@ it("карточка считает маржу и предупреждает о 
   renderView();
 
   expect(await screen.findByRole("heading", { level: 1, name: "Бумага офисная А4" })).toBeVisible();
-  expect(screen.getByText(/Маржа: 165\s000\s₸ · 15 %/)).toBeVisible();
+  expect(screen.getByText(/Маржа: 165\s000\s₸, 15 %/)).toBeVisible();
   expect(screen.getByText(/выше суммы лота на 100\s000\s₸/)).toBeVisible();
   expect(screen.getByRole("button", { name: /Разобрать/ })).toBeDisabled();
   expect(screen.getByText(/Разбор недоступен/)).toBeVisible();

@@ -2,11 +2,11 @@
 
 import { ArrowLeft, ExternalLink, FileText, Plus, Sparkles } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import useSWR, { useSWRConfig } from "swr";
 
 import { Button, buttonVariants } from "@/components/ui/button";
-import { SelectField, TextArea } from "@/components/ui/field";
+import { TextArea } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { Empty, FormError, LoadError, Loading, Page, Section } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
@@ -17,11 +17,11 @@ import { cn } from "@/lib/utils";
 import { CalcSection } from "./calc-section";
 import { ChecklistSection } from "./checklist-section";
 import { MoneyField, type Tender } from "./forms";
+import { useNow } from "./lot-list";
+import { DecisionPanel, StageTrack } from "./lot-summary";
 import { Outcome } from "./outcome";
 import {
   PORTALS,
-  STAGE_KEYS,
-  STAGES,
   countdown,
   formatMoneyInput,
   margin,
@@ -31,20 +31,10 @@ import {
   withDocuments,
   type Analysis,
   type AnalysisPoint,
-  type Stage,
 } from "./tender-math";
 import { placeNames } from "./regions";
 
 type Patch = Schemas["TenderPatch"];
-
-function useNow(step = 60_000): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), step);
-    return () => clearInterval(timer);
-  }, [step]);
-  return now;
-}
 
 export function Deadline({ value, className }: { value: string | null; className?: string }) {
   const now = useNow();
@@ -69,6 +59,72 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
       <dt className="text-xs text-steel">{label}</dt>
       <dd className="mt-0.5 wrap-anywhere">{children}</dd>
     </div>
+  );
+}
+
+function About({ tender }: { tender: Tender }) {
+  const [full, setFull] = useState(false);
+  const long = (tender.description?.length ?? 0) > 400;
+  return (
+    <Section title="О лоте">
+      <dl className="flex flex-col gap-3 text-sm">
+        {tender.deadline_at && <Fact label="Приём заявок до">{fullDate(tender.deadline_at)}</Fact>}
+        {tender.customer_name && (
+          <Fact label="Заказчик">
+            {tender.customer_name}
+            {tender.customer_bin && (
+              <span className="block text-steel tnum">БИН {tender.customer_bin}</span>
+            )}
+          </Fact>
+        )}
+        {tender.quantity && <Fact label="Количество">{tender.quantity}</Fact>}
+        {tender.method && <Fact label="Способ закупки">{tender.method}</Fact>}
+        {tender.portal_status && <Fact label="Статус на портале">{tender.portal_status}</Fact>}
+        {(tender.place || tender.kato.length > 0) && (
+          <Fact label="Место поставки">{tender.place ?? placeNames(tender.kato)}</Fact>
+        )}
+        {tender.search_name && <Fact label="Нашли по поиску">{tender.search_name}</Fact>}
+      </dl>
+      {tender.description && (
+        <div className="mt-4 border-t border-line pt-3">
+          <p
+            className={cn(
+              "text-sm wrap-anywhere whitespace-pre-line",
+              long && !full && "line-clamp-6",
+            )}
+          >
+            {tender.description}
+          </p>
+          {long && (
+            <button
+              type="button"
+              aria-expanded={full}
+              onClick={() => setFull(!full)}
+              className="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-sky-deep underline-offset-2 hover:underline sm:min-h-9"
+            >
+              {full ? "Свернуть" : "Показать полностью"}
+            </button>
+          )}
+        </div>
+      )}
+      {tender.files.length > 0 && (
+        <ul className="mt-3 flex flex-col border-t border-line pt-2">
+          {tender.files.map((file) => (
+            <li key={file.url}>
+              <a
+                href={file.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-11 items-center gap-1.5 text-sm text-sky-deep underline-offset-2 hover:underline sm:min-h-9"
+              >
+                <FileText className="size-4 shrink-0" aria-hidden />
+                <span className="wrap-anywhere">{file.name}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
   );
 }
 
@@ -108,12 +164,12 @@ function Prices({ tender, save }: { tender: Tender; save: (patch: Patch) => Prom
       {result && (
         <p className={cn("mt-4 text-lg tnum", result.kzt < 0 && "text-alert")}>
           Маржа: {money(result.kzt)}
-          {result.percent !== null && ` · ${String(result.percent).replace(".", ",")} %`}
+          {result.percent !== null && `, ${String(result.percent).replace(".", ",")} %`}
         </p>
       )}
       {over !== null && (
         <Notice kind="error" className="mt-3">
-          Наша цена выше суммы лота на {money(over)}.
+          Наша цена выше суммы лота: заказчик такую заявку не примет.
         </Notice>
       )}
       {dirty && (
@@ -383,7 +439,7 @@ export function TenderCard({ id, analysis }: { id: string; analysis: boolean }) 
   }
 
   return (
-    <Page className="max-w-4xl">
+    <Page className="max-w-6xl">
       <Link
         href="/tenders"
         className="mb-3 -ml-2 inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm text-sky-deep hover:bg-haze sm:min-h-9"
@@ -395,95 +451,42 @@ export function TenderCard({ id, analysis }: { id: string; analysis: boolean }) 
       {error ? <LoadError error={error} retry={() => void mutate()} /> : null}
       {data && (
         <>
-          <header className="pb-6">
-            <p className="text-sm text-steel">
-              {PORTALS[data.portal] ?? data.portal}
-              {data.lot_number && ` · лот ${data.lot_number}`}
-              {data.announce_number && ` · объявление ${data.announce_number}`}
-            </p>
-            <h1 className="mt-1 text-2xl wrap-anywhere sm:text-3xl">{data.title}</h1>
+          <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pb-5">
+            <div className="min-w-0">
+              <p className="text-sm text-steel">
+                {[
+                  PORTALS[data.portal] ?? data.portal,
+                  data.lot_number && `лот ${data.lot_number}`,
+                  data.announce_number && `объявление ${data.announce_number}`,
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+              </p>
+              <h1 className="mt-1 max-w-4xl text-[1.375rem] leading-tight text-balance wrap-anywhere sm:text-[2rem] sm:leading-[2.5rem]">
+                {data.title}
+              </h1>
+            </div>
+            {data.url && (
+              <a
+                href={data.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={buttonVariants({ variant: "secondary" })}
+              >
+                <ExternalLink aria-hidden />
+                Открыть на площадке
+              </a>
+            )}
           </header>
           <FormError error={saveError} />
-          <Section title="Лот">
-            <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
-              <Fact label="Сумма лота">
-                <span className="tnum">{money(data.amount_kzt)}</span>
-              </Fact>
-              <Fact label="Приём заявок">
-                {data.deadline_at ? (
-                  <>
-                    до {fullDate(data.deadline_at)} · <Deadline value={data.deadline_at} />
-                  </>
-                ) : (
-                  <span className="text-steel">Срок не указан</span>
-                )}
-              </Fact>
-              {data.customer_name && (
-                <Fact label="Заказчик">
-                  {data.customer_name}
-                  {data.customer_bin && (
-                    <span className="text-steel"> · БИН {data.customer_bin}</span>
-                  )}
-                </Fact>
-              )}
-              {data.quantity && <Fact label="Количество">{data.quantity}</Fact>}
-              {data.method && <Fact label="Способ закупки">{data.method}</Fact>}
-              {data.portal_status && <Fact label="Статус на портале">{data.portal_status}</Fact>}
-              {(data.place || data.kato.length > 0) && (
-                <Fact label="Место поставки">{data.place ?? placeNames(data.kato)}</Fact>
-              )}
-              {data.search_name && <Fact label="Нашли по поиску">{data.search_name}</Fact>}
-            </dl>
-            {data.description && (
-              <p className="mt-4 text-sm wrap-anywhere whitespace-pre-line">{data.description}</p>
-            )}
-            {data.files.length > 0 && (
-              <ul className="mt-4 flex flex-col gap-1">
-                {data.files.map((file) => (
-                  <li key={file.url}>
-                    <a
-                      href={file.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex min-h-11 items-center gap-1.5 text-sm text-sky-deep underline-offset-2 hover:underline sm:min-h-9"
-                    >
-                      <FileText className="size-4 shrink-0" aria-hidden />
-                      <span className="wrap-anywhere">{file.name}</span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className="mt-5 flex flex-wrap items-end gap-3 border-t border-line pt-4">
-              <SelectField
-                label="Этап"
-                className="w-full sm:w-56"
-                value={data.stage}
-                onChange={(event) => void save({ stage: event.target.value as Stage })}
-              >
-                {STAGE_KEYS.map((stage) => (
-                  <option key={stage} value={stage}>
-                    {STAGES[stage]}
-                  </option>
-                ))}
-              </SelectField>
-              {data.url && (
-                <a
-                  href={data.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={buttonVariants({ variant: "secondary" })}
-                >
-                  <ExternalLink aria-hidden />
-                  Открыть на площадке
-                </a>
-              )}
-            </div>
-            <p className="mt-3 text-xs text-steel">
+          <DecisionPanel tender={data} />
+          <div className="mt-4 mb-6">
+            <StageTrack tender={data} save={(stage) => save({ stage })} />
+            <p className="mt-2 text-xs text-steel">
               Заявку подаёте вы сами на площадке, со своей ЭЦП. Satushy не просит и не хранит ЭЦП и
               пароли.
             </p>
-          </Section>
+          </div>
           {(data.stage === "won" || data.stage === "lost") && (
             <Outcome
               key={`${data.stage}-${data.result_amount_kzt}-${data.loss_reason}`}
@@ -501,23 +504,30 @@ export function TenderCard({ id, analysis }: { id: string; analysis: boolean }) 
           {!data.calc && (
             <Prices key={`${data.our_price_kzt}-${data.cost_kzt}`} tender={data} save={save} />
           )}
-          <ChecklistSection
-            tender={data}
-            save={save}
-            refresh={async () => {
-              await mutate();
-            }}
-          />
-          <AnalysisSection
-            tender={data}
-            available={analysis}
-            save={save}
-            onDone={(next) => {
-              void mutate(next, { revalidate: false });
-            }}
-          />
-          <Products tenderId={data.id} />
-          <NoteField key={data.note ?? ""} tender={data} save={save} />
+          <div className="grid items-start gap-x-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+            <div className="min-w-0 lg:order-2">
+              <About tender={data} />
+              <Products tenderId={data.id} />
+              <NoteField key={data.note ?? ""} tender={data} save={save} />
+            </div>
+            <div className="min-w-0">
+              <ChecklistSection
+                tender={data}
+                save={save}
+                refresh={async () => {
+                  await mutate();
+                }}
+              />
+              <AnalysisSection
+                tender={data}
+                available={analysis}
+                save={save}
+                onDone={(next) => {
+                  void mutate(next, { revalidate: false });
+                }}
+              />
+            </div>
+          </div>
         </>
       )}
       {!isLoading && !error && !data && <Empty title="Лот не найден" />}
