@@ -131,7 +131,7 @@ describe("ScheduleView", () => {
 
     await user.click(visit);
     const dialog = await screen.findByRole("dialog", { name: "Стрижка" });
-    await user.click(within(dialog).getByRole("button", { name: "Пришёл" }));
+    await user.click(within(dialog).getByRole("button", { name: "Клиент пришёл" }));
     expect(api.PATCH).toHaveBeenCalledWith("/booking/appointments/{appointment_id}", {
       params: { path: { appointment_id: "a1" } },
       body: { status: "done" },

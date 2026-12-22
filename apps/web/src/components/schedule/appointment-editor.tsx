@@ -1,23 +1,26 @@
 "use client";
 
+import { Bot, MessageCircle, Phone } from "lucide-react";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { SelectField, TextArea, TextField } from "@/components/ui/field";
-import { Modal } from "@/components/ui/modal";
 import { FormError } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
+import { cn } from "@/lib/utils";
 
 import {
   ACTIVE,
   STATUS_LABELS,
-  dayTitle,
+  STATUS_TONE,
+  longDayTitle,
   type Appointment,
   type Staff,
   type Status,
 } from "./layout";
+import { SidePanel } from "./side-panel";
 
 type Product = Schemas["CatalogProduct"];
 
@@ -121,43 +124,82 @@ export function AppointmentEditor({
   }
 
   const active = appointment ? ACTIVE.includes(appointment.status) : true;
+  const master = staff.find((item) => item.id === appointment?.staff_id)?.name;
+  const primary =
+    appointment?.status === "pending"
+      ? { label: "Подтвердить запись", status: "booked" as Status }
+      : appointment?.status === "booked"
+        ? { label: "Клиент пришёл", status: "done" as Status }
+        : null;
+
   return (
-    <Modal
+    <SidePanel
       title={appointment ? (appointment.service_name ?? "Запись") : "Новая запись"}
       busy={busy}
       onClose={onClose}
     >
-      <form noValidate onSubmit={save} className="flex flex-col gap-4">
+      <form noValidate onSubmit={save} className="flex flex-col gap-5">
         {appointment && (
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-            <dt className="text-steel">Когда</dt>
-            <dd>
-              {dayTitle(appointment.day)}, {appointment.start}–{appointment.end}
-            </dd>
-            <dt className="text-steel">Мастер</dt>
-            <dd>{staff.find((item) => item.id === appointment.staff_id)?.name ?? "—"}</dd>
-            <dt className="text-steel">Клиент</dt>
-            <dd className="wrap-anywhere">
-              {[appointment.customer_name, appointment.customer_phone].filter(Boolean).join(", ") ||
-                "не указан"}
-            </dd>
-            <dt className="text-steel">Статус</dt>
-            <dd>
+          <div>
+            <p className="text-2xl font-semibold tnum">
+              {appointment.start}–{appointment.end}
+            </p>
+            <p className="text-steel">
+              {longDayTitle(appointment.day)}
+              {master ? `, мастер ${master}` : ""}
+            </p>
+            <p
+              className={cn(
+                "mt-3 inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium",
+                STATUS_TONE[appointment.status],
+              )}
+            >
+              {appointment.created_by === "bot" && <Bot className="size-4" aria-hidden />}
               {STATUS_LABELS[appointment.status]}
-              {appointment.created_by === "bot" ? " · записал бот" : ""}
-            </dd>
-          </dl>
+              {appointment.created_by === "bot" ? ", записал бот" : ""}
+            </p>
+          </div>
         )}
-        {appointment?.conversation_id && (
-          <Link
-            href={`/dialogs?id=${appointment.conversation_id}`}
-            className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-2 sm:min-h-9"
-          >
-            Открыть диалог с клиентом
-          </Link>
+        {appointment && (
+          <div className="flex flex-col divide-y divide-line border-y border-line text-sm">
+            <p className="py-2.5 wrap-anywhere">
+              <span className="block text-steel">Клиент</span>
+              {appointment.customer_name || "имя не указано"}
+            </p>
+            {appointment.customer_phone && (
+              <a
+                href={`tel:${appointment.customer_phone}`}
+                className="flex min-h-11 items-center gap-2 py-2 font-medium text-sky-deep tnum"
+              >
+                <Phone className="size-4" aria-hidden />
+                {appointment.customer_phone}
+              </a>
+            )}
+            {appointment.conversation_id && (
+              <Link
+                href={`/dialogs?id=${appointment.conversation_id}`}
+                className="flex min-h-11 items-center gap-2 py-2 font-medium text-sky-deep"
+              >
+                <MessageCircle className="size-4" aria-hidden />
+                Открыть диалог с клиентом
+              </Link>
+            )}
+          </div>
+        )}
+        {appointment && primary && !moving && (
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={busy} onClick={() => mark(primary.status)}>
+              {primary.label}
+            </Button>
+            {appointment.status === "booked" && (
+              <Button variant="secondary" disabled={busy} onClick={() => mark("no_show")}>
+                Не пришёл
+              </Button>
+            )}
+          </div>
         )}
         {moving && (
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
             <SelectField
               label="Мастер"
               value={form.staffId}
@@ -249,32 +291,33 @@ export function AppointmentEditor({
         />
         <FormError error={error} />
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" loading={busy}>
-            {appointment ? (moving ? "Сохранить перенос" : "Сохранить") : "Записать"}
+          <Button
+            type="submit"
+            variant={appointment && !moving ? "secondary" : "primary"}
+            loading={busy}
+          >
+            {appointment ? (moving ? "Сохранить перенос" : "Сохранить заметку") : "Записать"}
           </Button>
           {appointment && !moving && active && (
             <Button variant="secondary" disabled={busy} onClick={() => setMoving(true)}>
               Перенести
             </Button>
           )}
-          <Button variant="ghost" disabled={busy} onClick={onClose}>
-            Закрыть
-          </Button>
+          {moving && appointment && (
+            <Button variant="ghost" disabled={busy} onClick={() => setMoving(false)}>
+              Не переносить
+            </Button>
+          )}
         </div>
         {appointment && (
           <div className="flex flex-wrap gap-2 border-t border-line pt-4">
-            {appointment.status === "pending" && (
-              <Button variant="secondary" disabled={busy} onClick={() => mark("booked")}>
-                Подтвердить
-              </Button>
-            )}
-            {appointment.status !== "done" && (
-              <Button variant="secondary" disabled={busy} onClick={() => mark("done")}>
+            {appointment.status !== "done" && appointment.status !== "booked" && (
+              <Button variant="ghost" disabled={busy} onClick={() => mark("done")}>
                 Пришёл
               </Button>
             )}
-            {appointment.status !== "no_show" && (
-              <Button variant="secondary" disabled={busy} onClick={() => mark("no_show")}>
+            {appointment.status !== "no_show" && appointment.status !== "booked" && (
+              <Button variant="ghost" disabled={busy} onClick={() => mark("no_show")}>
                 Не пришёл
               </Button>
             )}
@@ -290,6 +333,6 @@ export function AppointmentEditor({
           </div>
         )}
       </form>
-    </Modal>
+    </SidePanel>
   );
 }

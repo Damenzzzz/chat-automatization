@@ -1,17 +1,27 @@
 "use client";
 
+import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useRef, useState } from "react";
 import useSWR from "swr";
 
 import { AppointmentEditor, type Draft } from "@/components/schedule/appointment-editor";
-import { Agenda, DayGrid, WeekView, visibleStaff } from "@/components/schedule/calendar";
-import { addDays, dayTitle, weekOf, type Appointment } from "@/components/schedule/layout";
+import { DayGrid, DayLine, WeekView, visibleStaff } from "@/components/schedule/calendar";
+import {
+  addDays,
+  daySummary,
+  dayTitle,
+  longDayTitle,
+  plural,
+  spanText,
+  weekOf,
+  type Appointment,
+} from "@/components/schedule/layout";
 import { RulesForm, StaffSection } from "@/components/schedule/settings";
 import { useSession } from "@/components/shell/session";
-import { Button } from "@/components/ui/button";
-import { TextField } from "@/components/ui/field";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { control } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { Empty, LoadError, Loading, Page, PageHeader } from "@/components/ui/page";
 import { api } from "@/lib/api/client";
@@ -31,7 +41,7 @@ function Tabs({ tab, onChange }: { tab: string; onChange: (next: string) => void
     ["settings", "Мастера и правила"],
   ];
   return (
-    <nav aria-label="Разделы записи" className="mb-4 flex gap-1 border-b border-line">
+    <nav aria-label="Разделы записи" className="mb-6 flex gap-1">
       {items.map(([key, label]) => (
         <button
           key={key}
@@ -39,8 +49,8 @@ function Tabs({ tab, onChange }: { tab: string; onChange: (next: string) => void
           aria-current={tab === key ? "page" : undefined}
           onClick={() => onChange(key)}
           className={cn(
-            "-mb-px min-h-11 border-b-2 px-3 text-sm font-medium sm:min-h-10",
-            tab === key ? "border-ink text-ink" : "border-transparent text-steel hover:text-ink",
+            "min-h-11 rounded-md px-3 text-sm font-medium sm:min-h-9",
+            tab === key ? "bg-ink text-paper" : "text-ink hover:bg-haze",
           )}
         >
           {label}
@@ -56,7 +66,8 @@ export function ScheduleView() {
   const { isOwner } = useSession();
   const tab = params.get("tab") === "settings" ? "settings" : "calendar";
   const mode = params.get("view") === "week" ? "week" : "day";
-  const day = params.get("day") || localToday();
+  const today = localToday();
+  const day = params.get("day") || today;
   const days = mode === "week" ? weekOf(day) : [day];
   const first = days[0];
   const last = days[days.length - 1];
@@ -97,6 +108,12 @@ export function ScheduleView() {
   const items = appointments.data ?? [];
   const catalog = products.data?.items ?? [];
   const step = mode === "week" ? 7 : 1;
+  const selectedId = editor?.appointment?.id;
+  const summary = daySummary(people, items, day);
+
+  function create(staffId: string, start: string, trigger: HTMLElement) {
+    open({ draft: { staffId, day, start } }, trigger);
+  }
 
   let body;
   if (staff.isLoading || rules.isLoading) {
@@ -145,96 +162,174 @@ export function ScheduleView() {
     body = (
       <>
         {rules.data && !rules.data.enabled && (
-          <Notice className="mb-4">
-            Бот пока не записывает сам, а собирает заявки.{" "}
-            <Link
-              href="/schedule?tab=settings"
-              className="font-medium underline underline-offset-2"
-            >
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[20px] bg-sun-soft px-5 py-4">
+            <p className="max-w-xl text-sm">
+              <span className="block font-semibold">Бот пока не записывает сам</span>
+              Он собирает заявки на запись, а время вы подтверждаете вручную.
+            </p>
+            <Link href="/schedule?tab=settings" className={buttonVariants({ variant: "dark" })}>
               Включить запись
+            </Link>
+          </div>
+        )}
+        {products.data && !catalog.length && (
+          <Notice className="mb-5">
+            В каталоге нет услуг: бот не знает, сколько длится визит и сколько он стоит.{" "}
+            <Link href="/products" className="font-medium underline underline-offset-2">
+              Добавить услуги
             </Link>
           </Notice>
         )}
-        <div className="mb-4 flex flex-wrap items-end gap-2">
-          <Button variant="secondary" onClick={() => go({ day: addDays(day, -step) })}>
-            Назад
-          </Button>
-          <Button variant="secondary" onClick={() => go({ day: null })}>
-            Сегодня
-          </Button>
-          <Button variant="secondary" onClick={() => go({ day: addDays(day, step) })}>
-            Дальше
-          </Button>
-          <TextField
-            label="Дата"
-            type="date"
-            className="w-44"
-            value={day}
-            onChange={(event) => event.target.value && go({ day: event.target.value })}
-          />
-          <div role="group" aria-label="Вид" className="flex gap-1">
-            {(
-              [
-                ["day", "День"],
-                ["week", "Неделя"],
-              ] as const
-            ).map(([key, label]) => (
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+          <div className="min-w-0">
+            <h2 className="text-2xl sm:text-[2rem] sm:leading-10">
+              {mode === "week" ? `${dayTitle(first)} — ${dayTitle(last)}` : longDayTitle(day)}
+            </h2>
+            {mode === "day" && !appointments.isLoading && !appointments.error && (
+              <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2 text-steel">
+                <span>
+                  {day === today ? "Сегодня " : ""}
+                  {summary.visits
+                    ? `${summary.visits} ${plural(summary.visits, ["визит", "визита", "визитов"])}`
+                    : "записей нет"}
+                  {summary.freeMinutes > 0 && `, свободно ${spanText(summary.freeMinutes)}`}
+                </span>
+                {summary.pending.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={(event) =>
+                      open({ appointment: summary.pending[0] }, event.currentTarget)
+                    }
+                    className="min-h-11 plush rounded-md bg-sun px-3 text-sm font-semibold text-ink sm:min-h-9"
+                  >
+                    Подтвердить: {summary.pending.length}
+                  </button>
+                )}
+              </p>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex">
               <Button
-                key={key}
-                variant={mode === key ? "dark" : "ghost"}
-                aria-pressed={mode === key}
-                onClick={() => go({ view: key === "week" ? "week" : null })}
+                variant="ghost"
+                className="w-11 px-0"
+                aria-label={mode === "week" ? "Предыдущая неделя" : "Предыдущий день"}
+                onClick={() => go({ day: addDays(day, -step) })}
               >
-                {label}
+                <ChevronLeft aria-hidden />
               </Button>
-            ))}
+              <Button
+                variant="ghost"
+                className="w-11 px-0"
+                aria-label={mode === "week" ? "Следующая неделя" : "Следующий день"}
+                onClick={() => go({ day: addDays(day, step) })}
+              >
+                <ChevronRight aria-hidden />
+              </Button>
+            </div>
+            {day !== today && (
+              <Button variant="secondary" onClick={() => go({ day: null })}>
+                Сегодня
+              </Button>
+            )}
+            <input
+              type="date"
+              aria-label="Перейти к дате"
+              className={cn(control, "min-h-11 w-[8.5rem] sm:min-h-10 sm:w-40")}
+              value={day}
+              onChange={(event) => event.target.value && go({ day: event.target.value })}
+            />
+            <div role="group" aria-label="Вид" className="flex rounded-md bg-paper p-1">
+              {(
+                [
+                  ["day", "День"],
+                  ["week", "Неделя"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={mode === key}
+                  onClick={() => go({ view: key === "week" ? "week" : null })}
+                  className={cn(
+                    "min-h-11 rounded-[8px] px-2.5 text-sm font-medium sm:min-h-8 sm:px-3",
+                    mode === key ? "bg-ink text-paper" : "hover:bg-haze",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
-        <h2 className="mb-3 text-lg">
-          {mode === "week" ? `${dayTitle(first)} — ${dayTitle(last)}` : dayTitle(day)}
-        </h2>
-        {appointments.isLoading ? (
-          <Loading label="Загружаем записи" />
-        ) : appointments.error ? (
-          <LoadError error={appointments.error} retry={() => void appointments.mutate()} />
-        ) : mode === "week" ? (
-          <WeekView
-            days={days}
-            staff={people}
-            appointments={items}
-            onOpenDay={(next) => go({ day: next, view: null })}
-            onOpen={(appointment, trigger) => open({ appointment }, trigger)}
-          />
-        ) : (
-          <>
-            <div className="max-md:hidden">
-              {visibleStaff(people, items).length ? (
-                <DayGrid
-                  day={day}
-                  staff={people}
-                  appointments={items}
-                  canCreate
-                  onOpen={(appointment, trigger) => open({ appointment }, trigger)}
-                  onCreate={(staffId, start, trigger) =>
-                    open({ draft: { staffId, day, start } }, trigger)
-                  }
-                />
-              ) : (
-                <Empty title="Все мастера сейчас не принимают">
-                  Включите мастера во вкладке «Мастера и правила».
-                </Empty>
-              )}
-            </div>
-            <div className="md:hidden">
-              <Agenda
-                day={day}
+        <div
+          className={cn(
+            "grid gap-4",
+            editor && "lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_24rem]",
+          )}
+        >
+          <div className="min-w-0">
+            {appointments.isLoading ? (
+              <Loading label="Загружаем записи" />
+            ) : appointments.error ? (
+              <LoadError error={appointments.error} retry={() => void appointments.mutate()} />
+            ) : mode === "week" ? (
+              <WeekView
+                days={days}
                 staff={people}
                 appointments={items}
+                selectedId={selectedId}
+                onOpenDay={(next) => go({ day: next, view: null })}
                 onOpen={(appointment, trigger) => open({ appointment }, trigger)}
               />
-            </div>
-          </>
-        )}
+            ) : (
+              <>
+                <div className="max-md:hidden">
+                  {visibleStaff(people, items).length ? (
+                    <DayGrid
+                      day={day}
+                      staff={people}
+                      appointments={items}
+                      canCreate
+                      selectedId={selectedId}
+                      onOpen={(appointment, trigger) => open({ appointment }, trigger)}
+                      onCreate={create}
+                    />
+                  ) : (
+                    <Empty title="Все мастера сейчас не принимают">
+                      Включите мастера во вкладке «Мастера и правила».
+                    </Empty>
+                  )}
+                </div>
+                <div className="md:hidden">
+                  <DayLine
+                    key={day}
+                    day={day}
+                    staff={people}
+                    appointments={items}
+                    selectedId={selectedId}
+                    onOpen={(appointment, trigger) => open({ appointment }, trigger)}
+                    onCreate={create}
+                  />
+                </div>
+              </>
+            )}
+          </div>
+          {editor && (
+            <AppointmentEditor
+              key={editor.appointment?.id ?? "new"}
+              appointment={editor.appointment}
+              draft={editor.draft}
+              staff={people}
+              products={catalog}
+              onClose={close}
+              onSaved={() => {
+                close();
+                void appointments.mutate();
+              }}
+            />
+          )}
+        </div>
       </>
     );
   }
@@ -259,6 +354,7 @@ export function ScheduleView() {
                 )
               }
             >
+              <Plus aria-hidden />
               Новая запись
             </Button>
           ) : undefined
@@ -268,19 +364,6 @@ export function ScheduleView() {
       </PageHeader>
       <Tabs tab={tab} onChange={(next) => go({ tab: next === "settings" ? "settings" : null })} />
       {body}
-      {editor && (
-        <AppointmentEditor
-          appointment={editor.appointment}
-          draft={editor.draft}
-          staff={people}
-          products={catalog}
-          onClose={close}
-          onSaved={() => {
-            close();
-            void appointments.mutate();
-          }}
-        />
-      )}
     </Page>
   );
 }
