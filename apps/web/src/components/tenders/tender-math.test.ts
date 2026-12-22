@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  calcBody,
+  computeCalc,
   countdown,
+  emptyLine,
   margin,
   overBudget,
   parseMoney,
   readAnalysis,
+  scaled,
   splitWords,
+  validBin,
   withDocuments,
+  type CalcDraft,
 } from "./tender-math";
 
 const NOW = Date.parse("2026-12-22T06:00:00Z");
@@ -63,9 +69,62 @@ describe("tender math", () => {
   it("читает разбор без лишних полей", () => {
     expect(readAnalysis({ summary: "Нужна бумага", documents: ["Сертификат", 5] })).toMatchObject({
       summary: "Нужна бумага",
-      documents: ["Сертификат"],
+      documents: [{ text: "Сертификат", quote: null, found: false }],
       risks: [],
     });
+    expect(
+      readAnalysis({
+        requirements: [
+          { text: "Плотность 80", quote: "плотность 80 г/м²", found: true },
+          { text: "Белизна", quote: null, found: true },
+          { quote: "без текста" },
+        ],
+      })?.requirements,
+    ).toEqual([
+      { text: "Плотность 80", quote: "плотность 80 г/м²", found: true },
+      { text: "Белизна", quote: null, found: false },
+    ]);
     expect(readAnalysis(null)).toBeNull();
+  });
+
+  it("считает расчёт лота так же, как сервер", () => {
+    const draft: CalcDraft = {
+      lines: [
+        { ...emptyLine("Бумага А4"), quantity: "10", unitCost: "1 500" },
+        { ...emptyLine("Ручка"), quantity: "2,5", unitCost: "101" },
+      ],
+      delivery: "3 000",
+      taxes: "1000",
+      other: "500",
+      margin: "20",
+    };
+    expect(computeCalc(draft, 25_000)).toEqual({
+      lineCosts: [15_000, 253],
+      goods: 15_253,
+      cost: 19_753,
+      offer: 24_692,
+      profit: 4_939,
+      reserve: 308,
+      over: false,
+    });
+    expect(computeCalc(draft, 20_000)?.over).toBe(true);
+    expect(computeCalc({ ...draft, margin: "96" }, null)).toBeNull();
+    expect(computeCalc({ ...draft, margin: "33,333" }, null)).toBeNull();
+    expect(calcBody(draft).lines[1]).toMatchObject({ quantity: "2.5", unit_cost_kzt: 101 });
+    expect(calcBody(draft).margin_percent).toBe("20");
+  });
+
+  it("разбирает десятичные числа без float", () => {
+    expect(scaled("2,5", 3)).toBe(BigInt(2500));
+    expect(scaled("1 000.25", 2)).toBe(BigInt(100025));
+    expect(scaled("1.2345", 3)).toBeNull();
+    expect(scaled("-1", 2)).toBeNull();
+  });
+
+  it("проверяет БИН по контрольной цифре", () => {
+    expect(validBin("971240001315")).toBe(true);
+    expect(validBin("9712 4000 1315")).toBe(true);
+    expect(validBin("971240001316")).toBe(false);
+    expect(validBin("000000000000")).toBe(false);
   });
 });
