@@ -18,6 +18,7 @@ import {
   type Object3D,
 } from "three";
 
+import { settle, type Spot } from "./bubbles";
 import { daylightAt, wrapHour, type Daylight } from "./daylight";
 import { COLORS, createFelt } from "./felt";
 import { makeGoods } from "./goods";
@@ -279,6 +280,8 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
   function placeLabels() {
     const labels = options.labels?.();
     if (!labels) return;
+    const spots: Spot[] = [];
+    const shown: HTMLElement[] = [];
     for (const [id, element] of labels) {
       if (id === "seller") spot.copy(sellerTop);
       else {
@@ -291,12 +294,23 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
         spot.y += 1.62 * actor.scale;
       }
       spot.project(camera);
-      const x = (spot.x * 0.5 + 0.5) * width;
-      const y = (-spot.y * 0.5 + 0.5) * height;
       element.style.visibility = spot.z < 1 ? "visible" : "hidden";
-      element.dataset.side = x > width * 0.6 ? "end" : "start";
-      element.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+      if (spot.z >= 1) continue;
+      const x = (spot.x * 0.5 + 0.5) * width;
+      const bubble = element.firstElementChild as HTMLElement | null;
+      spots.push({
+        x,
+        y: (-spot.y * 0.5 + 0.5) * height,
+        w: bubble?.offsetWidth ?? 0,
+        h: bubble?.offsetHeight ?? 0,
+        side: x > width * 0.6 ? "end" : "start",
+      });
+      shown.push(element);
     }
+    settle(spots, width).forEach(({ x, y, side }, i) => {
+      shown[i].dataset.side = side;
+      shown[i].style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    });
   }
 
   function moveActor(actor: Actor, seconds: number) {

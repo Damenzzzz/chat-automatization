@@ -106,11 +106,14 @@ function StepText({ step, first }: { step: Step; first: boolean }) {
         </h3>
         <p className="mt-3 text-lg font-medium">{step.text}</p>
         {step.list && (
-          <ul className="mt-6 text-lg font-semibold">
+          <ul className="mt-6 text-lg font-semibold max-lg:rounded-lg max-lg:bg-paper max-lg:px-4 max-lg:text-ink">
             {step.list.map((item) => (
               <li
                 key={item}
-                className={cn("border-t py-2.5", ink ? "border-ink/25" : "border-paper/30")}
+                className={cn(
+                  "border-t py-2.5 max-lg:border-line max-lg:first:border-t-0",
+                  ink ? "border-ink/25" : "border-paper/30",
+                )}
               >
                 {item}
               </li>
