@@ -111,7 +111,8 @@ SERVICE_LINES = {
     " подтвердит менеджер.",
 }
 BOOKING_LEAD = (
-    "- Для записи вызови find_slots и предложи покупателю только время из его ответа. Когда"
+    "- Для записи вызови find_slots и предложи покупателю только время из его ответа: два-три"
+    " варианта, ближайших к тому, что он просил. Когда"
     " покупатель выбрал время и оставил имя и телефон, вызови book_appointment. Отменить или"
     " перенести запись — cancel_appointment или move_appointment. Время, которого нет в ответе"
     " инструмента, не называй свободным и не обещай."
@@ -235,7 +236,10 @@ def context_block(
     offered = [c for c in context if c.get("type") == "slot"]
     if offered:
         lines.append("Свободное время из find_slots (только его можно предлагать):")
-        lines += [f"- {c['date']} {c['time']}, мастер {c['staff']}" for c in offered]
+        days: dict[tuple[str, str], list[str]] = {}
+        for c in offered:
+            days.setdefault((c["date"], c["staff"]), []).append(c["time"])
+        lines += [f"- {day}, мастер {who}: {', '.join(at)}" for (day, who), at in days.items()]
     for item in context:
         if item.get("type") == "appointment":
             lines.append(

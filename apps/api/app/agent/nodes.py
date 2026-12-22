@@ -54,7 +54,7 @@ log = structlog.get_logger()
 
 VOICE_PLACEHOLDER = "[голосовое сообщение]"
 MAX_RECENT = 8
-MAX_RECENT_SLOTS = 12
+MAX_RECENT_SLOTS = 60
 BOOKING_ITEMS = ("slot", "appointment")
 FOLLOW_UP_PICK = 3
 PAUSE_REPLY = {

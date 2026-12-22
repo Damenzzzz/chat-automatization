@@ -24,7 +24,7 @@ from app.booking.service import (
     shop_zone,
     staff_for,
 )
-from app.booking.slots import PartOfDay
+from app.booking.slots import PartOfDay, in_part
 from app.core.poke import poke
 from app.core.queue import Queue
 from app.db.session import tenant_session
@@ -92,6 +92,8 @@ BOOKING_TOOL_NAMES = frozenset(tool.name for tool in BOOKING_TOOLS)
 
 DISABLED = "запись через бота выключена: собери данные и вызови create_lead"
 ALTERNATIVE_DAYS = 7
+DAY_SLOTS = 60
+SAMPLE = "это примеры, а не всё свободное время: на конкретный день вызови find_slots с date"
 STATUS_TEXT = {
     "booked": "запись подтверждена",
     "pending": "запись ждёт подтверждения администратора",
@@ -113,14 +115,19 @@ def slot_item(slot: Slot, zone: ZoneInfo) -> dict[str, Any]:
     }
 
 
-def public_slot(item: dict[str, Any]) -> dict[str, Any]:
-    day = date.fromisoformat(item["date"])
-    return {
-        "date": item["date"],
-        "day": f"{('пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс')[day.weekday()]}, {day:%d.%m}",
-        "time": item["time"],
-        "staff": item["staff"],
-    }
+def public_slots(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Свободное время по дням и мастерам: полный день в развёрнутом виде слишком длинный."""
+    grouped: dict[tuple[str, str], list[str]] = {}
+    for item in items:
+        grouped.setdefault((item["date"], item["staff"]), []).append(item["time"])
+    return [
+        {"date": day, "day": day_label(date.fromisoformat(day)), "staff": staff, "times": times}
+        for (day, staff), times in grouped.items()
+    ]
+
+
+def day_label(day: date) -> str:
+    return f"{('пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс')[day.weekday()]}, {day:%d.%m}"
 
 
 def appointment_item(
@@ -190,11 +197,14 @@ class BookingTools:
     ) -> tuple[list[Slot], str | None]:
         now, duration = utcnow(), duration_of(product, rules)
         if day is not None:
-            found = await find_slots(
-                session, rules, zone, staff, duration, now=now, day=day, part=part, skip=skip
+            free = await find_slots(
+                session, rules, zone, staff, duration, now=now, day=day, limit=DAY_SLOTS, skip=skip
             )
-            if found:
-                return found, None
+            wanted = [s for s in free if in_part(s.starts_at.astimezone(zone), part)]
+            if wanted:
+                return wanted, None
+            if free:
+                return free, "в это время дня всё занято: предложи другое время этого же дня"
             nearby = await find_slots(
                 session,
                 rules,
@@ -219,7 +229,7 @@ class BookingTools:
             skip=skip,
             part=part,
         )
-        return found, None
+        return found, SAMPLE
 
     async def find_slots(
         self,
@@ -250,7 +260,7 @@ class BookingTools:
             "service": product.name,
             "price": product.price,
             "duration_min": duration_of(product, rules),
-            "slots": [public_slot(i) for i in items],
+            "slots": public_slots(items),
         }
         if not found:
             note = (
@@ -336,7 +346,7 @@ class BookingTools:
                     {
                         "error": f"время {time} {date} уже занято или недоступно: извинись и"
                         " предложи другое время из slots",
-                        "slots": [public_slot(i) for i in items],
+                        "slots": public_slots(items),
                     },
                     [product_item(product), *items],
                 )
@@ -491,7 +501,7 @@ class BookingTools:
                     {
                         "error": f"время {time} {date} у мастера занято или недоступно:"
                         " предложи другое время из slots",
-                        "slots": [public_slot(i) for i in items],
+                        "slots": public_slots(items),
                     },
                     items,
                 )

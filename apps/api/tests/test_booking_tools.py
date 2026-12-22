@@ -71,12 +71,23 @@ async def test_find_slots_starts_after_lead_time(
     found = await box.find_slots("стрижка")
     assert found.result["price"] == 8000
     first = found.result["slots"][0]
-    assert (first["date"], first["time"], first["staff"]) == ("2026-12-22", "10:00", "Айгуль")
+    assert (first["date"], first["times"][0], first["staff"]) == ("2026-12-22", "10:00", "Айгуль")
+    assert "примеры" in found.result["note"]
     assert {c["type"] for c in found.context} == {"product", "slot"}
 
     evening = await box.find_slots("Окрашивание", date=TOMORROW, part_of_day="evening")
-    assert [s["time"] for s in evening.result["slots"]] == ["17:00"]
+    assert [s["times"] for s in evening.result["slots"]] == [["17:00"]]
     assert evening.result["duration_min"] == 90
+
+
+async def test_whole_day_is_offered(salon: uuid.UUID, owner_engine: AsyncEngine) -> None:
+    await enable_booking(owner_engine, salon)
+    await make_staff(owner_engine, salon, "Айгуль")
+    box, _ = await tools(owner_engine, salon)
+    found = await box.find_slots("Стрижка женская", date=TOMORROW)
+    [day] = found.result["slots"]
+    assert len(day["times"]) > 6 and day["times"][-1] >= "17:00"
+    assert "note" not in found.result
 
 
 async def test_staff_limited_to_their_services(salon: uuid.UUID, owner_engine: AsyncEngine) -> None:
@@ -147,7 +158,7 @@ async def test_two_customers_race_for_one_slot(salon: uuid.UUID, owner_engine: A
     failed = [r for r in results if "error" in r.result]
     assert len(failed) == 1
     assert failed[0].result["slots"]
-    assert "15:00" not in [s["time"] for s in failed[0].result["slots"]]
+    assert "15:00" not in [t for s in failed[0].result["slots"] for t in s["times"]]
     assert await count(owner_engine, "appointments", salon) == 1
 
 
