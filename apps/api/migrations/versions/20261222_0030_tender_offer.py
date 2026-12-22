@@ -1,6 +1,6 @@
 """tender offer: calculation, supplier profile, documents, results
 
-Revision ID: 0035
+Revision ID: 0030
 Revises: 0029
 Create Date: 2026-12-22
 """
@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from app.core.config import get_settings
 
-revision: str = "0035"
+revision: str = "0030"
 down_revision: str | None = "0029"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None

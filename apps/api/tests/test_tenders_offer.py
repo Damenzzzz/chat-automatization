@@ -10,6 +10,7 @@ from openpyxl import load_workbook
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.storage import MemoryStorage
+from app.routers.tender_office import attachment
 from app.tenders.documents import warning
 from tests.conftest import FakeSender, create_user, login
 from tests.tender_helpers import make_tender
@@ -48,6 +49,12 @@ def test_document_warning_against_deadline() -> None:
     assert warning(date(2026, 12, 25), deadline, now) == "before_deadline"
     assert warning(date(2027, 1, 10), deadline, now) == "soon"
     assert warning(date(2027, 6, 1), deadline, now) is None
+
+
+def test_attachment_name_is_safe_for_header() -> None:
+    header = attachment('смета"\r\nX-Evil: 1.pdf')
+    assert "\r" not in header and "\n" not in header
+    assert header.count('"') == 2
 
 
 async def test_calc_saves_price_and_cost(

@@ -66,6 +66,7 @@ class TenderBoardColumn(BaseModel):
 
 
 def attachment(name: str) -> str:
+    name = "".join(char for char in name if char.isprintable())
     ascii_name = name.encode("ascii", "ignore").decode() or "file"
     ascii_name = ascii_name.replace('"', "").replace("\\", "")
     return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}"
