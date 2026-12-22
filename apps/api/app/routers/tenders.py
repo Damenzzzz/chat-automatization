@@ -43,12 +43,12 @@ Region = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\d{2
 Money = Annotated[int, Field(ge=0, le=MONEY_MAX)]
 
 
-class ChecklistItem(BaseModel):
+class TenderChecklistItem(BaseModel):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
     done: bool = False
 
 
-class FileOut(BaseModel):
+class TenderFile(BaseModel):
     name: str
     url: str
 
@@ -79,16 +79,16 @@ class TenderOut(TenderRow):
     method: str | None
     portal_status: str | None
     published_at: datetime | None
-    files: list[FileOut]
+    files: list[TenderFile]
     cost_kzt: int | None
     note: str | None
-    checklist: list[ChecklistItem]
+    checklist: list[TenderChecklistItem]
     analysis: dict[str, Any] | None
     search_name: str | None
     updated_at: datetime
 
 
-class StageCounts(BaseModel):
+class TenderStageCounts(BaseModel):
     new: int
     watching: int
     preparing: int
@@ -101,7 +101,7 @@ class StageCounts(BaseModel):
 class TenderList(BaseModel):
     items: list[TenderRow]
     total: int
-    counts: StageCounts
+    counts: TenderStageCounts
 
 
 def http_url(value: str | None) -> str | None:
@@ -120,7 +120,7 @@ class TenderPatch(BaseModel):
     our_price_kzt: Money | None = None
     cost_kzt: Money | None = None
     note: str | None = Field(default=None, max_length=5000)
-    checklist: list[ChecklistItem] | None = Field(default=None, max_length=50)
+    checklist: list[TenderChecklistItem] | None = Field(default=None, max_length=50)
     title: str | None = Field(default=None, min_length=3, max_length=1000)
     description: str | None = Field(default=None, max_length=20_000)
     customer_name: str | None = Field(default=None, max_length=500)
@@ -168,7 +168,7 @@ class TenderCreate(BaseModel):
         return http_url(value)
 
 
-class SearchBase(BaseModel):
+class TenderSearchBase(BaseModel):
     @field_validator("keywords", "minus_words", "regions", check_fields=False)
     @classmethod
     def unique(cls, value: list[str] | None) -> list[str] | None:
@@ -182,7 +182,7 @@ class SearchBase(BaseModel):
         return seen
 
 
-class SearchIn(SearchBase):
+class TenderSearchIn(TenderSearchBase):
     name: str = Field(min_length=1, max_length=120)
     keywords: list[Word] = Field(min_length=1, max_length=10)
     minus_words: list[Word] = Field(default_factory=list, max_length=20)
@@ -192,7 +192,7 @@ class SearchIn(SearchBase):
     is_active: bool = True
 
 
-class SearchPatch(SearchBase):
+class TenderSearchPatch(TenderSearchBase):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     keywords: list[Word] | None = Field(default=None, min_length=1, max_length=10)
     minus_words: list[Word] | None = Field(default=None, max_length=20)
@@ -202,7 +202,7 @@ class SearchPatch(SearchBase):
     is_active: bool | None = None
 
 
-class SearchOut(BaseModel):
+class TenderSearchOut(BaseModel):
     id: uuid.UUID
     name: str
     keywords: list[str]
@@ -216,24 +216,25 @@ class SearchOut(BaseModel):
     created_at: datetime
 
 
-class SourceOut(BaseModel):
+class TenderSourceOut(BaseModel):
     connected: bool
     portal: str
     checked_at: datetime | None
+    analysis: bool
 
 
-class CheckOut(BaseModel):
+class TenderCheckOut(BaseModel):
     searches: int
     found: int
     new: int
     errors: int
 
 
-class AnalyzeIn(BaseModel):
+class TenderAnalyzeIn(BaseModel):
     spec_text: str | None = Field(default=None, max_length=SPEC_LIMIT)
 
 
-class ProductMatch(BaseModel):
+class TenderProduct(BaseModel):
     id: uuid.UUID
     name: str
     sku: str | None
@@ -256,10 +257,10 @@ def tender_out(tender: Tender, search_name: str | None) -> TenderOut:
         method=tender.method,
         portal_status=tender.portal_status,
         published_at=tender.published_at,
-        files=[FileOut.model_validate(item) for item in tender.files or []],
+        files=[TenderFile.model_validate(item) for item in tender.files or []],
         cost_kzt=tender.cost_kzt,
         note=tender.note,
-        checklist=[ChecklistItem.model_validate(item) for item in tender.checklist or []],
+        checklist=[TenderChecklistItem.model_validate(item) for item in tender.checklist or []],
         analysis=tender.analysis,
         search_name=search_name,
         updated_at=tender.updated_at,
@@ -287,11 +288,11 @@ def check_range(amount_min: int | None, amount_max: int | None) -> None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "amount_range_invalid")
 
 
-async def search_out(db: AsyncSession, search: TenderSearch) -> SearchOut:
+async def search_out(db: AsyncSession, search: TenderSearch) -> TenderSearchOut:
     found = await db.scalar(
         select(func.count()).select_from(Tender).where(Tender.search_id == search.id)
     )
-    return SearchOut(
+    return TenderSearchOut(
         id=search.id,
         name=search.name,
         keywords=search.keywords,
@@ -321,19 +322,26 @@ def require_source() -> TenderSource:
 
 
 @router.get("/source")
-async def source_state(principal: Member, db: TenantDb) -> SourceOut:
+async def source_state(
+    principal: Member, db: TenantDb, llm: Annotated[LLM | None, Depends(get_llm)]
+) -> TenderSourceOut:
     checked = await db.scalar(select(func.max(TenderSearch.last_checked_at)))
-    return SourceOut(connected=get_source() is not None, portal="goszakup", checked_at=checked)
+    return TenderSourceOut(
+        connected=get_source() is not None,
+        portal="goszakup",
+        checked_at=checked,
+        analysis=llm is not None,
+    )
 
 
 @router.get("/searches")
-async def list_searches(principal: Member, db: TenantDb) -> list[SearchOut]:
+async def list_searches(principal: Member, db: TenantDb) -> list[TenderSearchOut]:
     rows = await db.scalars(select(TenderSearch).order_by(TenderSearch.created_at))
     return [await search_out(db, search) for search in rows]
 
 
 @router.post("/searches", status_code=status.HTTP_201_CREATED)
-async def create_search(body: SearchIn, principal: Owner, db: TenantDb) -> SearchOut:
+async def create_search(body: TenderSearchIn, principal: Owner, db: TenantDb) -> TenderSearchOut:
     check_range(body.amount_min, body.amount_max)
     count = await db.scalar(select(func.count()).select_from(TenderSearch))
     if int(count or 0) >= SEARCH_LIMIT:
@@ -348,8 +356,8 @@ async def create_search(body: SearchIn, principal: Owner, db: TenantDb) -> Searc
 
 @router.patch("/searches/{search_id}")
 async def update_search(
-    search_id: uuid.UUID, body: SearchPatch, principal: Owner, db: TenantDb
-) -> SearchOut:
+    search_id: uuid.UUID, body: TenderSearchPatch, principal: Owner, db: TenantDb
+) -> TenderSearchOut:
     search = await load_search(db, search_id)
     changes = body.model_dump(exclude_unset=True)
     for key in ("name", "keywords", "minus_words", "regions", "is_active"):
@@ -374,7 +382,7 @@ async def delete_search(search_id: uuid.UUID, principal: Owner, db: TenantDb) ->
 @router.post("/check")
 async def check_now(
     principal: Member, db: TenantDb, redis: Annotated[Redis, Depends(get_redis)]
-) -> CheckOut:
+) -> TenderCheckOut:
     source = require_source()
     await limit(redis, f"tenders-check:{principal.tenant_id}", CHECKS_PER_HOUR, 3600)
     result = await crawl(db, principal.tenant_id, source, datetime.now(UTC))
@@ -383,7 +391,7 @@ async def check_now(
     for item in result.new:
         # Человек и так видит новые лоты на экране — по расписанию о них уже не пишем.
         await redis.set(f"tender-new:{item.id}", "1", ex=REMEMBER_SECONDS)
-    return CheckOut(
+    return TenderCheckOut(
         searches=result.searches, found=result.found, new=len(result.new), errors=result.errors
     )
 
@@ -430,7 +438,7 @@ async def list_tenders(
     return TenderList(
         items=[row_out(tender) for tender in rows],
         total=int(total or 0),
-        counts=StageCounts(**dict(zip(TENDER_STAGES, counted, strict=True))),
+        counts=TenderStageCounts(**dict(zip(TENDER_STAGES, counted, strict=True))),
     )
 
 
@@ -481,7 +489,7 @@ async def analyze_tender(
     db: TenantDb,
     redis: Annotated[Redis, Depends(get_redis)],
     llm: Annotated[LLM | None, Depends(get_llm)],
-    body: AnalyzeIn | None = None,
+    body: TenderAnalyzeIn | None = None,
 ) -> TenderOut:
     tender = await load_tender(db, tender_id)
     if llm is None:
@@ -502,12 +510,12 @@ async def matching_products(
     principal: Member,
     db: TenantDb,
     ml: Annotated[MLClient, Depends(get_ml_client)],
-) -> list[ProductMatch]:
+) -> list[TenderProduct]:
     tender = await load_tender(db, tender_id)
     query = " ".join(f"{tender.title} {(tender.description or '')[:300]}".split())[:500]
     found = await search_products(db, query, ml=ml, limit=PRODUCT_MATCHES, record=False)
     return [
-        ProductMatch(id=hit.id, name=hit.name, sku=hit.sku, price=hit.price, stock=hit.stock)
+        TenderProduct(id=hit.id, name=hit.name, sku=hit.sku, price=hit.price, stock=hit.stock)
         for hit in found.items
         if not hit.weak
     ]

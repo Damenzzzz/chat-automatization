@@ -161,7 +161,8 @@ async def test_source_state_and_check_now(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(tenders_router, "get_source", lambda: None)
-    assert (await client.get("/tenders/source")).json()["connected"] is False
+    state = (await client.get("/tenders/source")).json()
+    assert (state["connected"], state["analysis"]) == (False, False)
     missing = await client.post("/tenders/check")
     assert missing.status_code == 409
     assert missing.json()["detail"] == "tenders_source_missing"
