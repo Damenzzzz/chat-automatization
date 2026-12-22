@@ -367,3 +367,48 @@ async def test_demo_allows_preview_but_blocks_create(
     assert (await client.post("/campaigns/preview", json={})).status_code == 200
     res = await client.post("/campaigns", json={"name": "Демо", "body": "Текст"})
     assert (res.status_code, res.json()["detail"]) == (403, "demo_read_only")
+
+
+async def test_large_audience_is_launched_in_one_go(
+    client: AsyncClient, owner: uuid.UUID, owner_engine: AsyncEngine, queue: RecordingQueue
+) -> None:
+    channel_id = await make_channel(owner_engine, owner, type_="telegram")
+    total = 6000
+    async with owner_engine.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO customers (tenant_id, channel, external_id)"
+                " SELECT :t, 'telegram', 'bulk-' || g FROM generate_series(1, :n) g"
+            ),
+            {"t": owner, "n": total},
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO conversations (tenant_id, customer_id, channel_id, last_message_at)"
+                " SELECT :t, id, :ch, now() FROM customers"
+                " WHERE tenant_id = :t AND external_id LIKE 'bulk-%'"
+            ),
+            {"t": owner, "ch": channel_id},
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO messages (tenant_id, conversation_id, role, content)"
+                " SELECT :t, id, 'customer', 'привет' FROM conversations WHERE tenant_id = :t"
+            ),
+            {"t": owner},
+        )
+
+    created = await client.post(
+        "/campaigns", json={"name": "Всем", "body": "Новинки", "lang": "ru", "audience_filter": {}}
+    )
+    assert created.status_code == 201, created.text
+    launched = await client.post(
+        f"/campaigns/{created.json()['id']}/send",
+        json={"confirm": True, "expected_recipients": total},
+    )
+    assert launched.status_code == 200, launched.text
+    async with owner_engine.connect() as conn:
+        saved = await conn.scalar(
+            text("SELECT count(*) FROM campaign_recipients WHERE tenant_id = :t"), {"t": owner}
+        )
+    assert saved == total

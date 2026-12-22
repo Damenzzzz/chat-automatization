@@ -392,11 +392,10 @@ async def launch_campaign(
     ]
     if rows:
         await db.execute(
-            insert(CampaignRecipient)
-            .values(rows)
-            .on_conflict_do_nothing(
+            insert(CampaignRecipient).on_conflict_do_nothing(
                 index_elements=[CampaignRecipient.campaign_id, CampaignRecipient.customer_id]
-            )
+            ),
+            rows,
         )
 
     quiet, wake_at = await _quiet_info(db, principal.tenant_id, now)
