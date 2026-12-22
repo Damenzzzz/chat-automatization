@@ -5,7 +5,7 @@ from app.models.conversation import Conversation, Customer, Lead, Message, Searc
 from app.models.integration import LeadWebhook, WebhookDelivery
 from app.models.marketing import Campaign, CampaignRecipient
 from app.models.tenant import BotProfile, Channel, Tenant, User
-from app.models.tender import Tender, TenderSearch
+from app.models.tender import Tender, TenderDocument, TenderProfile, TenderSearch
 
 __all__ = [
     "AuditLog",
@@ -32,6 +32,8 @@ __all__ = [
     "SearchLog",
     "Tenant",
     "Tender",
+    "TenderDocument",
+    "TenderProfile",
     "TenderSearch",
     "Unanswered",
     "User",

@@ -7,7 +7,12 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import useSWR, { useSWRConfig } from "swr";
 
 import { useSession } from "@/components/shell/session";
+import { TenderBoard } from "@/components/tenders/board";
+import { DeadlineCalendar } from "@/components/tenders/deadlines";
 import { ManualForm, SearchForm, type TenderSearch } from "@/components/tenders/forms";
+import { DocumentLibrary } from "@/components/tenders/library";
+import { ProfileForm } from "@/components/tenders/profile-form";
+import { TenderResults } from "@/components/tenders/results";
 import { regionName } from "@/components/tenders/regions";
 import { Deadline, TenderCard } from "@/components/tenders/tender-card";
 import { PORTALS, STAGE_KEYS, STAGES, isStage, type Stage } from "@/components/tenders/tender-math";
@@ -31,6 +36,22 @@ import { fullDate, money, plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const PAGE = 30;
+
+const VIEWS = {
+  lots: "Лоты",
+  board: "Доска",
+  calendar: "Сроки",
+  results: "Итоги",
+  library: "Документы",
+  profile: "Реквизиты",
+} as const;
+
+type View = keyof typeof VIEWS;
+
+function readView(params: URLSearchParams): View {
+  const value = params.get("view");
+  return value && value in VIEWS ? (value as View) : "lots";
+}
 
 type Filters = { stage?: Stage; q: string; sort: "new" | "deadline" };
 
@@ -444,6 +465,7 @@ export function TendersView() {
   const { isOwner } = useSession();
   const { mutate: mutateAll } = useSWRConfig();
   const id = params.get("id");
+  const view = readView(params);
   const filters = readFilters(params);
   const [input, setInput] = useState(filters.q);
   const [adding, setAdding] = useState(false);
@@ -490,50 +512,80 @@ export function TendersView() {
           площадки можно добавлять вручную — сроки, расчёт и чек-лист работают.
         </Notice>
       )}
-      <Searches source={source.data} isOwner={isOwner} />
-      <div className="mt-6 mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h2 className="mr-auto text-lg">Лоты</h2>
-        <label className="w-full sm:w-48">
-          <span className="sr-only">Порядок</span>
-          <select
-            value={filters.sort}
-            onChange={(event) => {
-              const target = toQuery({ ...filters, sort: event.target.value as Filters["sort"] });
-              router.push(target ? `/tenders?${target}` : "/tenders");
-            }}
-            className={cn(control, "min-h-11 caret pr-9 sm:min-h-10")}
+      <nav
+        aria-label="Разделы закупок"
+        className="mb-5 -ml-1 flex flex-wrap gap-1 max-sm:-mx-4 max-sm:[scrollbar-width:none] max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-4"
+      >
+        {(Object.keys(VIEWS) as View[]).map((key) => (
+          <Link
+            key={key}
+            href={key === "lots" ? "/tenders" : `/tenders?view=${key}`}
+            aria-current={view === key ? "page" : undefined}
+            className={cn(
+              "flex min-h-11 shrink-0 items-center rounded-md px-3 text-sm whitespace-nowrap sm:min-h-9",
+              view === key ? "bg-ink text-paper" : "hover:bg-haze",
+            )}
           >
-            <option value="new">Сначала новые</option>
-            <option value="deadline">Сначала срочные</option>
-          </select>
-        </label>
-        <div className="relative w-full min-w-0 sm:max-w-xs sm:min-w-56 sm:flex-1">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-steel"
-            aria-hidden
+            {VIEWS[key]}
+          </Link>
+        ))}
+      </nav>
+      {view === "board" && <TenderBoard />}
+      {view === "calendar" && <DeadlineCalendar />}
+      {view === "results" && <TenderResults />}
+      {view === "library" && <DocumentLibrary />}
+      {view === "profile" && <ProfileForm canEdit={isOwner} />}
+      {view === "lots" && (
+        <>
+          <Searches source={source.data} isOwner={isOwner} />
+          <div className="mt-6 mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+            <h2 className="mr-auto text-lg">Лоты</h2>
+            <label className="w-full sm:w-48">
+              <span className="sr-only">Порядок</span>
+              <select
+                value={filters.sort}
+                onChange={(event) => {
+                  const target = toQuery({
+                    ...filters,
+                    sort: event.target.value as Filters["sort"],
+                  });
+                  router.push(target ? `/tenders?${target}` : "/tenders");
+                }}
+                className={cn(control, "min-h-11 caret pr-9 sm:min-h-10")}
+              >
+                <option value="new">Сначала новые</option>
+                <option value="deadline">Сначала срочные</option>
+              </select>
+            </label>
+            <div className="relative w-full min-w-0 sm:max-w-xs sm:min-w-56 sm:flex-1">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-steel"
+                aria-hidden
+              />
+              <label htmlFor="tender-search" className="sr-only">
+                Поиск по лотам
+              </label>
+              <input
+                id="tender-search"
+                type="search"
+                value={input}
+                maxLength={100}
+                onChange={(event) => search(event.target.value)}
+                placeholder="Название, заказчик или номер"
+                className={cn(control, "min-h-11 pl-9 sm:min-h-10")}
+              />
+            </div>
+          </div>
+          <TenderList
+            key={toQuery(filters)}
+            filters={filters}
+            onReset={() => {
+              setInput("");
+              router.push("/tenders");
+            }}
           />
-          <label htmlFor="tender-search" className="sr-only">
-            Поиск по лотам
-          </label>
-          <input
-            id="tender-search"
-            type="search"
-            value={input}
-            maxLength={100}
-            onChange={(event) => search(event.target.value)}
-            placeholder="Название, заказчик или номер"
-            className={cn(control, "min-h-11 pl-9 sm:min-h-10")}
-          />
-        </div>
-      </div>
-      <TenderList
-        key={toQuery(filters)}
-        filters={filters}
-        onReset={() => {
-          setInput("");
-          router.push("/tenders");
-        }}
-      />
+        </>
+      )}
       {adding && (
         <Modal title="Лот с другой площадки" onClose={closeAdd}>
           <ManualForm
