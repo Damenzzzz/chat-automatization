@@ -1,15 +1,18 @@
 "use client";
 
-import { Pencil, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import useSWR from "swr";
 
-import { ProductEditor } from "@/components/catalog/product-editor";
+import { countBy, matches, type ProductFilter } from "@/components/catalog/product-issues";
+import { ProductFilters, ProductListHead, ProductRow } from "@/components/catalog/product-list";
+import { plainKey } from "@/components/dialogs/keys";
 import { useSession } from "@/components/shell/session";
 import { Button } from "@/components/ui/button";
 import { control } from "@/components/ui/field";
+import { Notice } from "@/components/ui/notice";
 import { Empty, LoadError, Loading, Page, PageHeader } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
@@ -28,103 +31,22 @@ const ProductForm = dynamic(
 
 type Product = Schemas["CatalogProduct"];
 
-const PAGE_SIZE = 30;
+const STEP = 100;
+const CAP = 1000;
+const SHOWN = 50;
 
-function stockText(stock: number | null | undefined): string {
-  if (stock === null || stock === undefined) return "Не указан";
-  return stock > 0 ? count(stock) : "Нет в наличии";
-}
-
-function Row({
-  product,
-  editable,
-  onChanged,
-  onEdit,
-}: {
-  product: Product;
-  editable: boolean;
-  onChanged: () => void;
-  onEdit: (trigger: HTMLButtonElement) => void;
-}) {
-  const [editing, setEditing] = useState(false);
-  const editButton = useRef<HTMLButtonElement>(null);
-  const restoreFocus = useRef(false);
-
-  useEffect(() => {
-    if (!editing && restoreFocus.current) {
-      restoreFocus.current = false;
-      editButton.current?.focus();
-    }
-  }, [editing]);
-
-  return (
-    <>
-      <tr className="border-b border-line align-top max-md:block max-md:py-3">
-        <th scope="row" className="py-3 pr-4 text-left font-medium max-md:block max-md:py-0">
-          <span className="break-words">{product.name}</span>
-          {!product.indexed && (
-            <span className="mt-0.5 block text-xs font-normal text-steel">
-              Бот скоро начнёт его находить
-            </span>
-          )}
-        </th>
-        <td className="py-3 pr-4 break-words text-steel max-md:inline max-md:pr-3">
-          {product.sku}
-        </td>
-        <td className="py-3 pr-4 break-words text-steel max-md:inline">{product.category}</td>
-        <td className="py-3 pr-4 text-right whitespace-nowrap tnum max-md:block max-md:py-0 max-md:text-left">
-          {money(product.price)}
-        </td>
-        <td className="py-3 text-right whitespace-nowrap tnum max-md:block max-md:py-0 max-md:text-left max-md:text-steel">
-          <span className="md:hidden">Остаток: </span>
-          {stockText(product.stock)}
-        </td>
-        {editable && (
-          <td className="py-1.5 pl-2 text-right max-md:block max-md:py-0 max-md:pt-2 max-md:pl-0 max-md:text-left">
-            <div className="flex flex-wrap gap-1 md:justify-end">
-              <Button
-                variant="ghost"
-                aria-label={`Изменить товар: ${product.name}`}
-                onClick={(event) => onEdit(event.currentTarget)}
-                className="px-3"
-              >
-                <Pencil aria-hidden />
-                Изменить
-              </Button>
-              <Button
-                ref={editButton}
-                variant="ghost"
-                aria-label={`Изменить цену и остаток: ${product.name}`}
-                aria-expanded={editing}
-                onClick={() => setEditing(!editing)}
-                className="px-3"
-              >
-                Цена и остаток
-              </Button>
-            </div>
-          </td>
-        )}
-      </tr>
-      {editable && editing && (
-        <tr className="border-b border-line max-md:block">
-          <td colSpan={6} className="py-3 max-md:block">
-            <ProductEditor
-              product={product}
-              onCancel={() => {
-                restoreFocus.current = true;
-                setEditing(false);
-              }}
-              onDone={() => {
-                restoreFocus.current = true;
-                setEditing(false);
-                onChanged();
-              }}
-            />
-          </td>
-        </tr>
-      )}
-    </>
-  );
+async function loadCatalog(q: string) {
+  const query = (offset: number) => ({
+    params: { query: { q: q || undefined, offset, limit: STEP } },
+  });
+  const first = await unwrap(api.GET("/products", query(0)));
+  const items = [...first.items];
+  while (items.length < Math.min(first.total, CAP)) {
+    const page = await unwrap(api.GET("/products", query(items.length)));
+    if (page.items.length === 0) break;
+    items.push(...page.items);
+  }
+  return { total: first.total, items };
 }
 
 export function ProductsView() {
@@ -143,11 +65,23 @@ function Products({ query, upload }: { query: string; upload: boolean }) {
   const editable = isOwner && !me?.demo;
   const [input, setInput] = useState(query);
   const [q, setQ] = useState(query);
-  const [offset, setOffset] = useState(0);
+  const [shown, setShown] = useState(SHOWN);
+  const [filter, setFilter] = useState<ProductFilter>("all");
   const [importing, setImporting] = useState(upload);
   const [editor, setEditor] = useState<Product | "new" | null>(null);
   const editorTrigger = useRef<HTMLButtonElement | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
+  const searchField = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (plainKey(event) !== "/") return;
+      event.preventDefault();
+      searchField.current?.focus();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   function openEditor(product: Product | "new", trigger: HTMLButtonElement) {
     editorTrigger.current = trigger;
@@ -164,29 +98,22 @@ function Products({ query, upload }: { query: string; upload: boolean }) {
   useEffect(() => {
     const timer = setTimeout(() => {
       setQ(input.trim());
-      setOffset(0);
+      setShown(SHOWN);
     }, 300);
     return () => clearTimeout(timer);
   }, [input]);
 
-  const { data, error, isLoading, mutate } = useSWR(
-    `/products?q=${q}&offset=${offset}`,
-    () =>
-      unwrap(
-        api.GET("/products", {
-          params: { query: { q: q || undefined, offset, limit: PAGE_SIZE } },
-        }),
-      ),
-    {
-      keepPreviousData: true,
-      refreshInterval: (current) => (current?.items.some((product) => !product.indexed) ? 5000 : 0),
-    },
-  );
+  const { data, error, isLoading, mutate } = useSWR(`/products?q=${q}&all`, () => loadCatalog(q), {
+    keepPreviousData: true,
+    refreshInterval: (current) => (current?.items.some((product) => !product.indexed) ? 5000 : 0),
+  });
   const total = data?.total ?? 0;
   const categories = [
     ...new Set(data?.items.flatMap((product) => (product.category ? [product.category] : []))),
   ].sort();
   const noCatalog = data && total === 0 && !q;
+  const counts = countBy(data?.items ?? []);
+  const rows = data?.items.filter((product) => matches(product, filter)) ?? [];
 
   return (
     <Page>
@@ -237,108 +164,80 @@ function Products({ query, upload }: { query: string; upload: boolean }) {
         </section>
       )}
       {!noCatalog && (
-        <div className="relative mb-2 max-w-md">
-          <label htmlFor="product-search" className="sr-only">
-            Поиск по названию или артикулу
-          </label>
-          <Search
-            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-steel"
-            aria-hidden
-          />
-          <input
-            id="product-search"
-            type="search"
-            value={input}
-            onChange={(event) => setInput(event.target.value)}
-            placeholder="Название или артикул"
-            className={cn(control, "min-h-11 pl-9 sm:min-h-10")}
-          />
+        <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
+          <div className="relative w-full max-w-sm shrink-0">
+            <label htmlFor="product-search" className="sr-only">
+              Поиск по названию или артикулу
+            </label>
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-steel"
+              aria-hidden
+            />
+            <input
+              id="product-search"
+              ref={searchField}
+              type="search"
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              placeholder="Название или артикул"
+              className={cn(control, "min-h-11 pl-9 sm:min-h-10")}
+            />
+          </div>
+          {data && (
+            <ProductFilters
+              value={filter}
+              counts={counts}
+              onChange={(next) => {
+                setFilter(next);
+                setShown(SHOWN);
+              }}
+            />
+          )}
         </div>
       )}
       {isLoading && !data && <Loading />}
       {error ? <LoadError error={error} retry={() => void mutate()} /> : null}
+      {data && total > CAP && (
+        <Notice className="mb-4">
+          В каталоге {count(total)} {plural(total, "товар", "товара", "товаров")}, здесь первые{" "}
+          {count(CAP)} по алфавиту. Остальные найдутся поиском.
+        </Notice>
+      )}
       {data && total === 0 && q && (
         <Empty title="Ничего не нашлось">Проверьте написание или поищите по артикулу.</Empty>
       )}
-      {data && total > 0 && data.items.length === 0 && offset > 0 && (
+      {data && data.items.length > 0 && rows.length === 0 && (
         <Empty
-          title="На этой странице товаров нет"
+          title="Таких товаров больше нет"
           action={
-            <Button variant="secondary" onClick={() => setOffset(0)}>
-              В начало списка
+            <Button variant="secondary" onClick={() => setFilter("all")}>
+              Показать все товары
             </Button>
           }
         >
-          Список изменился — вернитесь к первой странице.
+          Всё заполнено: бот может назвать цену и наличие.
         </Empty>
       )}
-      {data && data.items.length > 0 && (
+      {rows.length > 0 && (
         <>
-          <div className="overflow-hidden panel px-4 sm:px-5">
-            <table className="w-full text-sm max-md:block">
-              <caption className="sr-only">Товары каталога</caption>
-              <thead className="text-left text-steel max-md:sr-only">
-                <tr className="border-b border-line">
-                  <th scope="col" className="py-2 pr-4 font-normal">
-                    Название
-                  </th>
-                  <th scope="col" className="py-2 pr-4 font-normal">
-                    Артикул
-                  </th>
-                  <th scope="col" className="py-2 pr-4 font-normal">
-                    Категория
-                  </th>
-                  <th scope="col" className="py-2 pr-4 text-right font-normal">
-                    Цена
-                  </th>
-                  <th scope="col" className="py-2 text-right font-normal">
-                    Остаток
-                  </th>
-                  {editable && (
-                    <th scope="col" className="py-2 font-normal">
-                      <span className="sr-only">Действия</span>
-                    </th>
-                  )}
-                </tr>
-              </thead>
-              <tbody className="max-md:block">
-                {data.items.map((product) => (
-                  <Row
-                    key={product.id}
-                    product={product}
-                    editable={editable}
-                    onEdit={(trigger) => openEditor(product, trigger)}
-                    onChanged={() => {
-                      if (offset > 0 && data.items.length === 1) {
-                        setOffset(Math.max(0, offset - PAGE_SIZE));
-                      }
-                      void mutate();
-                    }}
-                  />
-                ))}
-              </tbody>
-            </table>
+          <div className="relative panel px-3 sm:px-5">
+            <ProductListHead />
+            <ul aria-label="Товары каталога">
+              {rows.slice(0, shown).map((product) => (
+                <ProductRow
+                  key={product.id}
+                  product={product}
+                  editable={editable}
+                  onEdit={(trigger) => openEditor(product, trigger)}
+                  onChanged={() => void mutate()}
+                />
+              ))}
+            </ul>
           </div>
-          {total > PAGE_SIZE && (
-            <nav aria-label="Страницы каталога" className="mt-4 flex flex-wrap items-center gap-3">
-              <Button
-                variant="secondary"
-                disabled={offset === 0}
-                onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-              >
-                Назад
-              </Button>
-              <p className="text-sm text-steel tnum">
-                {count(offset + 1)}–{count(Math.min(offset + PAGE_SIZE, total))} из {count(total)}
-              </p>
-              <Button
-                variant="secondary"
-                disabled={offset + PAGE_SIZE >= total}
-                onClick={() => setOffset(offset + PAGE_SIZE)}
-              >
-                Дальше
-              </Button>
-            </nav>
+          {rows.length > shown && (
+            <Button variant="secondary" className="mt-4" onClick={() => setShown(shown + SHOWN)}>
+              Показать ещё {count(Math.min(SHOWN, rows.length - shown))}
+            </Button>
           )}
         </>
       )}
