@@ -100,7 +100,7 @@ async def test_manual_lot_and_card_fields(client: AsyncClient, owner: uuid.UUID)
         700_000,
         950_000,
     )
-    assert card["checklist"] == checklist
+    assert card["checklist"] == [{**checklist[0], "document_id": None}]
 
     cleared = await client.patch(f"/tenders/{tender['id']}", json={"note": None})
     assert cleared.json()["note"] is None

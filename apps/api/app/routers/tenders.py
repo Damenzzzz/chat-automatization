@@ -16,11 +16,14 @@ from app.core.ratelimit import limit
 from app.core.redis import get_redis
 from app.llm import LLM, LLMError, get_llm
 from app.mlclient import MLClient, get_ml_client
-from app.models import Tender, TenderSearch
+from app.models import Product, Tender, TenderSearch
 from app.models.tender import TENDER_STAGES
 from app.routers.leads import like_pattern
 from app.search import search_products
 from app.tenders.analysis import SPEC_LIMIT, EmptyAnalysisError, analyze
+from app.tenders.calc import Calc, CalcLine, calc_from_json, calc_to_json, compute
+from app.tenders.documents import known_documents, tender_documents
+from app.tenders.schemas import MONEY_MAX, CalcIn, CalcLineOut, CalcOut, TenderDocumentOut
 from app.tenders.service import REMEMBER_SECONDS
 from app.tenders.source import TenderSource, get_source
 from app.tenders.sync import crawl
@@ -38,7 +41,7 @@ ANALYSES_PER_HOUR = 30
 PRODUCT_MATCHES = 5
 # Общий порог поиска мягкий: он рассчитан на покупателя. Здесь чужой товар только мешает.
 PRODUCT_MIN_SCORE = 0.01
-MONEY_MAX = 10**13
+DECIDED = ("won", "lost")
 
 Word = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=100)]
 Region = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\d{2,9}$")]
@@ -48,6 +51,7 @@ Money = Annotated[int, Field(ge=0, le=MONEY_MAX)]
 class TenderChecklistItem(BaseModel):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
     done: bool = False
+    document_id: uuid.UUID | None = None
 
 
 class TenderFile(BaseModel):
@@ -88,6 +92,11 @@ class TenderOut(TenderRow):
     analysis: dict[str, Any] | None
     search_name: str | None
     updated_at: datetime
+    calc: CalcOut | None
+    result_amount_kzt: int | None
+    loss_reason: str | None
+    decided_at: datetime | None
+    documents: list[TenderDocumentOut]
 
 
 class TenderStageCounts(BaseModel):
@@ -123,6 +132,8 @@ class TenderPatch(BaseModel):
     cost_kzt: Money | None = None
     note: str | None = Field(default=None, max_length=5000)
     checklist: list[TenderChecklistItem] | None = Field(default=None, max_length=50)
+    result_amount_kzt: Money | None = None
+    loss_reason: str | None = Field(default=None, max_length=500)
     title: str | None = Field(default=None, min_length=3, max_length=1000)
     description: str | None = Field(default=None, max_length=20_000)
     customer_name: str | None = Field(default=None, max_length=500)
@@ -248,7 +259,42 @@ def row_out(tender: Tender) -> TenderRow:
     return TenderRow.model_validate(tender, from_attributes=True)
 
 
-def tender_out(tender: Tender, search_name: str | None) -> TenderOut:
+def calc_out(tender: Tender) -> CalcOut | None:
+    if not tender.calc:
+        return None
+    calc = calc_from_json(tender.calc)
+    result = compute(calc, tender.amount_kzt)
+    return CalcOut(
+        lines=[
+            CalcLineOut(
+                product_id=line.product_id,
+                name=line.name,
+                unit=line.unit,
+                quantity=line.quantity,
+                unit_cost_kzt=line.unit_cost_kzt,
+                spec=line.spec,
+                cost_kzt=item.cost_kzt,
+                offer_kzt=item.offer_kzt,
+                unit_price=item.unit_price,
+            )
+            for line, item in zip(calc.lines, result.lines, strict=True)
+        ],
+        delivery_kzt=calc.delivery_kzt,
+        taxes_kzt=calc.taxes_kzt,
+        other_kzt=calc.other_kzt,
+        margin_percent=calc.margin_percent,
+        goods_kzt=result.goods_kzt,
+        cost_kzt=result.cost_kzt,
+        offer_kzt=result.offer_kzt,
+        profit_kzt=result.profit_kzt,
+        reserve_kzt=result.reserve_kzt,
+        over_amount=result.over_amount,
+    )
+
+
+def tender_out(
+    tender: Tender, search_name: str | None, documents: list[TenderDocumentOut]
+) -> TenderOut:
     return TenderOut(
         **row_out(tender).model_dump(),
         description=tender.description,
@@ -266,6 +312,11 @@ def tender_out(tender: Tender, search_name: str | None) -> TenderOut:
         analysis=tender.analysis,
         search_name=search_name,
         updated_at=tender.updated_at,
+        calc=calc_out(tender),
+        result_amount_kzt=tender.result_amount_kzt,
+        loss_reason=tender.loss_reason,
+        decided_at=tender.decided_at,
+        documents=documents,
     )
 
 
@@ -282,7 +333,8 @@ async def detail(db: AsyncSession, tender: Tender) -> TenderOut:
     name = None
     if tender.search_id:
         name = await db.scalar(select(TenderSearch.name).where(TenderSearch.id == tender.search_id))
-    return tender_out(tender, name)
+    documents = await tender_documents(db, tender, datetime.now(UTC))
+    return tender_out(tender, name, documents)
 
 
 def check_range(amount_min: int | None, amount_max: int | None) -> None:
@@ -477,10 +529,61 @@ async def update_tender(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "title_required")
     if "stage" in changes and changes["stage"] is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "stage_required")
-    if "checklist" in changes and changes["checklist"] is None:
-        changes["checklist"] = []
+    if "checklist" in changes:
+        items = body.checklist or []
+        wanted = {item.document_id for item in items if item.document_id}
+        if wanted - await known_documents(db, tender.id, wanted):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "tender_document_not_found")
+        changes["checklist"] = [item.model_dump(mode="json") for item in items]
+    if "loss_reason" in changes:
+        changes["loss_reason"] = " ".join((changes["loss_reason"] or "").split()) or None
+    if changes.get("stage") and changes["stage"] != tender.stage:
+        changes["decided_at"] = datetime.now(UTC) if changes["stage"] in DECIDED else None
     for key, value in changes.items():
         setattr(tender, key, value)
+    return await detail(db, tender)
+
+
+@router.put("/{tender_id}/calc")
+async def save_calc(
+    tender_id: uuid.UUID, body: CalcIn, principal: Member, db: TenantDb
+) -> TenderOut:
+    tender = await load_tender(db, tender_id)
+    products = {line.product_id for line in body.lines if line.product_id}
+    if products:
+        found = set(await db.scalars(select(Product.id).where(Product.id.in_(products))))
+        if products - found:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "product_not_found")
+    calc = Calc(
+        lines=tuple(
+            CalcLine(
+                name=line.name,
+                quantity=line.quantity,
+                unit_cost_kzt=line.unit_cost_kzt,
+                unit=line.unit,
+                spec=line.spec,
+                product_id=line.product_id,
+            )
+            for line in body.lines
+        ),
+        delivery_kzt=body.delivery_kzt,
+        taxes_kzt=body.taxes_kzt,
+        other_kzt=body.other_kzt,
+        margin_percent=body.margin_percent,
+    )
+    result = compute(calc, tender.amount_kzt)
+    if result.offer_kzt > MONEY_MAX:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "tender_calc_too_large")
+    tender.calc = calc_to_json(calc)
+    tender.our_price_kzt = result.offer_kzt
+    tender.cost_kzt = result.cost_kzt
+    return await detail(db, tender)
+
+
+@router.delete("/{tender_id}/calc")
+async def clear_calc(tender_id: uuid.UUID, principal: Member, db: TenantDb) -> TenderOut:
+    tender = await load_tender(db, tender_id)
+    tender.calc = None
     return await detail(db, tender)
 
 
