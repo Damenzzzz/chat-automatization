@@ -22,12 +22,34 @@ MORE_STOCK = re.compile(
 FRACTIONAL_STOCK = re.compile(r"-?\d+[.,]\d+\s*(?:шт\.?|штук|ед\.?|дана)?")
 SCIENTIFIC_SKU = re.compile(r"^[+-]?\d+(?:[.,]\d+[eE][+-]?\d+|[eE][+-]\d+)$")
 DASH_ONLY_SKU = re.compile(r"[\s\-\u2010-\u2015\u2212]+")
+PRICE_RANGE = re.compile(
+    r"(?:^|\s)(?:от|до|бастап|дейін|from|to)(?:\s|\d|$)|\d\s*[-–—/]\s*\d", re.IGNORECASE
+)
 MAX_PRICE = 9_223_372_036_854_775_807
 MAX_STOCK = 2_147_483_647
 
 
 class NormalizeError(ValueError):
     pass
+
+
+def _bad_price(value: Any) -> str:
+    return f"цена «{value}» не похожа на число — укажите цену цифрами, например 12990"
+
+
+def _bad_stock(value: Any) -> str:
+    return f"остаток «{value}» непонятен — укажите число штук, «есть» или «нет»"
+
+
+def _fractional_stock(value: Any) -> str:
+    return f"остаток «{value}» дробный — укажите целое число штук"
+
+
+def _formula(where: str, value: str) -> str:
+    return (
+        f"в {where} формула «{value.strip()}» без результата — откройте файл в Excel, "
+        "сохраните и загрузите снова или замените формулу числом"
+    )
 
 
 def is_blank(value: Any) -> bool:
@@ -44,15 +66,18 @@ def clean_text(value: Any) -> str | None:
 
 def clean_sku(value: Any) -> str | None:
     if isinstance(value, bool):
-        raise NormalizeError(f"некорректный артикул: «{value}»")
+        raise NormalizeError(f"артикул «{value}» не похож на артикул — впишите его текстом")
     if isinstance(value, float):
         if not math.isfinite(value):
-            raise NormalizeError(f"некорректный артикул: «{value}»")
+            raise NormalizeError(f"артикул «{value}» не похож на артикул — впишите его текстом")
         if value.is_integer():
             value = int(value)
     text = clean_text(value)
     if text is not None and SCIENTIFIC_SKU.fullmatch(text):
-        raise NormalizeError(f"артикул в научной записи «{text}» — сохраните колонку как текст")
+        raise NormalizeError(
+            f"артикул в научной записи «{text}» — сделайте колонку артикулов текстовой "
+            "и впишите артикулы заново"
+        )
     return text
 
 
@@ -117,25 +142,32 @@ def parse_price(value: Any) -> int | None:
     if is_blank(value):
         return None
     if isinstance(value, bool):
-        raise NormalizeError(f"цена не распознана: «{value}»")
+        raise NormalizeError(_bad_price(value))
     if isinstance(value, str) and value.lstrip().startswith("="):
-        raise NormalizeError(f"формула в цене не вычислена: «{value.strip()}»")
+        raise NormalizeError(_formula("цене", value))
     try:
         if isinstance(value, int | float):
             amount, short_t = Decimal(str(value)), False
         else:
             amount, short_t = _to_decimal(str(value))
         if not amount.is_finite():
-            raise NormalizeError(f"цена не распознана: «{value}»")
+            raise NormalizeError(_bad_price(value))
         if amount < 0:
-            raise NormalizeError(f"отрицательная цена: «{value}»")
+            raise NormalizeError(f"цена «{value}» меньше нуля — укажите цену без минуса")
         if short_t and amount < 1000:
-            raise NormalizeError(f"неоднозначная цена: «{value}»")
+            raise NormalizeError(
+                f"цена «{value}» непонятна: «т» может значить тенге или тысячи — "
+                "напишите сумму полностью, например 12990"
+            )
         rounded = int(amount.quantize(Decimal(1), rounding=ROUND_HALF_UP))
     except InvalidOperation as exc:
-        raise NormalizeError(f"цена не распознана: «{value}»") from exc
+        if isinstance(value, str) and PRICE_RANGE.search(value):
+            raise NormalizeError(
+                f"цена «{value}» — не одна точная сумма; укажите точную цену цифрами"
+            ) from exc
+        raise NormalizeError(_bad_price(value)) from exc
     if rounded > MAX_PRICE:
-        raise NormalizeError(f"слишком большая цена: «{value}»")
+        raise NormalizeError(f"цена «{value}» слишком большая — проверьте, нет ли лишних цифр")
     return rounded
 
 
@@ -143,19 +175,19 @@ def parse_stock(value: Any) -> int | None:
     if is_blank(value):
         return None
     if isinstance(value, bool):
-        raise NormalizeError(f"остаток не распознан: «{value}»")
+        raise NormalizeError(_bad_stock(value))
     if isinstance(value, int):
         number = value
     elif isinstance(value, float):
         if not math.isfinite(value):
-            raise NormalizeError(f"остаток не распознан: «{value}»")
+            raise NormalizeError(_bad_stock(value))
         if not value.is_integer():
-            raise NormalizeError(f"дробный остаток не поддерживается: «{value}»")
+            raise NormalizeError(_fractional_stock(value))
         number = int(value)
     else:
         text = SPACES.sub(" ", INVISIBLE.sub("", str(value))).strip().lower()
         if text.startswith("="):
-            raise NormalizeError(f"формула в остатке не вычислена: «{str(value).strip()}»")
+            raise NormalizeError(_formula("остатке", str(value)))
         if text in NO_STOCK:
             return 0
         if text in UNKNOWN_STOCK or MORE_STOCK.fullmatch(text):
@@ -163,13 +195,13 @@ def parse_stock(value: Any) -> int | None:
         match = re.fullmatch(r"(-?\d+)(?:[.,]0+)?\s*(шт\.?|штук|ед\.?|дана)?", text)
         if match is None:
             if FRACTIONAL_STOCK.fullmatch(text):
-                raise NormalizeError(f"дробный остаток не поддерживается: «{value}»")
-            raise NormalizeError(f"остаток не распознан: «{value}»")
+                raise NormalizeError(_fractional_stock(value))
+            raise NormalizeError(_bad_stock(value))
         number = int(match.group(1))
     if number < 0:
-        raise NormalizeError(f"отрицательный остаток: «{value}»")
+        raise NormalizeError(f"остаток «{value}» меньше нуля — укажите 0, если товара нет")
     if number > MAX_STOCK:
-        raise NormalizeError(f"слишком большой остаток: «{value}»")
+        raise NormalizeError(f"остаток «{value}» слишком большой — проверьте, нет ли лишних цифр")
     return number
 
 

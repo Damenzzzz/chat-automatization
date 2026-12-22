@@ -20,7 +20,7 @@ from app.catalog.normalize import (
     parse_stock,
     sku_norm,
 )
-from app.catalog.reader import Row, is_empty, open_table
+from app.catalog.reader import FILE_ERRORS, FileFormatError, Row, is_empty, open_table
 from app.core.config import get_settings
 from app.core.storage import Storage
 from app.db.session import tenant_session
@@ -93,6 +93,14 @@ class Progress:
             self.errors.append({"row": row, "reason": reason})
 
 
+def failure_reason(exc: Exception) -> str:
+    if isinstance(exc, FileFormatError):
+        return FILE_ERRORS.get(str(exc), FILE_ERRORS["bad_xlsx"])
+    if isinstance(exc, NormalizeError):
+        return str(exc)
+    return "импорт прерван из-за сбоя на нашей стороне — загрузите файл ещё раз"
+
+
 def build_index(headers: list[str], mapping: dict[str, Any]) -> dict[int, str]:
     return {i: mapping[h] for i, h in enumerate(headers) if mapping.get(h)}
 
@@ -110,7 +118,7 @@ def parse_row(number: int, row: Row, index: dict[int, str]) -> ParsedRow:
 
     name = clean_text(raw.get("name"))
     if name is None:
-        raise NormalizeError("нет названия")
+        raise NormalizeError("нет названия товара — заполните колонку с названием")
     sku = clean_sku(raw.get("sku"))
     norm_sku = sku_norm(sku)
     if norm_sku is None:
@@ -118,7 +126,9 @@ def parse_row(number: int, row: Row, index: dict[int, str]) -> ParsedRow:
         if SUMMARY_ROW.fullmatch(name):
             raise NormalizeError("итоговая строка пропущена")
     elif sku is not None and len(sku) > MAX_SKU_LEN:
-        raise NormalizeError(f"артикул длиннее {MAX_SKU_LEN} символов")
+        raise NormalizeError(
+            f"артикул длиннее {MAX_SKU_LEN} символов — сократите его или проверьте колонку"
+        )
     category = clean_text(raw.get("category"))
     if category is not None:
         category = category[:MAX_CATEGORY_LEN]
@@ -283,7 +293,11 @@ async def run_ingest(tenant_id: uuid.UUID, job_id: uuid.UUID, storage: Storage) 
                     progress.stats.skipped_empty += 1
                     continue
                 if progress.rows_done >= max_rows:
-                    progress.error(number, f"превышен лимит {max_rows} строк, остальные пропущены")
+                    progress.error(
+                        number,
+                        f"в файле больше {max_rows} товаров — эта и следующие строки "
+                        "не загружены; разделите файл на части",
+                    )
                     break
                 progress.rows_done += 1
                 if _is_repeated_header(row, index, table.headers):
@@ -300,7 +314,11 @@ async def run_ingest(tenant_id: uuid.UUID, job_id: uuid.UUID, storage: Storage) 
                         if parsed.sku_norm
                         else f"названия «{parsed.name}»"
                     )
-                    progress.error(number, f"дубль {what}, уже был в строке {seen[parsed.key]}")
+                    progress.error(
+                        number,
+                        f"повтор {what}: такой товар уже есть в строке {seen[parsed.key]} — "
+                        "строка пропущена; удалите повтор или исправьте артикул",
+                    )
                     continue
                 seen[parsed.key] = number
                 batch.append(parsed)
@@ -316,7 +334,7 @@ async def run_ingest(tenant_id: uuid.UUID, job_id: uuid.UUID, storage: Storage) 
         await _flush(tenant_id, job_id, source_id, batch, progress)
     except Exception as exc:
         log.exception("catalog.ingest.failed", job_id=str(job_id))
-        progress.error(None, f"импорт прерван: {exc}")
+        progress.error(None, failure_reason(exc))
         await _finish(tenant_id, job_id, "failed", progress)
         return progress.stats
 
