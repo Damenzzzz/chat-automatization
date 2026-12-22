@@ -1478,6 +1478,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Templates */
+        get: operations["list_templates_templates_get"];
+        put?: never;
+        /** Create Template */
+        post: operations["create_template_templates_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/templates/{template_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Template */
+        delete: operations["delete_template_templates__template_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Template */
+        patch: operations["update_template_templates__template_id__patch"];
+        trace?: never;
+    };
+    "/templates/{template_id}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit Template */
+        post: operations["submit_template_templates__template_id__submit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/templates/{template_id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh Template */
+        post: operations["refresh_template_templates__template_id__refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/leads": {
         parameters: {
             query?: never;
@@ -3050,6 +3120,9 @@ export interface components {
             /** Lang */
             lang: string;
             audience_filter: components["schemas"]["AudienceFilter"];
+            /** Template Id */
+            template_id: string | null;
+            template: components["schemas"]["CampaignTemplate"] | null;
             /** Status */
             status: string;
             /** Scheduled At */
@@ -3085,6 +3158,8 @@ export interface components {
              */
             lang: "ru" | "kk";
             audience_filter?: components["schemas"]["AudienceFilter"];
+            /** Template Id */
+            template_id?: string | null;
         };
         /** CampaignList */
         CampaignList: {
@@ -3102,6 +3177,8 @@ export interface components {
             /** Lang */
             lang?: ("ru" | "kk") | null;
             audience_filter?: components["schemas"]["AudienceFilter"] | null;
+            /** Template Id */
+            template_id?: string | null;
         };
         /** CampaignPreviewOut */
         CampaignPreviewOut: {
@@ -3121,6 +3198,16 @@ export interface components {
             };
             /** Sample Customer Name */
             sample_customer_name: string | null;
+            /**
+             * Via Template
+             * @default 0
+             */
+            via_template: number;
+            /**
+             * Template Reachable
+             * @default 0
+             */
+            template_reachable: number;
             /** Quiet Hours Now */
             quiet_hours_now: boolean;
             /** Next Allowed At */
@@ -3205,6 +3292,15 @@ export interface components {
             skip_reasons?: {
                 [key: string]: number;
             };
+            /** Fail Reasons */
+            fail_reasons?: {
+                [key: string]: number;
+            };
+            /**
+             * Sent Via Template
+             * @default 0
+             */
+            sent_via_template: number;
             /**
              * Replied 3D
              * @default 0
@@ -3225,6 +3321,20 @@ export interface components {
              * @default 0
              */
             opted_out: number;
+        };
+        /** CampaignTemplate */
+        CampaignTemplate: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /** Status */
+            status: string;
+            /** Lang */
+            lang: string;
         };
         /** CardOut */
         CardOut: {
@@ -5189,6 +5299,79 @@ export interface components {
             url: string;
             /** Expires In */
             expires_in: number;
+        };
+        /** TemplateIn */
+        TemplateIn: {
+            /**
+             * Channel Id
+             * Format: uuid
+             */
+            channel_id: string;
+            /** Title */
+            title: string;
+            /**
+             * Lang
+             * @default ru
+             * @enum {string}
+             */
+            lang: "ru" | "kk";
+            /**
+             * Category
+             * @default MARKETING
+             * @enum {string}
+             */
+            category: "MARKETING" | "UTILITY";
+            /** Body */
+            body: string;
+        };
+        /** TemplateOut */
+        TemplateOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Channel Id
+             * Format: uuid
+             */
+            channel_id: string;
+            /** Channel Name */
+            channel_name: string | null;
+            /** Title */
+            title: string;
+            /** Name */
+            name: string;
+            /** Lang */
+            lang: string;
+            /** Category */
+            category: string;
+            /** Body */
+            body: string;
+            /** Status */
+            status: string;
+            /** Rejection Reason */
+            rejection_reason: string | null;
+            /** Submitted */
+            submitted: boolean;
+            /** Submitted At */
+            submitted_at: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** TemplatePatch */
+        TemplatePatch: {
+            /** Title */
+            title?: string | null;
+            /** Lang */
+            lang?: ("ru" | "kk") | null;
+            /** Category */
+            category?: ("MARKETING" | "UTILITY") | null;
+            /** Body */
+            body?: string | null;
         };
         /** TenantStatusIn */
         TenantStatusIn: {
@@ -8383,7 +8566,9 @@ export interface operations {
     };
     preview_audience_campaigns_preview_post: {
         parameters: {
-            query?: never;
+            query?: {
+                template_id?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: {
@@ -9234,6 +9419,206 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PostOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_templates_templates_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_template_templates_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TemplateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_template_templates__template_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                template_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_template_templates__template_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                template_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TemplatePatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_template_templates__template_id__submit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                template_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refresh_template_templates__template_id__refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                template_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateOut"];
                 };
             };
             /** @description Validation Error */

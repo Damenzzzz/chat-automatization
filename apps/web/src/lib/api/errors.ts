@@ -115,6 +115,24 @@ const MESSAGES: Record<string, string> = {
   campaign_audience_changed:
     "Число получателей изменилось. Проверьте аудиторию и подтвердите снова.",
   campaign_no_recipients: "Нет покупателей, которым можно отправить это сообщение.",
+  campaign_template_not_approved:
+    "Шаблон WhatsApp ещё не одобрен Meta. Дождитесь одобрения или уберите шаблон из рассылки.",
+  template_not_found: "Шаблон не найден. Обновите список.",
+  template_not_marketing: "Для рассылки подходит только рекламный шаблон.",
+  template_not_editable: "Шаблон на проверке или одобрен, его уже нельзя изменить.",
+  template_not_deletable: "Удалить можно только черновик или отклонённый шаблон.",
+  template_lang_locked: "Язык шаблона, отправленного в Meta, изменить нельзя. Создайте новый.",
+  template_not_submitted: "Шаблон ещё не отправлен на проверку.",
+  template_channel_not_whatsapp: "Шаблоны нужны только для WhatsApp. Выберите канал WhatsApp.",
+  template_channel_unavailable: "Канал WhatsApp отключён или не найден.",
+  template_waba_missing:
+    "У канала нет WhatsApp Business Account ID. Переподключите WhatsApp на странице «Каналы».",
+  template_meta_unavailable: "Meta сейчас не отвечает. Попробуйте через минуту.",
+  template_body_empty: "Напишите текст шаблона.",
+  template_unknown_variable: "В шаблоне можно использовать только {имя}, без других скобок.",
+  template_variable_at_edge: "Meta не принимает {имя} в самом начале или в самом конце текста.",
+  template_variables_adjacent: "Два {имя} подряд Meta не примет. Разделите их словами.",
+  template_body_too_long: "Текст шаблона длиннее 1024 знаков.",
   campaign_text_invalid:
     "Модель указала неподходящую цену или выдумала условия. Попробуйте ещё раз или напишите текст вручную.",
   owner_telegram_not_linked:
