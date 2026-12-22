@@ -61,11 +61,11 @@ function AdminDashboard() {
 
   return (
     <Page className="max-w-6xl">
-      <PageHeader title="Администрирование" />
+      <PageHeader title="Администрирование">Магазины, деньги и состояние сервиса.</PageHeader>
       <div
         role="tablist"
         aria-label="Разделы администрирования"
-        className="mb-5 flex flex-wrap gap-1.5"
+        className="relative mb-6 flex gap-6 overflow-x-auto border-b border-line"
       >
         {TABS.map((item, index) => {
           const active = item.id === tab;
@@ -84,8 +84,10 @@ function AdminDashboard() {
               onClick={() => selectTab(item.id)}
               onKeyDown={(event) => onTabKeyDown(event, index)}
               className={cn(
-                "min-h-11 rounded-md px-3.5 text-sm font-medium transition-colors sm:min-h-10",
-                active ? "bg-ink text-paper" : "border border-line bg-paper text-ink hover:bg-mist",
+                "-mb-px min-h-11 shrink-0 rounded-t-sm border-b-2 text-[15px] font-semibold transition-colors",
+                active
+                  ? "border-ink text-ink"
+                  : "border-transparent text-steel hover:border-control hover:text-ink",
               )}
             >
               {item.label}
