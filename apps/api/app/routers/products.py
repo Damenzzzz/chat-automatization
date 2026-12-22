@@ -1,8 +1,10 @@
+import csv
+import io
 import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -13,6 +15,7 @@ from app.core.queue import Queue, enqueue_reindex, get_queue
 from app.core.ratelimit import limit
 from app.core.redis import get_redis
 from app.models import Product
+from app.routers.leads import csv_cell
 
 router = APIRouter(prefix="/products", tags=["catalog"])
 
@@ -151,6 +154,43 @@ async def list_products(
     return ProductList(
         total=total or 0,
         items=[CatalogProduct.model_validate(r, from_attributes=True) for r in rows],
+    )
+
+
+EXPORT_COLUMNS = ["Артикул", "Наименование", "Цена", "Остаток", "Категория", "Описание", "Фото"]
+
+
+@router.get("/export")
+async def export_products(principal: Member, db: TenantDb) -> Response:
+    products = (
+        await db.scalars(
+            select(Product).where(Product.is_active.is_(True)).order_by(Product.name, Product.id)
+        )
+    ).all()
+    extra = sorted({key for p in products for key in (p.attributes or {})} - set(EXPORT_COLUMNS))
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, delimiter=";")
+    writer.writerow([csv_cell(c) for c in EXPORT_COLUMNS + extra])
+    for p in products:
+        attributes = p.attributes or {}
+        cells = [
+            p.sku,
+            p.name,
+            p.price,
+            p.stock,
+            p.category,
+            p.description,
+            " ".join(p.images or []),
+            *(attributes.get(key) for key in extra),
+        ]
+        writer.writerow([csv_cell(cell) for cell in cells])
+    return Response(
+        content=buffer.getvalue().encode("utf-8-sig"),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": 'attachment; filename="catalog.csv"',
+            "Cache-Control": "no-store",
+        },
     )
 
 

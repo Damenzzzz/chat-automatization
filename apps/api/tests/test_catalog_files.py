@@ -309,3 +309,42 @@ def test_price_formats_from_shops(raw: str, expected: int) -> None:
 def test_price_errors_say_what_to_fix(raw: str, hint: str) -> None:
     with pytest.raises(NormalizeError, match=hint):
         parse_price(raw)
+
+
+async def test_export_escapes_formulas_and_reimports_unchanged(
+    client: AsyncClient, owner: uuid.UUID, queue: RecordingQueue, storage: MemoryStorage
+) -> None:
+    source = (
+        "Артикул;Наименование;Цена;Остаток;Цвет\n"
+        '+7701;"=HYPERLINK(""http://evil"",""клик"")";5000;;@красный\n'
+        "-15;Пион;12990;3;\n"
+    ).encode()
+    mapping: dict[str, str | None] = {
+        "Артикул": "sku",
+        "Наименование": "name",
+        "Цена": "price",
+        "Остаток": "stock",
+        "Цвет": "attributes.Цвет",
+    }
+    first = await _ingest(client, queue, storage, "in.csv", source, "text/csv", mapping)
+    assert first["stats"]["created"] == 2
+
+    response = await client.get("/products/export")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/csv")
+    exported = response.content.decode("utf-8-sig")
+    lines = exported.splitlines()
+    assert lines[0] == "Артикул;Наименование;Цена;Остаток;Категория;Описание;Фото;Цвет"
+    assert '\'+7701;"\'=HYPERLINK(""http://evil"",""клик"")";5000;;;;;\'@красный' in lines
+    assert "'-15;Пион;12990;3;;;;" in lines
+
+    mapping |= {"Категория": "category", "Описание": "description", "Фото": "image_url"}
+    again = await _ingest(
+        client, queue, storage, "catalog.csv", response.content, "text/csv", mapping
+    )
+    assert (again["stats"]["unchanged"], again["stats"]["created"]) == (2, 0)
+    assert again["stats"]["updated"] == again["stats"]["errors"] == 0
+
+
+async def test_export_requires_catalog_role(client: AsyncClient) -> None:
+    assert (await client.get("/products/export")).status_code == 401

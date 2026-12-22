@@ -46,6 +46,8 @@ MARKUP_PREFIXES = (b"<!doctype html", b"<html", b"<table", b"<?xml", b"<head", b
 
 KZ1048_ONLY = re.compile(rb"[\x8d\x8e\x9d\x9e\xa1\xa2\xa3\xa5\xaa\xaf\xb4\xba\xbc\xbd\xbe\xbf]")
 
+ESCAPED_FORMULA = ("'=", "'+", "'-", "'@")
+
 FILE_ERRORS = {
     "bad_csv": "файл не читается как CSV — сохраните его из Excel как .xlsx "
     "или CSV и загрузите снова",
@@ -130,7 +132,8 @@ def _csv_rows(data: bytes) -> tuple[Iterator[Row], int]:
 
     def rows() -> Iterator[Row]:
         try:
-            yield from reader
+            for row in reader:
+                yield [c[1:] if c.startswith(ESCAPED_FORMULA) else c for c in row]
         except csv.Error as exc:
             raise FileFormatError("bad_csv") from exc
 
