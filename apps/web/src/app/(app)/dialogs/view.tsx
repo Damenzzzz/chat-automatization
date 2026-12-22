@@ -3,10 +3,11 @@
 import { MessagesSquare, Search } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import useSWR from "swr";
 
 import { CHANNEL_NAMES, customerName, LEAD_STATUS } from "@/components/dialogs/labels";
+import { Kbd, plainKey } from "@/components/dialogs/keys";
 import { Thread } from "@/components/dialogs/thread";
 import { useWaitingSummary } from "@/components/shell/waiting-summary";
 import { Button } from "@/components/ui/button";
@@ -79,25 +80,20 @@ function RowLink({
     <Link
       href={dialogsHref(filter, tag, row.id)}
       aria-current={active ? "true" : undefined}
-      className={cn("block px-4 py-3 hover:bg-mist", active && "bg-sky-soft hover:bg-sky-soft")}
+      data-dialog-row={row.id}
+      className={cn(
+        "block border-l-4 py-3 pr-4 pl-3 hover:bg-mist",
+        row.waiting ? "border-sun" : "border-transparent",
+        active && "bg-sky-soft hover:bg-sky-soft",
+      )}
     >
       <span className="flex items-baseline justify-between gap-3">
-        <span
-          className={cn("min-w-0 truncate text-sm", row.waiting ? "font-semibold" : "font-medium")}
-        >
-          {row.waiting && (
-            <>
-              <span
-                aria-hidden
-                className="mr-1.5 inline-block size-2.5 rounded-full border border-ink bg-sun align-middle"
-              />
-              <span className="sr-only">Ждёт ответа. </span>
-            </>
-          )}
+        <span className={cn("min-w-0 truncate", row.waiting ? "font-bold" : "font-medium")}>
+          {row.waiting && <span className="sr-only">Ждёт ответа. </span>}
           {customerName(row)}
         </span>
         {row.waiting ? (
-          <span className="shrink-0 rounded-full bg-sun-soft px-2 text-xs font-semibold tnum">
+          <span className="shrink-0 rounded-full bg-sun px-2 text-xs font-semibold tnum">
             <span className="sr-only">ждёт </span>
             {waitedFor(row.last_message_at)}
           </span>
@@ -105,7 +101,7 @@ function RowLink({
           <span className="shrink-0 text-xs text-steel tnum">{whenShort(row.last_message_at)}</span>
         )}
       </span>
-      <span className="mt-0.5 line-clamp-1 text-sm text-steel">
+      <span className={cn("mt-0.5 line-clamp-2 text-sm", row.waiting ? "text-ink" : "text-steel")}>
         {ROLE_PREFIX[row.preview_role ?? ""] ?? ""}
         {row.preview ?? "Голосовое сообщение"}
       </span>
@@ -136,6 +132,18 @@ function RowLink({
         </span>
       )}
     </Link>
+  );
+}
+
+function Group({ title, rows, children }: { title: string; rows: number; children: ReactNode }) {
+  return (
+    <section aria-label={title}>
+      <h2 className="sticky top-0 z-10 flex items-baseline justify-between border-b border-line bg-canvas px-4 py-1.5 font-sans text-xs font-semibold tracking-normal text-steel">
+        {title}
+        <span className="tnum">{rows}</span>
+      </h2>
+      {children}
+    </section>
   );
 }
 
@@ -199,11 +207,55 @@ function List({
 
   const seen = new Set(data?.items.map((row) => row.id));
   const rows = [...(data?.items ?? []), ...more.filter((row) => !seen.has(row.id))];
+  const waiting = rows.filter((row) => row.waiting);
+  const rest = rows.filter((row) => !row.waiting);
+  const ordered = [...waiting, ...rest];
+  const router = useRouter();
+  const search = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    function onKey(event: globalThis.KeyboardEvent) {
+      const key = plainKey(event);
+      if (key === "/") {
+        event.preventDefault();
+        search.current?.focus();
+        return;
+      }
+      if ((key !== "j" && key !== "k") || ordered.length === 0) return;
+      event.preventDefault();
+      const index = ordered.findIndex((row) => row.id === activeId);
+      const step = key === "j" ? 1 : -1;
+      const target =
+        index === -1
+          ? ordered[0]
+          : ordered[Math.min(ordered.length - 1, Math.max(0, index + step))];
+      if (target && target.id !== activeId) {
+        router.push(dialogsHref(filter, tag, target.id));
+        document
+          .querySelector(`[data-dialog-row="${target.id}"]`)
+          ?.scrollIntoView({ block: "nearest" });
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  function renderRows(list: Row[]) {
+    return (
+      <ul className="divide-y divide-line">
+        {list.map((row) => (
+          <li key={row.id}>
+            <RowLink row={row} active={row.id === activeId} filter={filter} tag={tag} />
+          </li>
+        ))}
+      </ul>
+    );
+  }
 
   return (
     <>
-      <div className="border-b border-line px-4 pt-4 pb-3">
-        <p aria-hidden className="display text-xl">
+      <div className="border-b border-line px-4 pt-5 pb-3">
+        <p aria-hidden className="display text-2xl">
           Диалоги
         </p>
         <div className="relative mt-3">
@@ -216,14 +268,18 @@ function List({
           </label>
           <input
             id="dialog-search"
+            ref={search}
             type="search"
             value={input}
             onChange={(event) => setInput(event.target.value)}
             placeholder="Имя, телефон или текст"
-            className="min-h-10 w-full rounded-md border border-control bg-paper pr-3 pl-9 text-sm hover:border-ink"
+            className="min-h-11 w-full rounded-md border border-control bg-paper pr-3 pl-9 text-base hover:border-ink sm:min-h-10 sm:text-sm"
           />
         </div>
-        <nav aria-label="Фильтр диалогов" className="mt-3 -ml-1 flex flex-wrap gap-1">
+        <nav
+          aria-label="Фильтр диалогов"
+          className="-mx-4 mt-3 flex [scrollbar-width:none] gap-1 overflow-x-auto px-3"
+        >
           {FILTERS.map((item) => {
             const active = item.value === filter;
             const value = counts?.[item.value];
@@ -234,7 +290,7 @@ function List({
                 aria-current={active ? "true" : undefined}
                 onClick={() => setNext(undefined)}
                 className={cn(
-                  "flex min-h-9 items-center gap-1.5 rounded-md px-2.5 text-sm",
+                  "flex min-h-11 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm whitespace-nowrap sm:min-h-9",
                   active ? "bg-ink text-paper" : "text-ink hover:bg-haze",
                 )}
               >
@@ -249,7 +305,10 @@ function List({
           })}
         </nav>
         {tags && tags.length > 0 && (
-          <nav aria-label="Фильтр по метке" className="mt-2 flex flex-wrap gap-1.5">
+          <nav
+            aria-label="Фильтр по метке"
+            className="-mx-4 mt-2 flex [scrollbar-width:none] gap-1.5 overflow-x-auto px-4"
+          >
             {tags.slice(0, 12).map((item) => {
               const active = item.tag === tag;
               return (
@@ -259,8 +318,8 @@ function List({
                   aria-current={active ? "true" : undefined}
                   onClick={() => setNext(undefined)}
                   className={cn(
-                    "flex min-h-8 max-w-full items-center gap-1 rounded-full border px-2.5 text-xs",
-                    active ? "border-ink bg-ink text-paper" : "border-line text-ink hover:bg-haze",
+                    "flex min-h-9 max-w-48 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs",
+                    active ? "bg-ink text-paper" : "bg-haze text-ink hover:bg-line",
                   )}
                 >
                   <span className="truncate">{item.tag}</span>
@@ -293,13 +352,18 @@ function List({
             )}
           </div>
         )}
-        <ul className="divide-y divide-line">
-          {rows.map((row) => (
-            <li key={row.id}>
-              <RowLink row={row} active={row.id === activeId} filter={filter} tag={tag} />
-            </li>
-          ))}
-        </ul>
+        {waiting.length > 0 && rest.length > 0 ? (
+          <>
+            <Group title="Ждут ответа" rows={waiting.length}>
+              {renderRows(waiting)}
+            </Group>
+            <Group title="Остальные" rows={rest.length}>
+              {renderRows(rest)}
+            </Group>
+          </>
+        ) : (
+          renderRows(ordered)
+        )}
         {cursor && (
           <div className="p-4">
             <Button
@@ -334,6 +398,13 @@ async function findOldestWaiting(signal: AbortSignal): Promise<Row | undefined> 
   } while (before && !signal.aborted);
   return oldest;
 }
+
+const HOTKEYS: [string[], string][] = [
+  [["J", "K"], "следующий и предыдущий диалог"],
+  [["/"], "поиск"],
+  [["R"], "написать ответ"],
+  [["T"], "перехватить или вернуть боту"],
+];
 
 function WaitingPanel() {
   const { data, mutate } = useWaitingSummary();
@@ -373,20 +444,43 @@ function WaitingPanel() {
   }
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-2 bg-mist p-8 text-center text-steel">
-      <MessagesSquare className="size-6" aria-hidden />
+    <div className="flex flex-1 flex-col justify-center gap-4 bg-canvas px-8 py-10 sm:px-14">
       {waiting > 0 ? (
         <>
-          <p className="font-medium text-ink">Ждут ответа: {waiting}</p>
-          <Button loading={loading} onClick={() => void openOldest()}>
-            Открыть самый давний
-          </Button>
+          <p className="display max-w-md text-4xl leading-tight">Ждут ответа: {waiting}</p>
+          <p className="max-w-sm text-steel">
+            Покупатели написали, а бот передал их вам. Начните с того, кто ждёт дольше всех.
+          </p>
+          <div>
+            <Button variant="glow" loading={loading} onClick={() => void openOldest()}>
+              Открыть самый давний
+            </Button>
+          </div>
           {missing && <p role="status">Очередь обновилась. Попробуйте ещё раз.</p>}
           {error ? <LoadError error={error} /> : null}
         </>
       ) : (
-        <p>Выберите диалог слева.</p>
+        <>
+          <MessagesSquare className="size-7 text-steel" aria-hidden />
+          <p className="display text-2xl">Выберите диалог слева.</p>
+          <p className={cn("max-w-sm text-sm text-steel", !data && "invisible")}>
+            Никто не ждёт менеджера: бот отвечает сам. Если покупателю понадобится человек, он
+            появится в начале списка.
+          </p>
+        </>
       )}
+      <dl className="mt-6 grid max-w-sm grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm text-steel max-lg:hidden">
+        {HOTKEYS.map(([keys, text]) => (
+          <div key={text} className="contents">
+            <dt className="flex gap-1">
+              {keys.map((key) => (
+                <Kbd key={key}>{key}</Kbd>
+              ))}
+            </dt>
+            <dd>{text}</dd>
+          </div>
+        ))}
+      </dl>
     </div>
   );
 }
@@ -408,7 +502,7 @@ export function DialogsView() {
       <h1 className="sr-only">Диалоги</h1>
       <div
         className={cn(
-          "flex min-h-0 w-full flex-col border-r border-line lg:w-80 lg:shrink-0 xl:w-96",
+          "flex min-h-0 w-full flex-col border-r border-line lg:w-80 lg:shrink-0 2xl:w-96",
           id && "max-lg:hidden",
         )}
       >

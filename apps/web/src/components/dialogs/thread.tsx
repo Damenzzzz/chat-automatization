@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { CHANNEL_NAMES, customerName, LEAD_STATUS, PAUSED } from "./labels";
 import { CustomerCard } from "./customer-card";
 import { LeadCard } from "./lead-card";
+import { Kbd, plainKey } from "./keys";
 import { HowBotFound } from "./trace";
 
 type Message = Schemas["MessageOut"];
@@ -31,7 +32,7 @@ function ProductCard({ card }: { card: Schemas["CardOut"] }) {
         ? `В наличии: ${card.stock}`
         : "Нет в наличии";
   return (
-    <div className="flex w-full max-w-xs gap-3 rounded-md border border-line bg-paper p-2 text-left text-ink">
+    <div className="flex w-full max-w-xs gap-3 rounded-xl bg-paper p-2 text-left text-ink">
       <div className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-mist">
         {card.image ? (
           // eslint-disable-next-line @next/next/no-img-element -- адреса фото магазинов заранее неизвестны
@@ -49,25 +50,26 @@ function ProductCard({ card }: { card: Schemas["CardOut"] }) {
   );
 }
 
-function Bubble({ message }: { message: Message }) {
+function Bubble({ message, fresh }: { message: Message; fresh?: boolean }) {
   if (message.role === "system") {
-    return <p className="self-center text-center text-xs text-steel">{message.content}</p>;
+    return <p className="max-w-md self-center text-center text-xs text-steel">{message.content}</p>;
   }
   const fromCustomer = message.role === "customer";
   return (
     <div
       className={cn(
-        "flex max-w-[88%] flex-col gap-1.5 sm:max-w-[75%]",
+        "flex max-w-[88%] flex-col gap-1.5 sm:max-w-[78%]",
+        fresh && "animate-bubble",
         fromCustomer ? "items-start self-start" : "items-end self-end",
       )}
     >
       <div
         className={cn(
-          "rounded-lg px-3.5 py-2 whitespace-pre-wrap",
+          "rounded-[1.25rem] px-4 py-2.5 text-[0.9375rem] leading-relaxed whitespace-pre-wrap sm:text-base",
           "[overflow-wrap:anywhere]",
-          fromCustomer && "border border-line bg-paper",
-          message.role === "bot" && "bg-sky-soft",
-          message.role === "manager" && "bg-ink text-paper",
+          fromCustomer && "rounded-bl-md bg-paper",
+          message.role === "bot" && "rounded-br-md bg-sky-soft",
+          message.role === "manager" && "rounded-br-md bg-ink text-paper",
         )}
       >
         {message.voice && (
@@ -86,7 +88,7 @@ function Bubble({ message }: { message: Message }) {
       {message.cards.map((card) => (
         <ProductCard key={card.id} card={card} />
       ))}
-      <p className="flex items-center gap-1.5 text-xs text-steel">
+      <p className="flex items-center gap-1.5 px-1 text-xs text-steel">
         <span>
           {message.role === "bot" ? "Бот, " : message.role === "manager" ? "Менеджер, " : ""}
           {clock(message.created_at)}
@@ -122,6 +124,7 @@ function Bubble({ message }: { message: Message }) {
 function Messages({ detail }: { detail: Detail }) {
   const end = useRef<HTMLDivElement>(null);
   const last = detail.messages.at(-1)?.id;
+  const [initial] = useState(() => new Set(detail.messages.map((message) => message.id)));
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
   }, [last, detail.id]);
@@ -133,20 +136,26 @@ function Messages({ detail }: { detail: Detail }) {
       aria-label="Переписка"
       aria-live="polite"
       tabIndex={0}
-      className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-paper px-4 py-4 sm:px-6"
+      className="min-h-0 flex-1 overflow-y-auto bg-canvas px-4 py-5 sm:px-8"
     >
-      {detail.messages.map((message) => {
-        const day = shortDay(message.created_at);
-        const showDay = !days.includes(day);
-        if (showDay) days.push(day);
-        return (
-          <div key={message.id} className="contents">
-            {showDay && <p className="self-center text-xs text-steel">{day}</p>}
-            <Bubble message={message} />
-          </div>
-        );
-      })}
-      <div ref={end} />
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
+        {detail.messages.map((message) => {
+          const day = shortDay(message.created_at);
+          const showDay = !days.includes(day);
+          if (showDay) days.push(day);
+          return (
+            <div key={message.id} className="contents">
+              {showDay && (
+                <p className="self-center rounded-full bg-haze px-3 py-0.5 text-xs text-steel">
+                  {day}
+                </p>
+              )}
+              <Bubble message={message} fresh={!initial.has(message.id)} />
+            </div>
+          );
+        })}
+        <div ref={end} />
+      </div>
     </div>
   );
 }
@@ -207,6 +216,10 @@ function Composer({ id, human, onSent }: { id: string; human: boolean; onSent: (
   }
 
   function keydown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Escape") {
+      event.currentTarget.blur();
+      return;
+    }
     if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
     const touch = window.matchMedia("(pointer: coarse)").matches;
     if (event.metaKey || event.ctrlKey || (!event.shiftKey && !touch)) {
@@ -219,7 +232,7 @@ function Composer({ id, human, onSent }: { id: string; human: boolean; onSent: (
     <form onSubmit={send} className="flex flex-col gap-2 border-t border-line bg-paper p-3">
       <FormError error={error} />
       {draft && (
-        <div className="rounded-md border border-dashed border-sky bg-sky-soft p-3 text-sm">
+        <div className="rounded-xl bg-sky-soft p-3 text-sm">
           <p className="flex flex-wrap items-baseline justify-between gap-x-3 font-medium">
             Черновик бота
             <span className="text-xs font-normal text-steel">
@@ -288,7 +301,7 @@ function Composer({ id, human, onSent }: { id: string; human: boolean; onSent: (
           onChange={(event) => setText(event.target.value)}
           onKeyDown={keydown}
           placeholder={human ? "Ответ покупателю" : "Напишите сами, и диалог перейдёт к вам"}
-          className="min-w-0 flex-1 resize-none rounded-md border border-control px-3 py-2 hover:border-ink"
+          className="min-w-0 flex-1 resize-none rounded-md border border-control px-3 py-2 text-base hover:border-ink"
         />
         <Button type="submit" loading={busy} disabled={!text.trim()}>
           <SendHorizontal aria-hidden />
@@ -296,7 +309,7 @@ function Composer({ id, human, onSent }: { id: string; human: boolean; onSent: (
         </Button>
       </div>
       <p className="text-xs text-steel max-sm:hidden">
-        Enter отправляет, Shift+Enter переносит строку.
+        <Kbd>Enter</Kbd> отправляет, <Kbd>Shift</Kbd>+<Kbd>Enter</Kbd> переносит строку.
         {!human && " Пока вы не написали, отвечает бот."}
       </p>
     </form>
@@ -369,6 +382,22 @@ export function Thread({ id }: { id: string }) {
     }
   }
 
+  useEffect(() => {
+    function onKey(event: globalThis.KeyboardEvent) {
+      const key = plainKey(event);
+      if (!data || switching) return;
+      if (key === "r" && data.channel) {
+        event.preventDefault();
+        document.getElementById("manager-reply")?.focus();
+      } else if (key === "t") {
+        event.preventDefault();
+        void setMode(data.mode === "human" ? "release" : "takeover");
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
   if (isLoading) return <Loading className="px-6" />;
   if (error || !data) {
     return (
@@ -394,7 +423,7 @@ export function Thread({ id }: { id: string }) {
       >
         <header
           className={cn(
-            "flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-2.5 transition-colors duration-300 sm:px-6",
+            "flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-3 transition-colors duration-300 sm:px-6",
             human ? "on-ink border-ink bg-ink text-paper" : "border-line bg-paper text-ink",
           )}
         >
@@ -405,20 +434,24 @@ export function Thread({ id }: { id: string }) {
           >
             <ArrowLeft className="size-5" aria-hidden />
           </Link>
-          <div className="min-w-0 flex-1">
-            <h2 className="truncate text-base">{customerName(data)}</h2>
-            <p className={cn("truncate text-xs", human ? "text-haze" : "text-steel")}>
-              {human ? "Отвечает менеджер" : "Отвечает бот"},{" "}
-              {CHANNEL_NAMES[data.channel ?? ""] ?? data.channel}
+          <div className="min-w-0 flex-1 basis-44 max-sm:basis-[calc(100%-4rem)]">
+            <h2 className="truncate text-xl">{customerName(data)}</h2>
+            <p className={cn("truncate text-sm", human ? "text-sun" : "text-steel")}>
+              {human ? "Отвечаете вы" : "Отвечает бот"},{" "}
+              <span className={human ? "text-haze" : undefined}>
+                {CHANNEL_NAMES[data.channel ?? ""] ?? data.channel}
+              </span>
             </p>
           </div>
-          <label className="flex min-w-0 items-center gap-2 text-xs">
-            <span className={human ? "text-haze" : "text-steel"}>Ответственный</span>
+          <label className="flex min-w-0 items-center gap-2 text-xs max-sm:flex-1">
+            <span className={cn("max-2xl:sr-only", human ? "text-haze" : "text-steel")}>
+              Ответственный
+            </span>
             <select
               value={assigneeId ?? ""}
               disabled={assignee !== undefined}
               onChange={(event) => void assign(event.target.value)}
-              className="min-h-11 max-w-44 min-w-0 rounded-md border border-control bg-paper px-2 text-base text-ink hover:border-ink sm:min-h-10 sm:text-sm"
+              className="min-h-11 w-full min-w-0 rounded-md border border-control bg-paper px-2 text-base text-ink hover:border-ink sm:min-h-10 sm:max-w-44 sm:text-sm"
             >
               <option value="">Не назначен</option>
               {outsider && <option value={outsider.id}>{outsider.label}</option>}
@@ -433,7 +466,8 @@ export function Thread({ id }: { id: string }) {
             variant={human ? "onInk" : "primary"}
             loading={switching}
             onClick={() => void setMode(human ? "release" : "takeover")}
-            className="max-sm:w-full"
+            className="max-sm:flex-1"
+            title={human ? "Вернуть боту (T)" : "Перехватить (T)"}
           >
             {human ? "Вернуть боту" : "Перехватить"}
           </Button>
@@ -473,7 +507,7 @@ export function Thread({ id }: { id: string }) {
       </section>
       <aside
         aria-label="Покупатель"
-        className="hidden w-72 shrink-0 flex-col gap-6 overflow-y-auto border-l border-line bg-canvas p-5 xl:flex"
+        className="hidden w-72 shrink-0 flex-col gap-6 overflow-y-auto border-l border-line bg-paper p-5 xl:flex 2xl:w-80"
       >
         <CustomerCard conversationId={id} customer={data.customer} onSaved={() => void mutate()} />
         {lead && (

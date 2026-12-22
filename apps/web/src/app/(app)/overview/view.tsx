@@ -47,54 +47,63 @@ function Change({ value }: { value: number | null | undefined }) {
 
 function Figure({ label, value, note }: { label: string; value: string; note: React.ReactNode }) {
   return (
-    <div className="min-w-0 panel p-5">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 py-3 first:pt-0 last:pb-0">
       <dt className="text-sm text-steel">{label}</dt>
-      <dd>
-        <span className="display mt-1 block text-2xl break-words tnum">{value}</span>
-        <span className="mt-1 block text-xs text-steel">{note}</span>
+      <dd className="contents">
+        <span className="display text-right text-2xl">{value}</span>
+        <span className="col-span-2 mt-0.5 text-xs text-steel">{note}</span>
       </dd>
     </div>
   );
 }
 
-function Metrics({ data }: { data: Schemas["OverviewOut"] }) {
+function Metrics({ data, days }: { data: Schemas["OverviewOut"]; days: number }) {
   const { current, change_percent: change } = data;
   const share = current.bot_resolved_share;
   const perLead = current.leads > 0 ? Math.round(current.spent_kzt / current.leads) : null;
   const spentShare =
     current.leads_total_kzt > 0 ? (current.spent_kzt / current.leads_total_kzt) * 100 : null;
   return (
-    <dl className="grid grid-cols-1 gap-3 pb-4 min-[420px]:grid-cols-2 lg:grid-cols-4 lg:gap-4">
-      <Figure
-        label="Заявки"
-        value={money(current.leads_total_kzt)}
-        note={
-          <>
+    <section
+      aria-label="Главное за период"
+      className="mb-4 grid gap-x-10 gap-y-6 panel p-5 sm:p-7 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]"
+    >
+      <dl className="min-w-0">
+        <dt className="text-steel">Заявки за {days} дней</dt>
+        <dd>
+          <span className="display mt-1 block text-[3.25rem] leading-none font-extrabold break-words sm:text-[4.5rem]">
+            {money(current.leads_total_kzt)}
+          </span>
+          <span className="mt-3 block text-sm text-steel">
             {count(current.leads)} {plural(current.leads, "заявка", "заявки", "заявок")},{" "}
             <Change value={change.leads_total_kzt} />
-          </>
-        }
-      />
-      <Figure
-        label="Бот справился сам"
-        value={share === null || share === undefined ? "нет данных" : `${Math.round(share * 100)}%`}
-        note={`${count(current.bot_resolved)} из ${count(current.dialogs)} ${plural(current.dialogs, "диалога", "диалогов", "диалогов")}`}
-      />
-      <Figure
-        label="Расход на бота"
-        value={money(current.spent_kzt)}
-        note={
-          spentShare === null
-            ? "за ответы покупателям"
-            : `${spentShare < 1 ? spentShare.toFixed(1).replace(".", ",") : Math.round(spentShare)}% от суммы заявок`
-        }
-      />
-      <Figure
-        label="Цена одной заявки"
-        value={perLead === null ? "нет заявок" : money(perLead)}
-        note="расход, делённый на заявки"
-      />
-    </dl>
+          </span>
+        </dd>
+      </dl>
+      <dl className="flex min-w-0 flex-col divide-y divide-line lg:border-l lg:border-line lg:pl-10">
+        <Figure
+          label="Бот справился сам"
+          value={
+            share === null || share === undefined ? "нет данных" : `${Math.round(share * 100)}%`
+          }
+          note={`${count(current.bot_resolved)} из ${count(current.dialogs)} ${plural(current.dialogs, "диалога", "диалогов", "диалогов")}`}
+        />
+        <Figure
+          label="Расход на бота"
+          value={money(current.spent_kzt)}
+          note={
+            spentShare === null
+              ? "за ответы покупателям"
+              : `${spentShare < 1 ? spentShare.toFixed(1).replace(".", ",") : Math.round(spentShare)}% от суммы заявок`
+          }
+        />
+        <Figure
+          label="Цена одной заявки"
+          value={perLead === null ? "нет заявок" : money(perLead)}
+          note="расход, делённый на заявки"
+        />
+      </dl>
+    </section>
   );
 }
 
@@ -119,7 +128,7 @@ function Funnel({ data }: { data: Schemas["MetricsOut"] }) {
             <span className="text-steel">{step.label}</span>
             <span aria-hidden className="h-3.5 rounded-sm bg-haze">
               <span
-                className="block h-full rounded-sm bg-sky"
+                className="block h-full rounded-r-sm bg-sky"
                 style={{ width: `${Math.min(100, (step.value / max) * 100)}%` }}
               />
             </span>
@@ -233,7 +242,7 @@ export function OverviewView() {
         {overview.error ? (
           <LoadError error={overview.error} retry={() => void overview.mutate()} />
         ) : null}
-        {overview.data && <Metrics data={overview.data} />}
+        {overview.data && <Metrics data={overview.data} days={days} />}
         {overview.data && (
           <Section
             title="Путь покупателя"

@@ -8,3 +8,6 @@ configure({ asyncUtilTimeout: 5000 });
 afterEach(() => {
   cleanup();
 });
+
+// jsdom не умеет прокрутку
+Element.prototype.scrollIntoView ??= () => {};
