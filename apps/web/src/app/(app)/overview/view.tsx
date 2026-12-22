@@ -10,7 +10,7 @@ import { DialogsChart } from "@/components/overview/dialogs-chart";
 import { Now } from "@/components/overview/now";
 import { Queue } from "@/components/overview/queue";
 import { Unanswered } from "@/components/overview/unanswered";
-import { Empty, LoadError, Loading, Page, PageHeader, Section } from "@/components/ui/page";
+import { Empty, LoadError, Loading, Page, Section } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { count, money, plural } from "@/lib/format";
@@ -200,75 +200,76 @@ export function OverviewView() {
   );
 
   return (
-    <Page>
-      <PageHeader title="Сегодня">
+    <>
+      <Now>
         <BalanceLine />
-      </PageHeader>
-      <Now />
-      <section aria-label="Ждут вас" className="mb-4 overflow-hidden panel">
-        <h2 className="border-b border-line px-4 py-3 text-lg sm:px-5">Ждут вас</h2>
-        <Queue range={range} />
-      </section>
-      {festive && <LeadTree />}
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 pt-4 pb-3">
-        <h2 className="text-xl">Итоги</h2>
-        <div role="group" aria-label="Период" className="flex gap-1">
-          {PERIODS.map((period) => (
-            <button
-              key={period.days}
-              type="button"
-              aria-pressed={period.days === days}
-              onClick={() => setDays(period.days)}
-              className={cn(
-                "min-h-11 rounded-md px-3 text-sm sm:min-h-9",
-                period.days === days ? "bg-ink text-paper" : "hover:bg-haze",
-              )}
-            >
-              {period.label}
-            </button>
-          ))}
+      </Now>
+      <Page className="max-w-6xl pt-4 sm:pt-4">
+        <section aria-label="Ждут вас" className="mb-4 overflow-hidden panel">
+          <h2 className="border-b border-line px-4 py-3 text-lg sm:px-5">Ждут вас</h2>
+          <Queue range={range} />
+        </section>
+        {festive && <LeadTree />}
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 pt-4 pb-3">
+          <h2 className="text-xl">Итоги</h2>
+          <div role="group" aria-label="Период" className="flex gap-1">
+            {PERIODS.map((period) => (
+              <button
+                key={period.days}
+                type="button"
+                aria-pressed={period.days === days}
+                onClick={() => setDays(period.days)}
+                className={cn(
+                  "min-h-11 rounded-md px-3 text-sm sm:min-h-9",
+                  period.days === days ? "bg-ink text-paper" : "hover:bg-haze",
+                )}
+              >
+                {period.label}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
-      {overview.isLoading && !overview.data && <Loading />}
-      {overview.error ? (
-        <LoadError error={overview.error} retry={() => void overview.mutate()} />
-      ) : null}
-      {overview.data && <Metrics data={overview.data} />}
-      {overview.data && (
-        <Section
-          title="Путь покупателя"
-          description="Сколько диалогов дошло до заявки и выполненного заказа за период."
-        >
-          <Funnel data={overview.data.current} />
-        </Section>
-      )}
-      <Section title="Диалоги по дням">
-        {series.data ? (
-          <DialogsChart days={series.data} />
-        ) : series.error ? (
-          <LoadError error={series.error} retry={() => void series.mutate()} />
-        ) : (
-          <Loading />
+        {overview.isLoading && !overview.data && <Loading />}
+        {overview.error ? (
+          <LoadError error={overview.error} retry={() => void overview.mutate()} />
+        ) : null}
+        {overview.data && <Metrics data={overview.data} />}
+        {overview.data && (
+          <Section
+            title="Путь покупателя"
+            description="Сколько диалогов дошло до заявки и выполненного заказа за период."
+          >
+            <Funnel data={overview.data.current} />
+          </Section>
         )}
-      </Section>
-      <div className="grid gap-x-10 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-        <Section title="Что ищут покупатели">
-          {queries.data ? (
-            <TopQueries items={queries.data} />
-          ) : queries.error ? (
-            <LoadError error={queries.error} retry={() => void queries.mutate()} />
+        <Section title="Диалоги по дням">
+          {series.data ? (
+            <DialogsChart days={series.data} />
+          ) : series.error ? (
+            <LoadError error={series.error} retry={() => void series.mutate()} />
           ) : (
             <Loading />
           )}
         </Section>
-        <Section
-          id="unanswered"
-          title="Бот не знал ответа"
-          description="Ответьте один раз, и бот будет знать это дальше."
-        >
-          <Unanswered range={range} />
-        </Section>
-      </div>
-    </Page>
+        <div className="grid gap-x-10 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <Section title="Что ищут покупатели">
+            {queries.data ? (
+              <TopQueries items={queries.data} />
+            ) : queries.error ? (
+              <LoadError error={queries.error} retry={() => void queries.mutate()} />
+            ) : (
+              <Loading />
+            )}
+          </Section>
+          <Section
+            id="unanswered"
+            title="Бот не знал ответа"
+            description="Ответьте один раз, и бот будет знать это дальше."
+          >
+            <Unanswered range={range} />
+          </Section>
+        </div>
+      </Page>
+    </>
   );
 }

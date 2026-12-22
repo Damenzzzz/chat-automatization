@@ -67,7 +67,7 @@ describe("Now", () => {
     expect(screen.getByText("Ждут вас").nextElementSibling).toHaveTextContent("2");
     expect(screen.getByText("Ведёт бот").nextElementSibling).toHaveTextContent("1");
     expect(screen.getByText("Заказ выполнен").nextElementSibling).toHaveTextContent("1");
-    expect(screen.getByRole("list", { name: /Шаңырақ магазина/ })).toHaveTextContent("WhatsApp 3");
+    expect(screen.getByRole("list", { name: /Лавка магазина/ })).toHaveTextContent("WhatsApp 3");
   });
 
   it("без ожидающих сообщает, что бот справляется сам", async () => {
