@@ -8,6 +8,7 @@ import { api } from "@/lib/api/client";
 import { MarketingView } from "./view";
 
 const pushMock = vi.fn();
+const replaceMock = vi.fn();
 let currentSearch = "";
 const { session } = vi.hoisted(() => ({ session: { isOwner: true } }));
 
@@ -20,7 +21,7 @@ vi.mock("@/lib/api/client", () => ({
 }));
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: pushMock }),
+  useRouter: () => ({ push: pushMock, replace: replaceMock }),
   useSearchParams: () => new URLSearchParams(currentSearch),
 }));
 
@@ -91,6 +92,12 @@ describe("MarketingView", () => {
     currentSearch = "mode=new";
 
     getMock.mockImplementation((path) => {
+      if (path === "/templates") {
+        return Promise.resolve({
+          data: [],
+          response: new Response(null, { status: 200 }),
+        }) as never;
+      }
       if (path === "/conversations/tags") {
         return Promise.resolve({
           data: [{ tag: "VIP", count: 4 }],
@@ -156,7 +163,7 @@ describe("MarketingView", () => {
 
     await user.type(screen.getByLabelText("Название рассылки"), "Свежие пионы");
     expect(
-      await screen.findByText(/Прошло больше 23 часов \(шаблоны WhatsApp пока недоступны\)/),
+      await screen.findByText(/Прошло больше 23 часов с последнего сообщения покупателя/),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Дальше: текст" }));
@@ -250,5 +257,99 @@ describe("MarketingView", () => {
     expect(postMock).toHaveBeenCalledWith("/campaigns/{campaign_id}/cancel", {
       params: { path: { campaign_id: "cmp-2" } },
     });
+  });
+
+  it("предлагает одобренный шаблон тем, кто вне окна, и сохраняет его в рассылке", async () => {
+    const user = userEvent.setup();
+    currentSearch = "mode=new";
+    const template = {
+      id: "tpl-1",
+      channel_id: "ch-1",
+      channel_name: "Пион WhatsApp",
+      title: "Новогодняя",
+      name: "satushy_abc",
+      lang: "ru",
+      category: "MARKETING",
+      body: "Здравствуйте, {имя}! Привезли ёлки.",
+      status: "approved",
+      rejection_reason: null,
+      submitted: true,
+      submitted_at: "2026-12-20T10:00:00Z",
+      updated_at: "2026-12-20T10:00:00Z",
+    };
+    getMock.mockImplementation((path) => {
+      if (path === "/templates") {
+        return Promise.resolve({
+          data: [template],
+          response: new Response(null, { status: 200 }),
+        }) as never;
+      }
+      return Promise.resolve({
+        data: path === "/conversations/tags" ? [] : { total: 0, items: [] },
+        response: new Response(null, { status: 200 }),
+      }) as never;
+    });
+    postMock.mockImplementation((path, init) => {
+      if (path === "/campaigns/preview") {
+        const withTemplate = Boolean(
+          (init as { params?: { query?: { template_id?: string } } }).params?.query?.template_id,
+        );
+        return Promise.resolve({
+          data: {
+            total_matched: 3,
+            eligible: withTemplate ? 3 : 1,
+            skipped: withTemplate ? 0 : 2,
+            skip_reasons: withTemplate ? {} : { window_24h: 2 },
+            by_channel: { whatsapp: withTemplate ? 3 : 1 },
+            sample_customer_name: "Айгерим",
+            via_template: withTemplate ? 2 : 0,
+            template_reachable: 2,
+            quiet_hours_now: false,
+            next_allowed_at: null,
+          },
+          response: new Response(null, { status: 200 }),
+        }) as never;
+      }
+      return Promise.resolve({
+        data: { id: "cmp-new", status: "sending" },
+        response: new Response(null, { status: 201 }),
+      }) as never;
+    });
+
+    renderMarketing();
+    await user.type(screen.getByLabelText("Название рассылки"), "Ёлки");
+    const select = await screen.findByLabelText("Шаблон для них");
+    await user.selectOptions(select, "tpl-1");
+    expect(await screen.findByText("Получат шаблон: 2")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Дальше: текст" }));
+    await user.type(screen.getByLabelText("Сообщение покупателю"), "Привет, {{имя}! Ёлки.");
+    await user.click(screen.getByRole("button", { name: "Дальше: проверка" }));
+    expect(screen.getByText("Шаблон для тех, кто давно не писал")).toBeInTheDocument();
+    expect(screen.getByText(/Meta берёт плату/)).toBeInTheDocument();
+    expect(screen.getByText("Отписаться")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Отправить рассылку" }));
+    const modal = await screen.findByRole("dialog", { name: "Подтвердите отправку" });
+    await user.click(within(modal).getByRole("button", { name: "Отправить 3 покупателям" }));
+    expect(postMock).toHaveBeenCalledWith(
+      "/campaigns",
+      expect.objectContaining({ body: expect.objectContaining({ template_id: "tpl-1" }) }),
+    );
+    expect(postMock).toHaveBeenCalledWith("/campaigns/{campaign_id}/send", {
+      params: { path: { campaign_id: "cmp-new" } },
+      body: { confirm: true, expected_recipients: 3 },
+    });
+  });
+
+  it("переключает вкладку на шаблоны", async () => {
+    const user = userEvent.setup();
+    getMock.mockResolvedValue({
+      data: { total: 0, items: [] },
+      response: new Response(null, { status: 200 }),
+    } as never);
+    renderMarketing();
+    await user.click(screen.getByRole("tab", { name: "Шаблоны WhatsApp" }));
+    expect(replaceMock).toHaveBeenCalledWith("/marketing?tab=templates", { scroll: false });
   });
 });

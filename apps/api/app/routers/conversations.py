@@ -17,7 +17,7 @@ from sqlalchemy.sql import Select
 
 from app.agent.draft import NothingToAnswerError, draft_reply
 from app.agent.runtime import Agent, get_agent
-from app.auth.deps import CurrentUser, Principal, TenantDb, require_role
+from app.auth.deps import CurrentUser, Principal, TenantDb, impersonation_audit, require_role
 from app.channels.outbound import Outbound
 from app.channels.registry import get_adapters
 from app.channels.types import ChannelError, OutgoingMessage
@@ -637,19 +637,23 @@ async def update_customer(
 async def draft(
     conversation_id: uuid.UUID,
     principal: Member,
-    db: TenantDb,
+    request: Request,
     redis: Annotated[Redis, Depends(get_redis)],
     llm: Annotated[LLM | None, Depends(get_llm)],
     ml: Annotated[MLClient, Depends(get_ml_client)],
 ) -> DraftOut:
-    await load_row(db, conversation_id)
+    async with tenant_session(principal.tenant_id) as session:
+        await load_row(session, conversation_id)
     if llm is None:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "llm_unavailable")
     await limit(redis, f"draft:{principal.tenant_id}", DRAFTS_PER_HOUR, 3600)
     try:
-        result = await draft_reply(db, principal.tenant_id, conversation_id, llm, ml)
+        result = await draft_reply(principal.tenant_id, conversation_id, llm, ml)
     except NothingToAnswerError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, "nothing_to_answer") from exc
     except LLMError as exc:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "llm_failed") from exc
+    if audit := impersonation_audit(principal, request):
+        async with tenant_session(principal.tenant_id) as session:
+            session.add(audit)
     return DraftOut(text=result.text, verified=result.verified)

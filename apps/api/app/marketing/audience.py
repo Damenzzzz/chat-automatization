@@ -67,6 +67,8 @@ class Candidate:
     channel_id: uuid.UUID | None
     last_customer_at: datetime
     skip_reason: SkipReason | None
+    via_template: bool = False
+    template_reachable: bool = False
 
 
 class AudiencePreview(BaseModel):
@@ -76,6 +78,8 @@ class AudiencePreview(BaseModel):
     skip_reasons: dict[str, int]
     by_channel: dict[str, int]
     sample_customer_name: str | None
+    via_template: int = 0
+    template_reachable: int = 0
 
 
 def evaluate_skip_reason(
@@ -88,6 +92,7 @@ def evaluate_skip_reason(
     conversation_mode: str,
     last_customer_at: datetime | None,
     now: datetime,
+    template_ready: bool = False,
 ) -> SkipReason | None:
     if marketing_opt_out:
         return "opt_out"
@@ -100,15 +105,28 @@ def evaluate_skip_reason(
         return "channel_paused"
     if conversation_mode != "bot":
         return "dialog_with_manager"
-    if effective_channel in WINDOW_CHANNELS and (
-        last_customer_at is None or last_customer_at <= now - WINDOW_24H
-    ):
+    if effective_channel in WINDOW_CHANNELS and outside_window(last_customer_at, now):
+        if template_ready and effective_channel == "whatsapp":
+            return None
         return "window_24h"
     return None
 
 
+def outside_window(last_customer_at: datetime | None, now: datetime) -> bool:
+    return last_customer_at is None or last_customer_at <= now - WINDOW_24H
+
+
+def needs_template(
+    channel_type: str | None, last_customer_at: datetime | None, now: datetime
+) -> bool:
+    return channel_type == "whatsapp" and outside_window(last_customer_at, now)
+
+
 async def select_candidates(
-    db: AsyncSession, flt: AudienceFilter, now: datetime
+    db: AsyncSession,
+    flt: AudienceFilter,
+    now: datetime,
+    template_channel_id: uuid.UUID | None = None,
 ) -> list[Candidate]:
     customer_msgs = (
         select(
@@ -212,7 +230,10 @@ async def select_candidates(
             conversation_mode=conv_mode,
             last_customer_at=last_customer_at,
             now=now,
+            template_ready=template_channel_id is not None and channel_id == template_channel_id,
         )
+        effective = channel_type or customer_channel
+        template_case = needs_template(effective, last_customer_at, now)
         candidates.append(
             Candidate(
                 customer_id=customer_id,
@@ -224,6 +245,8 @@ async def select_candidates(
                 channel_id=channel_id,
                 last_customer_at=last_customer_at,
                 skip_reason=reason,
+                via_template=reason is None and template_case,
+                template_reachable=template_case and reason in (None, "window_24h"),
             )
         )
     return candidates
@@ -234,7 +257,11 @@ def summarize_candidates(candidates: list[Candidate]) -> AudiencePreview:
     by_channel: Counter[str] = Counter()
     sample_name: str | None = None
     eligible = 0
+    via_template = 0
+    template_reachable = 0
     for candidate in candidates:
+        via_template += candidate.via_template
+        template_reachable += candidate.template_reachable
         if candidate.skip_reason is None:
             eligible += 1
             by_channel[candidate.channel] += 1
@@ -249,6 +276,8 @@ def summarize_candidates(candidates: list[Candidate]) -> AudiencePreview:
         skip_reasons=dict(reasons),
         by_channel=dict(by_channel),
         sample_customer_name=sample_name,
+        via_template=via_template,
+        template_reachable=template_reachable,
     )
 
 
@@ -257,10 +286,11 @@ async def check_recipient_at_send(
     customer_id: uuid.UUID,
     conversation_id: uuid.UUID | None,
     now: datetime,
-) -> tuple[SkipReason | None, Customer | None, Conversation | None, Channel | None]:
+    template_channel_id: uuid.UUID | None = None,
+) -> tuple[SkipReason | None, Customer | None, Conversation | None, Channel | None, bool]:
     customer = await db.get(Customer, customer_id)
     if customer is None or customer.external_id.startswith((DEMO_PREFIX, SANDBOX_PREFIX)):
-        return "channel_unavailable", None, None, None
+        return "channel_unavailable", None, None, None, False
 
     conversation = await db.get(Conversation, conversation_id) if conversation_id else None
     if conversation is None or conversation.sandbox or conversation.customer_id != customer_id:
@@ -275,7 +305,7 @@ async def check_recipient_at_send(
             .limit(1)
         )
     if conversation is None:
-        return "channel_unavailable", customer, None, None
+        return "channel_unavailable", customer, None, None, False
 
     channel = await db.get(Channel, conversation.channel_id) if conversation.channel_id else None
     last_customer_at = await db.scalar(
@@ -288,7 +318,7 @@ async def check_recipient_at_send(
         )
     )
     if last_customer_at is None:
-        return "channel_unavailable", customer, conversation, channel
+        return "channel_unavailable", customer, conversation, channel, False
 
     reason = evaluate_skip_reason(
         marketing_opt_out=bool(customer.marketing_opt_out),
@@ -299,5 +329,8 @@ async def check_recipient_at_send(
         conversation_mode=conversation.mode,
         last_customer_at=last_customer_at,
         now=now,
+        template_ready=channel is not None and channel.id == template_channel_id,
     )
-    return reason, customer, conversation, channel
+    channel_type = channel.type if channel else customer.channel
+    via_template = reason is None and needs_template(channel_type, last_customer_at, now)
+    return reason, customer, conversation, channel, via_template

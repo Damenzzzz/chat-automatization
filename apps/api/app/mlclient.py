@@ -88,6 +88,7 @@ class MLClient:
         *,
         data: dict[str, str] | None = None,
         fast: bool = False,
+        retry_timeouts: bool = True,
     ) -> dict[str, Any]:
         if fast and self._paused.get(path, 0.0) > self._clock():
             raise MLError(f"{path}: пауза после сбоя")
@@ -118,7 +119,7 @@ class MLClient:
                 return body
             except httpx.HTTPError as exc:
                 down = _retryable(exc)
-                slow = fast and isinstance(exc, httpx.TimeoutException)
+                slow = (fast or not retry_timeouts) and isinstance(exc, httpx.TimeoutException)
                 if not down or slow or attempt == retries:
                     if fast and down:
                         self._paused[path] = self._clock() + FAST_PAUSE
@@ -183,6 +184,7 @@ class MLClient:
             "/transcribe",
             files={"file": ("audio", audio, content_type)},
             data={"hotwords": hotwords} if hotwords else None,
+            retry_timeouts=False,
         )
         return Transcript(
             text=str(body.get("text", "")),

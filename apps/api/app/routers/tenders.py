@@ -14,6 +14,7 @@ from app.automations.registry import SERVICES
 from app.automations.runner import ensure_row
 from app.core.ratelimit import limit
 from app.core.redis import get_redis
+from app.db.session import tenant_session
 from app.llm import LLM, LLMError, get_llm
 from app.mlclient import MLClient, get_ml_client
 from app.models import Product, Tender, TenderSearch
@@ -623,12 +624,14 @@ async def analyze_tender(
 async def matching_products(
     tender_id: uuid.UUID,
     principal: Member,
-    db: TenantDb,
     ml: Annotated[MLClient, Depends(get_ml_client)],
 ) -> list[TenderProduct]:
-    tender = await load_tender(db, tender_id)
+    async with tenant_session(principal.tenant_id) as session:
+        tender = await load_tender(session, tender_id)
     query = " ".join(tender.title.split())[:500]
-    found = await search_products(db, query, ml=ml, limit=PRODUCT_MATCHES, record=False)
+    found = await search_products(
+        principal.tenant_id, query, ml=ml, limit=PRODUCT_MATCHES, record=False
+    )
     return [
         TenderProduct(id=hit.id, name=hit.name, sku=hit.sku, price=hit.price, stock=hit.stock)
         for hit in found.items

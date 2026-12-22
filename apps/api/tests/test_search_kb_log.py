@@ -41,8 +41,7 @@ def test_detect_lang(query: str, lang: str | None) -> None:
 
 async def test_search_kb_top3(owner_engine: AsyncEngine) -> None:
     tenant_id = await make_shop(owner_engine, [], kb=KB)
-    async with tenant_session(tenant_id) as session:
-        result = await search_kb(session, "сколько стоит доставка по Алматы", ml=FakeML())
+    result = await search_kb(tenant_id, "сколько стоит доставка по Алматы", ml=FakeML())
     assert len(result.items) == 3
     assert result.items[0].source == "delivery"
     assert set(result.items[0].reasons) == {"vector", "fts"}
@@ -69,12 +68,11 @@ async def test_searches_are_logged(owner_engine: AsyncEngine) -> None:
         ],
         kb=KB,
     )
-    async with tenant_session(tenant_id) as session:
-        await search_products(session, "пионы", ProductFilters(price_max=35000), ml=FakeML())
-        await search_products(session, "пион гүлі", ProductFilters(in_stock=True), ml=FakeML())
-        await search_products(session, "тюльпаны", ProductFilters(price_max=100), ml=FakeML())
-        await search_kb(session, "доставка", ml=FakeML())
-        await search_products(session, "без журнала", ml=FakeML(), record=False)
+    await search_products(tenant_id, "пионы", ProductFilters(price_max=35000), ml=FakeML())
+    await search_products(tenant_id, "пион гүлі", ProductFilters(in_stock=True), ml=FakeML())
+    await search_products(tenant_id, "тюльпаны", ProductFilters(price_max=100), ml=FakeML())
+    await search_kb(tenant_id, "доставка", ml=FakeML())
+    await search_products(tenant_id, "без журнала", ml=FakeML(), record=False)
 
     logs = await _logs(owner_engine, tenant_id)
     assert [row["kind"] for row in logs] == ["product", "product", "product", "kb"]
@@ -96,9 +94,9 @@ async def test_has_in_stock_reflects_found_products(owner_engine: AsyncEngine) -
         owner_engine,
         [{"sku": "PN-1", "name": "Розовые пионы", "price": 30000, "stock": 0}],
     )
+    await search_products(tenant_id, "PN-1", ml=FakeML())
     async with tenant_session(tenant_id) as session:
-        await search_products(session, "PN-1", ml=FakeML())
         await session.execute(text("UPDATE products SET stock = 3"))
-        await search_products(session, "PN-1", ml=FakeML())
+    await search_products(tenant_id, "PN-1", ml=FakeML())
     logs = await _logs(owner_engine, tenant_id)
     assert [row["has_in_stock"] for row in logs] == [False, True]
