@@ -1,8 +1,10 @@
 "use client";
 
-import { CircleCheck, CircleX, SendHorizontal } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { CircleCheck, CircleX, RotateCcw, SendHorizontal } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
+import { HowBotFound } from "@/components/dialogs/trace";
+import type { TraceStep } from "@/components/dialogs/trace-summary";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import { FormError } from "@/components/ui/page";
@@ -10,15 +12,19 @@ import { api } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { cn } from "@/lib/utils";
 
-type Line = { from: "me" | "bot" | "note"; text: string };
+import { tryQuestions } from "./try-questions";
 
-const SUGGESTIONS = [
-  "Здравствуйте, что у вас есть?",
-  "Сколько стоит доставка?",
-  "Сәлеметсіз бе, не ұсынасыз?",
-];
+type Line = { from: "me" | "bot" | "note"; text: string; steps?: TraceStep[] };
 
-export function SandboxChat() {
+export function SandboxChat({
+  stage = false,
+  niche,
+  extra,
+}: {
+  stage?: boolean;
+  niche?: string | null;
+  extra?: ReactNode;
+}) {
   const [session, setSession] = useState(() => crypto.randomUUID().replaceAll("-", ""));
   const [lines, setLines] = useState<Line[]>([]);
   const [text, setText] = useState("");
@@ -26,6 +32,7 @@ export function SandboxChat() {
   const [error, setError] = useState<unknown>(null);
   const log = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const suggestions = tryQuestions(niche);
 
   useEffect(() => {
     log.current?.scrollTo({ top: log.current.scrollHeight });
@@ -45,7 +52,7 @@ export function SandboxChat() {
       setLines((current) => [
         ...current,
         turn.reply
-          ? { from: "bot", text: turn.reply }
+          ? { from: "bot", text: turn.reply, steps: (turn.trace ?? []) as TraceStep[] }
           : {
               from: "note",
               text: "Бот передал диалог менеджеру и молчит. Начните новый диалог, чтобы проверить дальше.",
@@ -64,69 +71,149 @@ export function SandboxChat() {
     inputRef.current?.focus();
   }
 
+  function restart() {
+    setSession(crypto.randomUUID().replaceAll("-", ""));
+    setLines([]);
+    setError(null);
+    inputRef.current?.focus();
+  }
+
   return (
-    <div className="flex h-[28rem] flex-col rounded-md border border-line">
-      <div className="flex items-center justify-between gap-2 border-b border-line bg-mist px-3 py-2">
-        <p className="text-sm text-steel">Покупатели этого не видят, деньги не списываются.</p>
-        <button
-          type="button"
-          className="min-h-11 shrink-0 text-sm font-medium underline underline-offset-2 sm:min-h-9"
-          onClick={() => {
-            setSession(crypto.randomUUID().replaceAll("-", ""));
-            setLines([]);
-            setError(null);
-            inputRef.current?.focus();
-          }}
-        >
-          Новый диалог
-        </button>
-      </div>
+    <div
+      className={cn(
+        "flex flex-col",
+        stage ? "h-full min-h-0" : "h-[28rem] rounded-md border border-line",
+      )}
+    >
+      {stage ? (
+        <div className="flex items-center justify-between gap-2 px-3 pt-2 sm:px-6 sm:pt-4">
+          <button
+            type="button"
+            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-md px-2 text-sm font-medium hover:bg-mist disabled:text-steel disabled:hover:bg-transparent sm:min-h-9"
+            disabled={lines.length === 0 && !error}
+            onClick={restart}
+          >
+            <RotateCcw className="size-4" aria-hidden />
+            Новый диалог
+          </button>
+          {extra}
+        </div>
+      ) : (
+        <div className="flex items-center justify-between gap-2 border-b border-line bg-mist px-3 py-2">
+          <p className="text-sm text-steel">Покупатели этого не видят, деньги не списываются.</p>
+          <button
+            type="button"
+            className="min-h-11 shrink-0 text-sm font-medium underline underline-offset-2 sm:min-h-9"
+            onClick={restart}
+          >
+            Новый диалог
+          </button>
+        </div>
+      )}
       <div
         ref={log}
         role="log"
         aria-label="Переписка в песочнице"
-        className="flex flex-1 flex-col gap-2 overflow-y-auto p-3"
-      >
-        {lines.length === 0 && (
-          <div className="my-auto flex flex-col items-start gap-2">
-            <p className="text-sm text-steel">Напишите как покупатель или начните с примера:</p>
-            {SUGGESTIONS.map((suggestion) => (
-              <button
-                key={suggestion}
-                type="button"
-                onClick={() => void send(suggestion)}
-                className="min-h-11 rounded-lg border border-control px-3 py-1.5 text-left text-sm hover:bg-mist sm:min-h-10"
-              >
-                {suggestion}
-              </button>
-            ))}
-          </div>
+        className={cn(
+          "flex flex-1 flex-col overflow-y-auto overscroll-contain",
+          stage ? "gap-3 px-4 py-4 sm:px-8 sm:py-5" : "gap-2 p-3",
         )}
-        {lines.map((line, index) => (
-          <p
-            key={index}
-            className={cn(
-              "max-w-[85%] rounded-lg px-3 py-2 text-sm break-words whitespace-pre-wrap",
-              line.from === "me" && "self-start border border-line",
-              line.from === "bot" && "self-end bg-sky-soft",
-              line.from === "note" && "max-w-full self-center text-center text-steel",
-            )}
-          >
-            {line.text}
-          </p>
-        ))}
+      >
+        {lines.length === 0 &&
+          (stage ? (
+            <div className="my-auto flex max-w-lg flex-col items-start gap-5 py-2 sm:py-6">
+              <div>
+                <h2 className="text-2xl sm:text-[2rem] sm:leading-tight">
+                  Спросите бота, как покупатель
+                </h2>
+                <p className="mt-2 text-steel">
+                  Он ответит по вашему каталогу и правилам, как в WhatsApp или Instagram. Покупатели
+                  этого не видят, деньги не списываются.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {suggestions.map((suggestion) => (
+                  <button
+                    key={suggestion}
+                    type="button"
+                    onClick={() => void send(suggestion)}
+                    className="min-h-11 plush rounded-full bg-mist px-4 py-2 text-left text-sm font-medium hover:bg-sky-soft"
+                  >
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="my-auto flex flex-col items-start gap-2">
+              <p className="text-sm text-steel">Напишите как покупатель или начните с примера:</p>
+              {suggestions.map((suggestion) => (
+                <button
+                  key={suggestion}
+                  type="button"
+                  onClick={() => void send(suggestion)}
+                  className="min-h-11 rounded-lg border border-control px-3 py-1.5 text-left text-sm hover:bg-mist sm:min-h-10"
+                >
+                  {suggestion}
+                </button>
+              ))}
+            </div>
+          ))}
+        {lines.map((line, index) =>
+          line.from === "bot" && stage ? (
+            <div key={index} className="flex max-w-[85%] flex-col items-end gap-1 self-end">
+              <p className="rounded-2xl rounded-br-md bg-sky-soft px-4 py-2.5 break-words whitespace-pre-wrap">
+                {line.text}
+              </p>
+              <div className="w-full max-w-md self-end">
+                <HowBotFound steps={line.steps ?? []} />
+              </div>
+            </div>
+          ) : (
+            <p
+              key={index}
+              className={cn(
+                "max-w-[85%] break-words whitespace-pre-wrap",
+                stage ? "rounded-2xl px-4 py-2.5" : "rounded-lg px-3 py-2 text-sm",
+                line.from === "me" &&
+                  (stage ? "self-start rounded-bl-md bg-mist" : "self-start border border-line"),
+                line.from === "bot" && "self-end bg-sky-soft",
+                line.from === "note" && "max-w-full self-center text-center text-sm text-steel",
+              )}
+            >
+              {line.text}
+            </p>
+          ),
+        )}
         {busy && (
-          <p role="status" className="self-end text-sm text-steel">
+          <p role="status" className="flex items-center gap-2 self-end text-sm text-steel">
+            {stage && (
+              <span aria-hidden className="flex gap-1">
+                {[0, 1, 2].map((dot) => (
+                  <span
+                    key={dot}
+                    className="size-1.5 animate-typing rounded-full bg-steel"
+                    style={{ animationDelay: `${dot * 150}ms` }}
+                  />
+                ))}
+              </span>
+            )}
             Бот думает
           </p>
         )}
       </div>
       {error ? (
-        <div className="px-3 pb-2">
+        <div className={stage ? "px-4 pb-2 sm:px-8" : "px-3 pb-2"}>
           <FormError error={error} />
         </div>
       ) : null}
-      <form onSubmit={submit} className="flex gap-2 border-t border-line p-2">
+      <form
+        onSubmit={submit}
+        className={cn(
+          "flex gap-2",
+          stage ? "border-t border-line p-3 sm:px-6 sm:py-4" : "border-t border-line p-2",
+        )}
+      >
         <label htmlFor="sandbox-message" className="sr-only">
           Сообщение боту
         </label>
@@ -136,14 +223,17 @@ export function SandboxChat() {
           value={text}
           maxLength={2000}
           onChange={(event) => setText(event.target.value)}
-          placeholder="Сообщение"
-          className="min-h-11 min-w-0 flex-1 rounded-md border border-control bg-paper px-3 text-base text-ink hover:border-ink focus-visible:border-sky-deep sm:min-h-10"
+          placeholder={stage ? "Напишите как покупатель" : "Сообщение"}
+          className={cn(
+            "min-w-0 flex-1 rounded-md border border-control bg-paper px-3 text-base text-ink hover:border-ink focus-visible:border-sky-deep",
+            stage ? "min-h-12" : "min-h-11 sm:min-h-10",
+          )}
         />
         <Button
           type="submit"
           aria-label="Отправить"
           disabled={!text.trim() || busy}
-          className="px-3"
+          className={stage ? "min-h-12 px-4" : "px-3"}
         >
           <SendHorizontal aria-hidden />
         </Button>

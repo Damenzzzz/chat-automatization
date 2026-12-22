@@ -69,6 +69,7 @@ export function FormFooter({
   return (
     <div
       ref={root}
+      data-form-footer=""
       className={cn(
         "flex flex-wrap items-center gap-x-3 gap-y-2",
         dirty &&

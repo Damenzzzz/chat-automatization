@@ -1,13 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { ChevronDown, SlidersHorizontal } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
 import useSWR, { useSWRConfig } from "swr";
 
 import { NichePreset } from "@/components/bot/niche-preset";
 import { PROFILE_KEY, ProfileForm } from "@/components/bot/profile-form";
 import { Autotest, SandboxChat } from "@/components/bot/sandbox";
+import { useSession } from "@/components/shell/session";
 import { Button } from "@/components/ui/button";
-import { FormError, LoadError, Loading, Page, PageHeader, Section } from "@/components/ui/page";
+import { Modal } from "@/components/ui/modal";
+import { FormError, LoadError, Loading, Page, PageHeader } from "@/components/ui/page";
 import { api } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { fullDate } from "@/lib/format";
@@ -69,33 +72,95 @@ function Versions() {
   );
 }
 
-export function BotView() {
-  const { mutate } = useSWRConfig();
+function Fold({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <Page className="max-w-6xl">
-      <PageHeader title="Бот и песочница">
-        Настройте, как бот говорит, и сразу проверьте его как покупатель.
-      </PageHeader>
-      <div className="grid gap-x-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <Section title="Характер">
-          <NichePreset onApplied={() => void mutate("/bot-profile/versions")} />
-          <ProfileForm onSaved={() => void mutate("/bot-profile/versions")} />
-        </Section>
-        <div className="min-w-0">
-          <Section title="Песочница">
-            <SandboxChat />
-          </Section>
-          <Section
-            title="Автопроверка"
-            description="Мы зададим боту вопросы по вашему каталогу и проверим ответы."
-          >
-            <Autotest />
-          </Section>
-          <Section title="Прошлые версии">
-            <Versions />
-          </Section>
-        </div>
+    <details className="group border-t border-line">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 py-3 font-semibold [&::-webkit-details-marker]:hidden">
+        {title}
+        <ChevronDown
+          className="size-4 shrink-0 text-steel transition-transform group-open:rotate-180"
+          aria-hidden
+        />
+      </summary>
+      <div className="pb-5">{children}</div>
+    </details>
+  );
+}
+
+function BotSettings({ sheet = false }: { sheet?: boolean }) {
+  const { mutate } = useSWRConfig();
+  const refresh = () => void mutate("/bot-profile/versions");
+  return (
+    <div className="flex flex-col">
+      {!sheet && <h2 className="mb-1 text-xl">Характер</h2>}
+      <p className="mb-5 text-sm text-steel">
+        Тон, приветствие и правила. После сохранения бот сразу отвечает по-новому.
+      </p>
+      <ProfileForm onSaved={refresh} />
+      <div className="mt-8 border-t border-line pt-5 pb-5">
+        <h2 className="text-lg">Автопроверка</h2>
+        <p className="mt-1 mb-4 text-sm text-steel">
+          Мы зададим боту вопросы по вашему каталогу и проверим ответы.
+        </p>
+        <Autotest />
       </div>
+      <Fold title="Начать с заготовки для сферы">
+        <NichePreset onApplied={refresh} />
+      </Fold>
+      <Fold title="Прошлые версии">
+        <Versions />
+      </Fold>
+    </div>
+  );
+}
+
+export function BotView() {
+  const { shop } = useSession();
+  const [sheet, setSheet] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  return (
+    <Page className="max-w-7xl">
+      <PageHeader title="Бот и песочница">
+        <span className="max-lg:hidden">
+          Проверьте, как бот отвечает покупателям, и поправьте его характер.
+        </span>
+      </PageHeader>
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_24rem] xl:grid-cols-[minmax(0,1fr)_27rem] xl:gap-8">
+        <section
+          aria-label="Песочница"
+          className="-mx-2 h-[calc(100dvh-17rem)] min-h-[24rem] overflow-hidden panel sm:mx-0 lg:sticky lg:top-6 lg:h-[calc(100dvh-12rem)] lg:min-h-[34rem]"
+        >
+          <SandboxChat
+            stage
+            niche={shop?.niche}
+            extra={
+              <Button
+                ref={opener}
+                variant="secondary"
+                className="lg:hidden"
+                onClick={() => setSheet(true)}
+              >
+                <SlidersHorizontal aria-hidden />
+                Настроить бота
+              </Button>
+            }
+          />
+        </section>
+        <aside aria-label="Настройки бота" className="hidden min-w-0 panel p-6 lg:block">
+          <BotSettings />
+        </aside>
+      </div>
+      {sheet && (
+        <Modal
+          title="Характер бота"
+          onClose={() => {
+            setSheet(false);
+            opener.current?.focus();
+          }}
+        >
+          <BotSettings sheet />
+        </Modal>
+      )}
     </Page>
   );
 }

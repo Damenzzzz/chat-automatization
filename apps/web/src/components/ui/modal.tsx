@@ -41,7 +41,7 @@ export function Modal({
       }}
       className={cn(
         "m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100%-2rem))] max-w-none animate-sheet overflow-y-auto overscroll-contain rounded-[28px] bg-paper p-6 text-ink",
-        "max-sm:mb-0 max-sm:max-h-[92dvh] max-sm:w-full max-sm:rounded-b-none max-sm:px-4 max-sm:pt-3 max-sm:pb-[calc(1.25rem+env(safe-area-inset-bottom))]",
+        "max-sm:mb-0 max-sm:max-h-[92dvh] max-sm:w-full max-sm:rounded-b-none max-sm:px-4 max-sm:pt-3 max-sm:pb-[calc(1.25rem+env(safe-area-inset-bottom))] [&_[data-form-footer]]:bottom-0",
         className,
       )}
     >
