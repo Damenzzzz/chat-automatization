@@ -13,6 +13,7 @@ from app.models.conversation import Conversation, Customer, Lead, Message, Searc
 from app.models.integration import LeadWebhook, WebhookDelivery
 from app.models.marketing import Campaign, CampaignRecipient
 from app.models.post import Post
+from app.models.marketing import Campaign, CampaignRecipient, MessageTemplate
 from app.models.tenant import BotProfile, Channel, Tenant, User
 from app.models.tender import Tender, TenderDocument, TenderProfile, TenderSearch
 
@@ -36,6 +37,7 @@ __all__ = [
     "LeadWebhook",
     "LedgerEntry",
     "Message",
+    "MessageTemplate",
     "Notification",
     "Payment",
     "Post",

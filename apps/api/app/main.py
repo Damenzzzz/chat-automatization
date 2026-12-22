@@ -36,6 +36,7 @@ from app.routers import (
     shop,
     team,
     tender_office,
+    templates,
     tenders,
     unanswered,
     webhooks,
@@ -102,6 +103,7 @@ def create_app() -> FastAPI:
     app.include_router(customers.router)
     app.include_router(campaigns.router)
     app.include_router(posts.router)
+    app.include_router(templates.router)
     app.include_router(leads.router)
     app.include_router(integrations.router)
     app.include_router(automations.router)

@@ -14,9 +14,10 @@ from app.channels.http import read_body
 from app.channels.registry import get_adapters
 from app.channels.store import load_channel
 from app.channels.types import ChannelAdapter, ChannelConfig, IncomingMessage
-from app.channels.whatsapp import verify_signature
+from app.channels.whatsapp import marketing_stops, template_status_updates, verify_signature
 from app.core.queue import Queue, get_queue
 from app.core.redis import get_redis
+from app.marketing.templates import apply_marketing_stops, apply_template_updates
 
 router = APIRouter(prefix="/webhooks", tags=["webhooks"])
 OWNER_LINKED = "Готово: уведомления о балансе Satushy будут приходить в этот чат."
@@ -74,6 +75,19 @@ async def handle_owner_link(gateway: Gateway, channel: ChannelConfig, body: byte
     return True
 
 
+async def apply_whatsapp_events(channel: ChannelConfig, body: bytes) -> None:
+    try:
+        payload = json.loads(body)
+        updates = template_status_updates(payload)
+        stops = marketing_stops(payload)
+    except (ValueError, TypeError, AttributeError):
+        return
+    if updates:
+        await apply_template_updates(channel, updates)
+    if stops:
+        await apply_marketing_stops(channel, stops)
+
+
 @router.post("/telegram/{channel_id}")
 async def telegram_webhook(
     channel_id: uuid.UUID,
@@ -123,5 +137,6 @@ async def whatsapp_webhook(
     body = await read_body(request)
     if not verify_signature(channel.credentials.get("app_secret", ""), body, signature):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid_signature")
+    await apply_whatsapp_events(channel, body)
     await accept_all(gateway, channel, parse_payload(adapters["whatsapp"], channel, body))
     return {"ok": True}
