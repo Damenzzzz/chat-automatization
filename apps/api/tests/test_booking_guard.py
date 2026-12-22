@@ -72,6 +72,15 @@ def test_customer_time_can_be_refused_but_not_promised() -> None:
     assert errors("Да, 15:00 свободно.", [slot("16:30")], customer_text=asked)
 
 
+def test_bare_hour_from_customer_can_be_refused() -> None:
+    refused = "На 12:00 занято, есть 16:30."
+    assert not errors(refused, [slot("16:30")], customer_text="Можно завтра в 12 на стрижку?")
+    kazakh = "Өкінішке қарай, 12:00 бос емес, 16:30 бос."
+    assert not errors(kazakh, [slot("16:30")], customer_text="Ертең 12-ге бола ма?")
+    assert errors(refused, [slot("16:30")], customer_text="Мой номер 87011234567")
+    assert errors("Записал вас на 12:00.", [slot("16:30")], customer_text="Можно в 12?")
+
+
 def test_booked_appointment_time_is_allowed() -> None:
     item = {
         "type": "appointment",

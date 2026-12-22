@@ -99,6 +99,7 @@ KK_HOUR = re.compile(
     + ")",
     re.I,
 )
+BARE_HOUR = re.compile(r"(?<![\d.,:])(?:[01]?\d|2[0-3])(?![\d:.,]*\d)")
 SPAN = re.compile(r"\b(?:с|от)\s+(?P<a>\d{1,2})\s+до\s+(?P<b>\d{1,2})\b", re.I)
 BUSY_WORDS = re.compile(
     r"занят|нет\b|не могу|недоступ|не получится|бос емес|жоқ|бос орын жоқ", re.I
@@ -125,6 +126,11 @@ def known_times(text: str) -> set[tuple[int, int]]:
     return times
 
 
+def asked_times(text: str) -> set[tuple[int, int]]:
+    """О каком времени спросил покупатель: «в 12», «12-ге». Годится только для отказа."""
+    return known_times(text) | {(int(m.group()), 0) for m in BARE_HOUR.finditer(text)}
+
+
 def same_time(hour: int, minute: int | None, known: tuple[int, int]) -> bool:
     if minute is None:
         return known[1] == 0 and hour % 12 == known[0] % 12
@@ -139,7 +145,7 @@ def check_times(
     for item in context:
         if item.get("type") in ("slot", "appointment"):
             allowed |= known_times(" ".join(str(item.get(k) or "") for k in ("time", "end")))
-    asked = known_times(customer_text)
+    asked = asked_times(customer_text)
     errors = []
     for sentence in SENTENCE.split(reply):
         refused = bool(BUSY_WORDS.search(sentence))
