@@ -14,6 +14,7 @@ import {
 } from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 
+import { bake } from "./bake";
 import { COLORS, type Felt } from "./felt";
 import type { Display } from "./layout";
 
@@ -30,6 +31,7 @@ function assemble(parts: Part[]): Group {
     mesh.receiveShadow = true;
     group.add(mesh);
   }
+  bake(group);
   return group;
 }
 

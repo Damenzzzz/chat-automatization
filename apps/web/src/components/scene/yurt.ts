@@ -17,6 +17,7 @@ import {
 } from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 
+import { bake } from "./bake";
 import { COLORS, ornamentBand, rug, type Felt } from "./felt";
 
 const TAU = Math.PI * 2;
@@ -262,6 +263,8 @@ export function buildYurt(felt: Felt): Yurt {
     mesh.castShadow = false;
     mesh.receiveShadow = false;
   });
+
+  bake(group);
 
   return {
     group,
