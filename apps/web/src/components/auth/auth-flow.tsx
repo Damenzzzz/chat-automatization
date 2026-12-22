@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { DemoButton } from "@/components/auth/demo-button";
+import { showNiche } from "@/components/auth/scene-niche";
 import { NicheOptions } from "@/components/shop/niche-options";
 import { Button } from "@/components/ui/button";
 import { SelectField, TextField } from "@/components/ui/field";
@@ -63,7 +64,10 @@ function ShopFields({ shop, onChange }: { shop: Shop; onChange: (shop: Shop) => 
       <SelectField
         label="Чем занимаетесь"
         value={shop.niche}
-        onChange={(event) => onChange({ ...shop, niche: event.target.value })}
+        onChange={(event) => {
+          showNiche(event.target.value);
+          onChange({ ...shop, niche: event.target.value });
+        }}
       >
         <NicheOptions />
       </SelectField>
@@ -177,7 +181,7 @@ export function AuthFlow({ mode }: { mode: "login" | "signup" }) {
         }}
       >
         <div>
-          <h1 className="text-2xl">Новый магазин</h1>
+          <h1 className="text-[2rem] leading-tight sm:text-[2.5rem]">Новый магазин</h1>
           <p className="mt-1.5 text-steel">
             Этого номера ещё нет в Satushy. Назовите магазин, и кабинет будет готов.
           </p>
@@ -202,7 +206,7 @@ export function AuthFlow({ mode }: { mode: "login" | "signup" }) {
         }}
       >
         <div>
-          <h1 className="text-2xl">Введите код</h1>
+          <h1 className="text-[2rem] leading-tight sm:text-[2.5rem]">Введите код</h1>
           <p className="mt-1.5 break-words text-steel">
             Отправили 6 цифр на{" "}
             {identity && ("email" in identity ? identity.email : identity.phone)}.
@@ -255,7 +259,7 @@ export function AuthFlow({ mode }: { mode: "login" | "signup" }) {
   return (
     <form className="flex flex-col gap-4" onSubmit={submitIdentity} noValidate={false}>
       <div>
-        <h1 className="text-2xl">
+        <h1 className="text-[2rem] leading-tight sm:text-[2.5rem]">
           {mode === "signup" ? "Регистрация магазина" : "Вход в кабинет"}
         </h1>
         <p className="mt-1.5 text-steel">
