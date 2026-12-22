@@ -2,6 +2,7 @@ import {
   BookOpen,
   Bot,
   ClipboardList,
+  Landmark,
   MessagesSquare,
   Package,
   Plug,
@@ -37,7 +38,11 @@ const NAV_GROUPS: NavGroup[] = [
   {
     id: "daily",
     label: "Каждый день",
-    items: [...DAILY_TABS, { href: "/customers", label: "Покупатели", icon: Users }],
+    items: [
+      ...DAILY_TABS,
+      { href: "/customers", label: "Покупатели", icon: Users },
+      { href: "/tenders", label: "Закупки", icon: Landmark },
+    ],
   },
   {
     id: "knowledge",

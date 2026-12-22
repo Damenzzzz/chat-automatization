@@ -76,6 +76,15 @@ const MESSAGES: Record<string, string> = {
   kb_not_found: "Статья не найдена: возможно, её уже удалили. Обновите страницу.",
   kb_text_empty: "Напишите текст статьи.",
   niche_not_found: "Такой категории нет. Выберите категорию из списка.",
+  tenders_source_missing:
+    "Автопоиск по goszakup.gov.kz не подключён. Лоты можно добавлять вручную.",
+  tenders_source_denied: "Портал госзакупок не принял токен. Проверьте GOSZAKUP_TOKEN на сервере.",
+  tender_not_found: "Лот не найден. Обновите страницу.",
+  tender_search_not_found: "Поиск не найден: возможно, его уже удалили. Обновите страницу.",
+  tender_search_limit: "Поисков уже 20 — это предел. Удалите ненужный или объедините слова.",
+  tender_portal_field: "Данные лота с портала меняются только на портале.",
+  amount_range_invalid: "Сумма «от» больше суммы «до».",
+  keywords_required: "Добавьте хотя бы одно слово для поиска.",
 };
 
 export function apiMessage(code: string | null): string | null {
