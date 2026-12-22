@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, Flower2 } from "lucide-react";
+import { ArrowUp } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import type { Schemas } from "@/lib/api/client";
@@ -76,20 +76,15 @@ function sessionId(): string {
 
 function Card({ card }: { card: Schemas["DemoCard"] }) {
   return (
-    <li className="flex min-w-0 animate-bubble items-center gap-3 rounded-lg border border-white/10 bg-white/[0.06] p-2 pr-3 text-paper backdrop-blur">
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-sun to-[#ff9f43] text-ink">
-        <Flower2 className="size-5" aria-hidden />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium">{card.name}</span>
-        <span className="block text-xs text-paper/55">
+    <li className="flex min-w-0 animate-bubble items-baseline justify-between gap-4 border-t border-line py-2.5 first:border-t-0">
+      <span className="min-w-0">
+        <span className="block font-medium">{card.name}</span>
+        <span className="block text-sm text-steel">
           {card.stock ? `в наличии ${card.stock} шт.` : "под заказ"}
         </span>
       </span>
       {card.price !== null && (
-        <span className="shrink-0 text-sky-gradient text-sm font-semibold tnum">
-          {money(card.price)}
-        </span>
+        <span className="display shrink-0 text-lg tnum">{money(card.price)}</span>
       )}
     </li>
   );
@@ -98,9 +93,12 @@ function Card({ card }: { card: Schemas["DemoCard"] }) {
 export function LiveChat({
   className,
   offline = false,
+  ask,
 }: {
   className?: string;
   offline?: boolean;
+  /** Вопрос, который чат задаст сам сразу после приветствия. */
+  ask?: string;
 }) {
   const [bubbles, setBubbles] = useState<Bubble[]>([]);
   const [text, setText] = useState("");
@@ -109,14 +107,15 @@ export function LiveChat({
   const log = useRef<HTMLOListElement>(null);
   const counter = useRef(0);
   const session = useRef<string | null>(null);
+  const asked = useRef(false);
 
   useEffect(() => {
     const timer = setTimeout(
       () => setBubbles([{ id: 0, from: "bot", text: GREETING, cards: [] }]),
-      450,
+      ask ? 0 : 450,
     );
     return () => clearTimeout(timer);
-  }, []);
+  }, [ask]);
 
   useEffect(() => {
     log.current?.scrollTo({ top: log.current.scrollHeight, behavior: "smooth" });
@@ -172,137 +171,133 @@ export function LiveChat({
     }
   }
 
+  const greeted = bubbles.length > 0;
+  useEffect(() => {
+    if (!ask || !greeted || asked.current) return;
+    asked.current = true;
+    void send(ask);
+    // send читает только ref-ы и состояние текущего рендера
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ask, greeted]);
+
   function submit(event: FormEvent) {
     event.preventDefault();
     void send(text);
   }
 
-  const asked = bubbles.some((bubble) => bubble.from === "customer");
+  const talking = bubbles.some((bubble) => bubble.from === "customer");
 
   return (
-    <div className={cn("glow-border rounded-xl", className)}>
-      <section
-        aria-label="Чат с ботом демо-магазина"
-        className="flex h-[34rem] max-h-[78svh] flex-col rounded-xl bg-night-2 shadow-[0_40px_120px_-30px_rgb(61_224_245/0.45)]"
-      >
-        <header className="flex items-center gap-3 rounded-t-xl border-b border-white/10 bg-white/[0.04] px-4 py-3 text-paper">
-          <span className="flex size-10 items-center justify-center rounded-full bg-gradient-to-br from-sun to-[#ff9f43] text-ink">
-            <Flower2 className="size-5" aria-hidden />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block font-semibold">Цветы Пион</span>
-            <span className="flex items-center gap-1.5 text-xs text-paper/60">
-              <span className="size-1.5 rounded-full bg-teal shadow-[0_0_8px_var(--teal)]" />
-              {busy ? "печатает…" : "отвечает бот Satushy"}
-            </span>
-          </span>
-          <span className="rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-xs text-paper/80">
-            {offline ? "пример" : "демо"}
-          </span>
-        </header>
+    <section
+      aria-label="Чат с ботом демо-магазина"
+      className={cn("flex min-h-0 flex-col text-ink", className)}
+    >
+      <p className="flex items-center gap-2 text-sm text-steel">
+        <span aria-hidden className="size-2 rounded-full bg-sky" />
+        <span>
+          <span className="font-semibold text-ink">Цветы Пион</span>,{" "}
+          {busy ? "бот печатает" : offline ? "записанный пример" : "отвечает бот Satushy"}
+        </span>
+      </p>
 
-        <ol
-          ref={log}
-          aria-live="polite"
-          className="flex flex-1 flex-col gap-2.5 overflow-y-auto px-3 py-4"
-        >
-          {bubbles.map((bubble) =>
-            bubble.from === "note" ? (
-              <li
-                key={bubble.id}
-                className="animate-bubble self-center px-4 text-center text-xs text-paper/60"
-              >
-                {bubble.text}
-              </li>
-            ) : (
-              <li
-                key={bubble.id}
+      <ol
+        ref={log}
+        aria-live="polite"
+        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto py-5"
+      >
+        {bubbles.map((bubble) =>
+          bubble.from === "note" ? (
+            <li
+              key={bubble.id}
+              className="max-w-prose animate-bubble self-center text-center text-sm text-steel"
+            >
+              {bubble.text}
+            </li>
+          ) : (
+            <li
+              key={bubble.id}
+              className={cn(
+                "flex max-w-[min(34rem,90%)] animate-bubble flex-col gap-1",
+                bubble.from === "customer" ? "self-end" : "self-start",
+              )}
+            >
+              <p
                 className={cn(
-                  "flex max-w-[88%] animate-bubble flex-col gap-2",
-                  bubble.from === "customer" ? "self-end" : "self-start",
+                  "rounded-[20px] px-4 py-2.5 text-base leading-snug whitespace-pre-line sm:text-lg",
+                  bubble.from === "customer"
+                    ? "rounded-br-[6px] bg-mist"
+                    : "rounded-bl-[6px] bg-sky-soft",
                 )}
               >
-                <p
-                  className={cn(
-                    "rounded-xl px-3.5 py-2 text-[0.9375rem] leading-snug whitespace-pre-line",
-                    bubble.from === "customer"
-                      ? "rounded-br-sm bg-gradient-to-br from-glow to-sky text-ink"
-                      : "rounded-bl-sm border border-white/10 bg-white/[0.07] text-paper",
-                  )}
-                >
-                  <span className="sr-only">{bubble.from === "customer" ? "Вы: " : "Бот: "}</span>
-                  {bubble.text}
-                </p>
-                {bubble.from === "bot" && bubble.cards.length > 0 && (
-                  <ul className="flex flex-col gap-1.5" aria-label="Товары из каталога">
-                    {bubble.cards.map((card) => (
-                      <Card key={card.id} card={card} />
-                    ))}
-                  </ul>
-                )}
-              </li>
-            ),
-          )}
-          {busy && (
-            <li className="flex flex-col gap-1 self-start" role="status">
-              <span className="flex gap-1 rounded-xl rounded-bl-sm border border-white/10 bg-white/[0.07] px-3.5 py-3">
-                {[0, 1, 2].map((dot) => (
-                  <span
-                    key={dot}
-                    className="size-1.5 animate-typing rounded-full bg-glow"
-                    style={{ animationDelay: `${dot * 150}ms` }}
-                  />
-                ))}
-                <span className="sr-only">Бот печатает</span>
-              </span>
-              {slow && (
-                <span className="px-1 text-xs text-paper/55">ищет в каталоге и сверяет цены</span>
+                <span className="sr-only">{bubble.from === "customer" ? "Вы: " : "Бот: "}</span>
+                {bubble.text}
+              </p>
+              {bubble.from === "bot" && bubble.cards.length > 0 && (
+                <ul aria-label="Товары из каталога" className="px-4">
+                  {bubble.cards.map((card) => (
+                    <Card key={card.id} card={card} />
+                  ))}
+                </ul>
               )}
             </li>
-          )}
-        </ol>
-
-        {!asked && (
-          <div className="flex gap-2 overflow-x-auto px-3 pb-3">
-            {SUGGESTIONS.map((suggestion) => (
-              <button
-                key={suggestion}
-                type="button"
-                onClick={() => void send(suggestion)}
-                className="min-h-9 shrink-0 rounded-full border border-glow/30 bg-glow/5 px-3 text-sm text-paper transition-colors hover:border-glow hover:bg-glow/15"
-              >
-                {suggestion}
-              </button>
-            ))}
-          </div>
+          ),
         )}
+        {busy && (
+          <li className="flex flex-col gap-1 self-start" role="status">
+            <span className="flex gap-1 rounded-[20px] rounded-bl-[6px] bg-sky-soft px-4 py-3.5">
+              {[0, 1, 2].map((dot) => (
+                <span
+                  key={dot}
+                  className="size-1.5 animate-typing rounded-full bg-sky-deep"
+                  style={{ animationDelay: `${dot * 150}ms` }}
+                />
+              ))}
+              <span className="sr-only">Бот печатает</span>
+            </span>
+            {slow && (
+              <span className="px-1 text-sm text-steel">ищет в каталоге и сверяет цены</span>
+            )}
+          </li>
+        )}
+      </ol>
 
-        <form
-          onSubmit={submit}
-          className="flex items-center gap-2 rounded-b-xl border-t border-white/10 p-2.5"
+      {!talking && !ask && (
+        <div className="-mx-1 flex flex-wrap gap-2 px-1 pb-4">
+          {SUGGESTIONS.map((suggestion) => (
+            <button
+              key={suggestion}
+              type="button"
+              onClick={() => void send(suggestion)}
+              className="min-h-11 plush rounded-full border border-control bg-paper px-4 text-sm text-ink hover:bg-mist sm:min-h-10"
+            >
+              {suggestion}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <form onSubmit={submit} className="flex items-center gap-2 border-t border-line pt-4">
+        <label htmlFor="demo-chat-input" className="sr-only">
+          Сообщение боту
+        </label>
+        <input
+          id="demo-chat-input"
+          value={text}
+          maxLength={500}
+          autoComplete="off"
+          onChange={(event) => setText(event.target.value)}
+          placeholder="Напишите как покупатель"
+          className="min-h-12 min-w-0 flex-1 rounded-xl border border-control bg-paper px-4 text-base text-ink"
+        />
+        <button
+          type="submit"
+          disabled={busy || !text.trim()}
+          aria-label="Отправить"
+          className="flex size-12 shrink-0 plush items-center justify-center rounded-xl bg-sky text-ink hover:bg-[#1fc0d9] disabled:bg-haze disabled:text-steel"
         >
-          <label htmlFor="demo-chat-input" className="sr-only">
-            Сообщение боту
-          </label>
-          <input
-            id="demo-chat-input"
-            value={text}
-            maxLength={500}
-            autoComplete="off"
-            onChange={(event) => setText(event.target.value)}
-            placeholder="Напишите как покупатель"
-            className="min-h-11 min-w-0 flex-1 rounded-full border border-white/10 bg-white/[0.06] px-4 text-base text-paper placeholder:text-paper/45 focus-visible:border-glow"
-          />
-          <button
-            type="submit"
-            disabled={busy || !text.trim()}
-            aria-label="Отправить"
-            className="flex size-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-glow to-sky text-ink shadow-[0_0_24px_rgb(61_224_245/0.5)] transition-transform hover:scale-105 disabled:from-white/10 disabled:to-white/10 disabled:text-paper/40 disabled:shadow-none"
-          >
-            <ArrowUp className="size-5" aria-hidden />
-          </button>
-        </form>
-      </section>
-    </div>
+          <ArrowUp className="size-5" aria-hidden />
+        </button>
+      </form>
+    </section>
   );
 }
