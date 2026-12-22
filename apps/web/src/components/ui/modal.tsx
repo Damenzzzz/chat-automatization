@@ -3,18 +3,23 @@
 import { X } from "lucide-react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 
+import { cn } from "@/lib/utils";
+
 import { Button } from "./button";
 
+/** На широком экране — окно по центру, на телефоне — лист снизу. */
 export function Modal({
   title,
   onClose,
   busy = false,
   children,
+  className,
 }: {
   title: string;
   onClose: () => void;
   busy?: boolean;
   children: ReactNode;
+  className?: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -31,15 +36,23 @@ export function Modal({
       onCancel={(event) => {
         if (busy) event.preventDefault();
       }}
-      className="m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100%-2rem))] max-w-none panel p-5 text-ink backdrop:bg-ink/60"
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !busy) dialog.current?.close();
+      }}
+      className={cn(
+        "m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100%-2rem))] max-w-none animate-sheet overflow-y-auto overscroll-contain rounded-[28px] bg-paper p-6 text-ink",
+        "max-sm:mb-0 max-sm:max-h-[92dvh] max-sm:w-full max-sm:rounded-b-none max-sm:px-4 max-sm:pt-3 max-sm:pb-[calc(1.25rem+env(safe-area-inset-bottom))] [&_[data-form-footer]]:bottom-0",
+        className,
+      )}
     >
+      <div aria-hidden className="mx-auto mb-2 h-1 w-10 rounded-full bg-haze sm:hidden" />
       <div className="mb-4 flex items-start justify-between gap-3">
-        <h2 id={titleId} className="pt-2 text-lg wrap-anywhere">
+        <h2 id={titleId} className="pt-1.5 text-xl wrap-anywhere">
           {title}
         </h2>
         <Button
           variant="ghost"
-          className="w-11 shrink-0 px-0"
+          className="-mr-2 w-11 shrink-0 px-0"
           aria-label="Закрыть"
           disabled={busy}
           onClick={() => dialog.current?.close()}

@@ -6,7 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Empty, LoadError, Loading } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
-import { money } from "@/lib/format";
+import { count, money, plural } from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+import { dayTitle, groupLedgerByDay } from "./ledger-days";
 
 type LedgerItem = Schemas["LedgerItemOut"] &
   Partial<Pick<Schemas["AdminLedgerItemOut"], "id" | "provider" | "comment">>;
@@ -24,9 +27,9 @@ const providers: Record<string, string> = {
   freedompay: "Freedom Pay",
 };
 
-const operationDate = new Intl.DateTimeFormat("ru-RU", {
-  dateStyle: "medium",
+const operationTime = new Intl.DateTimeFormat("ru-RU", {
   timeStyle: "short",
+  timeZone: "Asia/Almaty",
 });
 
 export function LedgerHistory({ tenantId, admin = false }: { tenantId: string; admin?: boolean }) {
@@ -44,47 +47,84 @@ export function LedgerHistory({ tenantId, admin = false }: { tenantId: string; a
   const items = data?.flatMap((page) => page.items) ?? [];
   const hasMore = Boolean(data?.at(-1)?.next_before);
 
+  const days = groupLedgerByDay(items);
+
   return (
     <>
       {isLoading && <Loading label="Загружаем операции" />}
       {error && <LoadError error={error} retry={() => void mutate()} />}
-      {data && items.length === 0 && <Empty title="Операций пока нет" />}
-      <ul className="divide-y divide-line">
-        {items.map((item, index) => (
-          <li
-            key={item.id ?? index}
-            className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 py-3 text-sm"
+      {data && items.length === 0 && (
+        <Empty title="Операций пока нет">
+          Здесь появятся пополнения и расход на ответы бота по дням.
+        </Empty>
+      )}
+      <div className="divide-y divide-line border-y border-line">
+        {days.map((day) => (
+          <section
+            key={day.key}
+            aria-label={dayTitle(day.key)}
+            className="grid gap-x-6 py-1 sm:grid-cols-[8.5rem_minmax(0,1fr)]"
           >
-            <div>
-              <p className="font-medium">{labels[item.type]}</p>
-              <time dateTime={item.created_at} className="text-xs text-steel tnum">
-                {operationDate.format(new Date(item.created_at))}
-              </time>
-              {item.invoice_no && (
-                <p className="mt-1 text-xs wrap-anywhere text-steel">Счёт {item.invoice_no}</p>
+            <h3 className="pt-2.5 font-sans text-sm font-semibold tracking-normal text-ink">
+              {dayTitle(day.key)}
+            </h3>
+            <ul className="divide-y divide-line">
+              {day.charges && (
+                <li className="flex items-baseline justify-between gap-3 py-2.5 text-sm">
+                  <p className="text-steel tnum">
+                    {count(day.charges.count)}{" "}
+                    {plural(day.charges.count, "ответ бота", "ответа бота", "ответов бота")}
+                  </p>
+                  <p className="font-medium whitespace-nowrap tnum">{money(day.charges.total)}</p>
+                </li>
               )}
-              {item.provider && (
-                <p className="mt-1 text-xs wrap-anywhere text-steel">
-                  {providers[item.provider] ?? item.provider}
-                </p>
-              )}
-              {item.comment && (
-                <p className="mt-1 text-xs wrap-anywhere whitespace-pre-wrap text-steel">
-                  {item.comment}
-                </p>
-              )}
-            </div>
-            <p className="font-medium whitespace-nowrap tnum">
-              {item.amount_kzt > 0 && "+"}
-              {money(item.amount_kzt)}
-            </p>
-          </li>
+              {day.items.map((item, index) => (
+                <li
+                  key={item.id ?? `${day.key}-${index}`}
+                  className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 py-2.5 text-sm"
+                >
+                  <div>
+                    <p>
+                      <span className="font-medium">{labels[item.type]}</span>{" "}
+                      <time dateTime={item.created_at} className="text-steel tnum">
+                        {operationTime.format(new Date(item.created_at))}
+                      </time>
+                    </p>
+                    {item.invoice_no && (
+                      <p className="mt-0.5 text-xs wrap-anywhere text-steel">
+                        Счёт {item.invoice_no}
+                      </p>
+                    )}
+                    {item.provider && (
+                      <p className="mt-0.5 text-xs wrap-anywhere text-steel">
+                        {providers[item.provider] ?? item.provider}
+                      </p>
+                    )}
+                    {item.comment && (
+                      <p className="mt-0.5 text-xs wrap-anywhere whitespace-pre-wrap text-steel">
+                        {item.comment}
+                      </p>
+                    )}
+                  </div>
+                  <p
+                    className={cn(
+                      "font-semibold whitespace-nowrap tnum",
+                      item.amount_kzt > 0 && "text-sky-deep",
+                    )}
+                  >
+                    {item.amount_kzt > 0 && "+"}
+                    {money(item.amount_kzt)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </section>
         ))}
-      </ul>
+      </div>
       {hasMore && !error && (
         <Button
           variant="secondary"
-          className="mt-3"
+          className="mt-4"
           loading={isValidating && (data?.length ?? 0) < size}
           onClick={() => void setSize(size + 1)}
         >

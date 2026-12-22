@@ -39,6 +39,26 @@ describe("SandboxChat", () => {
     expect(await screen.findByText("Есть пионы от 15 000 ₸.")).toBeInTheDocument();
     expect(input).toHaveFocus();
   });
+
+  it("предлагает вопросы сферы магазина и показывает, как бот нашёл ответ", async () => {
+    const user = userEvent.setup();
+    postMock.mockResolvedValue({
+      data: {
+        reply: "Колодки есть.",
+        trace: [{ node: "understand", intent: "product", lang: "ru" }],
+      },
+      response: new Response(null, { status: 200 }),
+    } as never);
+
+    render(<SandboxChat stage niche="auto_parts" />);
+    await user.click(screen.getByRole("button", { name: "Есть колодки на Camry 70?" }));
+
+    expect(await screen.findByText("Колодки есть.")).toBeInTheDocument();
+    expect(postMock).toHaveBeenCalledWith("/sandbox/chat", {
+      body: expect.objectContaining({ message: "Есть колодки на Camry 70?" }),
+    });
+    expect(screen.getByRole("button", { name: /Как бот нашёл ответ/ })).toBeInTheDocument();
+  });
 });
 
 describe("Autotest", () => {

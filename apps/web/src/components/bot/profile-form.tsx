@@ -164,10 +164,10 @@ function ProfileFields({
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-5">
+    <form onSubmit={submit} className="@container flex flex-col gap-5">
       <fieldset>
         <legend className="mb-2 text-sm font-medium">Тон общения</legend>
-        <div className="grid gap-2 sm:grid-cols-3">
+        <div className="grid gap-2 @xl:grid-cols-3">
           {PRESETS.map((preset) => {
             const selected = tone === preset.tone;
             return (
@@ -204,7 +204,7 @@ function ProfileFields({
         value={greeting}
         onChange={(event) => change({ greeting: event.target.value })}
       />
-      <div className="grid gap-5 sm:grid-cols-2">
+      <div className="grid gap-5 @lg:grid-cols-2">
         <SelectField
           label="Обращение к покупателю"
           value={address}
@@ -233,7 +233,7 @@ function ProfileFields({
           </div>
         </fieldset>
       </div>
-      <div className="grid gap-5 sm:grid-cols-2">
+      <div className="grid gap-5 @lg:grid-cols-2">
         {RULES.map(({ key, label, placeholder }) => (
           <TextArea
             key={key}

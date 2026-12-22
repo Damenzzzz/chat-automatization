@@ -131,6 +131,12 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   const { me, shop, isOwner, isAdmin } = useSession();
   const groups = visibleNavGroups({ isOwner, isAdmin });
   const navId = useId();
+  const current = useRef<HTMLAnchorElement>(null);
+
+  useEffect(() => {
+    current.current?.scrollIntoView({ block: "nearest" });
+  }, [pathname]);
+
   return (
     <>
       <div className="relative px-3 pb-3">
@@ -148,7 +154,7 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
       </div>
       <nav
         aria-label="Разделы кабинета"
-        className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto [mask-image:linear-gradient(to_bottom,black_calc(100%-1.5rem),transparent)] px-3 pb-6 short:gap-3"
+        className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto [mask-image:linear-gradient(to_bottom,black_calc(100%-1.5rem),transparent)] px-3 pb-6 lg:gap-3 short:gap-3"
       >
         {groups.map(({ id, label, items }) => {
           const labelId = `${navId}-${id}`;
@@ -163,11 +169,12 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
                   return (
                     <li key={href}>
                       <Link
+                        ref={active ? current : undefined}
                         href={href}
                         onClick={onNavigate}
                         aria-current={active ? "page" : undefined}
                         className={cn(
-                          "flex min-h-11 items-center gap-3 rounded-md px-3 text-sm transition-colors sm:min-h-10",
+                          "flex min-h-11 scroll-my-8 items-center gap-3 rounded-md px-3 text-sm transition-colors sm:min-h-10 lg:min-h-8.5",
                           active
                             ? "bg-paper font-semibold text-ink [&>svg]:text-sky-deep"
                             : "text-frame-ink hover:bg-frame-hover",

@@ -87,7 +87,7 @@ it("оставляет в строке Пополнить, Войти как в�
   expect(screen.queryByRole("button", { name: "Расход и маржа" })).not.toBeInTheDocument();
 
   await user.click(nameButton);
-  expect(await screen.findByRole("dialog", { name: "Расход и маржа · Цветы" })).toBeVisible();
+  expect(await screen.findByRole("dialog", { name: "Цветы: расход и маржа" })).toBeVisible();
 });
 
 it("управляет меню Ещё с клавиатуры, закрывает по Escape и возвращает фокус", async () => {

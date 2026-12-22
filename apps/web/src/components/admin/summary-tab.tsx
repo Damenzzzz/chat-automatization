@@ -74,17 +74,28 @@ function formatAuditDetails(details: Record<string, unknown>): string | null {
     parts.push(`курс ${details.kzt_per_usd} ₸`);
   }
   if (typeof details.rows === "number") parts.push(`строк: ${count(details.rows)}`);
-  return parts.length ? parts.join(" · ") : null;
+  return parts.length ? parts.join(", ") : null;
 }
 
 function KpiCard({ label, value, note }: { label: string; value: string; note: ReactNode }) {
   return (
-    <div className="min-w-0 panel p-5">
+    <div className="min-w-0 lg:px-6 lg:first:pl-0 lg:last:pr-0">
       <dt className="text-sm text-steel">{label}</dt>
       <dd className="mt-1">
-        <span className="display block text-[2rem] leading-tight wrap-anywhere tnum">{value}</span>
-        <span className="mt-1.5 block text-xs text-steel">{note}</span>
+        <span className="display block text-2xl leading-tight wrap-anywhere tnum sm:text-[2rem]">
+          {value}
+        </span>
+        <span className="mt-1.5 flex flex-col text-xs text-steel tnum">{note}</span>
       </dd>
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs text-steel">{label}</dt>
+      <dd className="mt-0.5 font-semibold tnum">{value}</dd>
     </div>
   );
 }
@@ -206,61 +217,58 @@ export function SummaryTab() {
             </div>
           ) : (
             <>
-              <dl className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-4 lg:gap-4">
-                <KpiCard
-                  label="Выручка"
-                  value={money(s.current.charged_kzt)}
-                  note={formatPeriodDelta(s.current.charged_kzt, s.previous.charged_kzt, days)}
-                />
-                <KpiCard
-                  label="Себестоимость"
-                  value={money(s.current.cost_kzt)}
-                  note={
-                    <>
-                      {dollars(s.current.cost_usd)} ·{" "}
-                      {formatPeriodDelta(s.current.cost_kzt, s.previous.cost_kzt, days)}
-                    </>
-                  }
-                />
-                <KpiCard
-                  label="Маржа"
-                  value={money(s.current.margin_kzt)}
-                  note={
-                    <>
-                      {dollars(s.current.margin_usd)} ·{" "}
-                      {formatPeriodDelta(s.current.margin_kzt, s.previous.margin_kzt, days)}
-                    </>
-                  }
-                />
-                <KpiCard
-                  label="Активные магазины"
-                  value={count(s.tenants.active)}
-                  note={
-                    <>
-                      из {count(s.tenants.total)} · с диалогами за 7 дн.:{" "}
-                      {count(s.tenants.active_7d)} · новых: {count(s.current.new_tenants)}
-                    </>
-                  }
-                />
-              </dl>
+              <div className="panel p-5 sm:p-6">
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-5 lg:grid-cols-4 lg:gap-0 lg:divide-x lg:divide-line">
+                  <KpiCard
+                    label="Выручка"
+                    value={money(s.current.charged_kzt)}
+                    note={formatPeriodDelta(s.current.charged_kzt, s.previous.charged_kzt, days)}
+                  />
+                  <KpiCard
+                    label="Себестоимость"
+                    value={money(s.current.cost_kzt)}
+                    note={
+                      <>
+                        <span>{dollars(s.current.cost_usd)}</span>
+                        <span>
+                          {formatPeriodDelta(s.current.cost_kzt, s.previous.cost_kzt, days)}
+                        </span>
+                      </>
+                    }
+                  />
+                  <KpiCard
+                    label="Маржа"
+                    value={money(s.current.margin_kzt)}
+                    note={
+                      <>
+                        <span>{dollars(s.current.margin_usd)}</span>
+                        <span>
+                          {formatPeriodDelta(s.current.margin_kzt, s.previous.margin_kzt, days)}
+                        </span>
+                      </>
+                    }
+                  />
+                  <KpiCard
+                    label="Активные магазины"
+                    value={count(s.tenants.active)}
+                    note={
+                      <>
+                        <span>
+                          из {count(s.tenants.total)}, с диалогами за 7 дней:{" "}
+                          {count(s.tenants.active_7d)}
+                        </span>
+                        <span>новых: {count(s.current.new_tenants)}</span>
+                      </>
+                    }
+                  />
+                </dl>
 
-              <div className="grid grid-cols-2 gap-3 panel p-4 text-sm sm:grid-cols-4">
-                <div className="min-w-0">
-                  <p className="text-xs text-steel">Пополнения</p>
-                  <p className="mt-0.5 font-semibold tnum">{money(s.current.topups_kzt)}</p>
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs text-steel">Диалоги</p>
-                  <p className="mt-0.5 font-semibold tnum">{count(s.current.dialogs)}</p>
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs text-steel">Ответы бота</p>
-                  <p className="mt-0.5 font-semibold tnum">{count(s.current.bot_replies)}</p>
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs text-steel">Заявки</p>
-                  <p className="mt-0.5 font-semibold tnum">{count(s.current.leads)}</p>
-                </div>
+                <dl className="mt-6 grid grid-cols-2 gap-3 border-t border-line pt-4 text-sm sm:grid-cols-4 sm:gap-4">
+                  <Stat label="Пополнения" value={money(s.current.topups_kzt)} />
+                  <Stat label="Диалоги" value={count(s.current.dialogs)} />
+                  <Stat label="Ответы бота" value={count(s.current.bot_replies)} />
+                  <Stat label="Заявки" value={count(s.current.leads)} />
+                </dl>
               </div>
             </>
           )}
@@ -351,8 +359,8 @@ export function SummaryTab() {
                         </time>
                       </div>
                       <p className="mt-0.5 text-xs wrap-anywhere text-steel">
-                        {entry.tenant_name} · {who}
-                        {details ? ` · ${details}` : ""}
+                        {entry.tenant_name}, {who}
+                        {details ? `, ${details}` : ""}
                       </p>
                     </li>
                   );
@@ -378,7 +386,7 @@ export function SummaryTab() {
       </div>
 
       {selected?.action === "usage" && (
-        <Modal title={`Расход и маржа · ${selected.tenant.name}`} onClose={() => setSelected(null)}>
+        <Modal title={`${selected.tenant.name}: расход и маржа`} onClose={() => setSelected(null)}>
           <TenantUsage tenantId={selected.tenant.id} />
         </Modal>
       )}
