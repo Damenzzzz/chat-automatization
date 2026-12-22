@@ -198,3 +198,38 @@ async def test_stops_when_portal_says_there_is_no_next_page() -> None:
     found = await source(handler, page_size=2, max_pages=5).search(ask("бумага"))
     assert calls == 2
     assert len(found) == 4
+
+
+def test_deleted_lots_and_kazakh_only_fields() -> None:
+    assert parse_lot(lot(1, isDeleted=1)) is None
+    parsed = parse_lot(
+        lot(
+            2,
+            descriptionRu=None,
+            descriptionKz="Принтерге арналған қағаз",
+            customerNameRu="",
+            customerNameKz="Әкімдік",
+            RefBuyTradeMethods={"nameRu": "Открытый конкурс"},
+        )
+    )
+    assert parsed is not None
+    assert parsed.description == "Принтерге арналған қағаз"
+    assert parsed.customer_name == "Әкімдік"
+    assert parsed.method == "Открытый конкурс"
+
+
+async def test_pages_follow_last_id_from_page_info() -> None:
+    afters: list[Any] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        variables = json.loads(request.content)["variables"]
+        afters.append(variables.get("after"))
+        info = {"hasNextPage": len(afters) < 2, "lastId": 50}
+        return httpx.Response(
+            200, json={"data": {"Lots": [lot(len(afters))]}, "extensions": {"pageInfo": info}}
+        )
+
+    found = await source(handler, page_size=1).search(ask("бумага"))
+
+    assert afters == [None, 50]
+    assert [item.external_id for item in found] == ["1", "2"]
