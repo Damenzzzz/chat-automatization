@@ -42,7 +42,7 @@ export function DialogsChart({ days }: { days: Day[] }) {
         role="img"
         aria-label={`Диалоги по дням: всего ${dialogsWord(total)}. Таблица с числами ниже.`}
         onPointerLeave={() => setActive(null)}
-        className="flex h-40 items-end gap-0.5 border-b border-control"
+        className="flex h-40 items-end gap-0.5 border-b border-line"
       >
         {days.map((day, index) => (
           <div
@@ -53,7 +53,7 @@ export function DialogsChart({ days }: { days: Day[] }) {
           >
             <div
               className={cn(
-                "w-full max-w-10 rounded-t-sm transition-colors",
+                "w-full max-w-6 rounded-t-sm transition-colors",
                 index === active ? "bg-ink" : "bg-sky",
               )}
               style={{ height: day.dialogs ? `${Math.max(3, (day.dialogs / max) * 100)}%` : 0 }}
