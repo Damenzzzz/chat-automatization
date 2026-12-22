@@ -1,17 +1,18 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { NightScreen } from "@/components/ui/night-screen";
 
 export default function ErrorPage({ reset }: { reset: () => void }) {
   return (
-    <div className="flex min-h-[60svh] flex-col justify-center px-4 py-10 sm:px-8">
-      <h1 className="text-2xl">Страница не открылась</h1>
-      <p className="mt-1.5 mb-5 max-w-md text-steel">
-        Ваши данные в порядке. Попробуйте открыть страницу ещё раз.
+    <NightScreen
+      title="Страница не открылась"
+      action={<Button onClick={reset}>Попробовать снова</Button>}
+    >
+      <p>
+        Ваши данные в порядке, бот продолжает отвечать покупателям. Откройте страницу ещё раз, а
+        если не получится, обновите вкладку через минуту.
       </p>
-      <div>
-        <Button onClick={reset}>Попробовать снова</Button>
-      </div>
-    </div>
+    </NightScreen>
   );
 }
