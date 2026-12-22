@@ -1,6 +1,6 @@
 # Закупки (app/tenders)
 
-Решения — [ADR 0024](../../../../docs/adr/0024-tenders.md).
+Решения — [ADR 0025](../../../../docs/adr/0025-tenders.md).
 
 - `source.py`: протокол `TenderSource`, `GoszakupSource` (httpx, повтор на 429/5xx/таймаут, `MAX_PAGES`, 401/403 → `SourceAccessError`, `errors` GraphQL → `SourceError`). Токен — только `GOSZAKUP_TOKEN`; без него `get_source()` → `None`. Непроверенные по документации константы: `PORTAL_TZ`, `DATE_FORMATS`, `ANNOUNCE_URL`, `OPEN_LOT_STATUS_IDS`.
 - `sync.py`: `matches` (сумма, КАТО, минус-слова, срок) и `crawl` → upsert по `(tenant_id, source, external_id)`. Новое поле портала добавлять в `PORTAL_FIELDS`; поля человека (`stage`, цены, `note`, `checklist`, `analysis`) туда не класть.
