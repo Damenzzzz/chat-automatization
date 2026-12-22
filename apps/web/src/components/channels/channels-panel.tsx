@@ -1,7 +1,7 @@
 "use client";
 
 import { CircleAlert, CircleCheck, Clock } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import useSWR from "swr";
 
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,9 @@ import { Notice } from "@/components/ui/notice";
 import { FormError, LoadError, Loading } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
+
+import { ChannelBoard, sectionId } from "./channel-board";
+import { channelStates, type Kind } from "./channel-state";
 
 type Channel = Schemas["ChannelOut"];
 
@@ -64,6 +67,51 @@ const WHATSAPP_STEPS: { title: string; text: ReactNode }[] = [
     text: "Напишите на номер с другого телефона. Бот ответит, а диалог появится в кабинете.",
   },
 ];
+
+const TELEGRAM_STEPS = [
+  "Откройте @BotFather в Telegram и отправьте команду /newbot.",
+  "Придумайте имя и адрес бота. BotFather пришлёт токен — длинную строку с двоеточием.",
+  "Вставьте токен ниже и нажмите «Подключить». Остальное мы настроим сами.",
+];
+
+const WEB_STEPS = [
+  "Впишите адрес сайта и нажмите «Получить код».",
+  "Скопируйте строку кода и вставьте её на все страницы сайта перед закрывающим тегом body.",
+  "Откройте сайт: справа внизу появится чат. Напишите в него, чтобы проверить ответ бота.",
+];
+
+function Steps({ steps }: { steps: readonly string[] }) {
+  return (
+    <ol className="flex flex-col gap-2">
+      {steps.map((step, index) => (
+        <li key={step} className="flex gap-3 text-sm">
+          <span className="w-5 shrink-0 text-right font-semibold text-steel tnum">{index + 1}</span>
+          <span className="min-w-0 break-words">{step}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Reveal({
+  hidden,
+  summary,
+  children,
+}: {
+  hidden: boolean;
+  summary: string;
+  children: ReactNode;
+}) {
+  if (!hidden) return <>{children}</>;
+  return (
+    <details className="rounded-md bg-mist">
+      <summary className="flex min-h-11 cursor-pointer items-center px-3 text-sm font-medium">
+        {summary}
+      </summary>
+      <div className="flex flex-col gap-4 px-3 pb-3">{children}</div>
+    </details>
+  );
+}
 
 function PausedBadge({ label }: { label: string }) {
   return (
@@ -223,10 +271,13 @@ function DisconnectModal({
 function ChannelActions({
   channel,
   refresh,
+  check = false,
 }: {
   channel: Channel;
   refresh: () => Promise<unknown>;
+  check?: boolean;
 }) {
+  const checker = useCheck(channel, refresh);
   const [pausing, setPausing] = useState(false);
   const [pauseError, setPauseError] = useState<unknown>(null);
   const [modal, setModal] = useState<"rename" | "disconnect" | null>(null);
@@ -269,6 +320,7 @@ function ChannelActions({
         </p>
       )}
       <div className="flex flex-wrap gap-2">
+        {check && checker.button}
         <Button variant="secondary" loading={pausing} onClick={() => void togglePause()}>
           {channel.paused ? "Возобновить" : "Приостановить"}
         </Button>
@@ -294,6 +346,7 @@ function ChannelActions({
         </Button>
       </div>
       <FormError error={pauseError} />
+      {check && checker.result}
       {modal === "rename" && (
         <RenameModal channel={channel} onClose={() => setModal(null)} onSaved={refresh} />
       )}
@@ -309,18 +362,20 @@ function ChannelActions({
 }
 
 function ChannelBlock({
+  kind,
   title,
   status,
   description,
   children,
 }: {
+  kind: Kind;
   title: string;
   status: ReactNode;
   description: ReactNode;
   children?: ReactNode;
 }) {
   return (
-    <section className="mb-4 panel p-5 sm:p-6">
+    <section id={sectionId(kind)} className="mb-4 scroll-mt-4 panel p-5 sm:p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
         <h2 className="text-lg">{title}</h2>
         {status}
@@ -331,13 +386,7 @@ function ChannelBlock({
   );
 }
 
-function CheckButton({
-  channel,
-  onChecked,
-}: {
-  channel: Channel;
-  onChecked: () => Promise<unknown>;
-}) {
+function useCheck(channel: Channel, onChecked: () => Promise<unknown>) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Schemas["CheckOut"] | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -362,25 +411,27 @@ function CheckButton({
     }
   }
 
-  return (
-    <div className="flex flex-col gap-3">
-      <div>
-        <Button variant="secondary" loading={busy} onClick={() => void check()}>
-          Проверить подключение
-        </Button>
-      </div>
-      <FormError error={error} />
-      {result?.ok && (
-        <Notice kind="success">
-          Подключение работает{result.display_name ? `: ${result.display_name}` : ""}. Напишите на
-          этот канал с другого аккаунта, чтобы проверить ответ бота.
-        </Notice>
-      )}
-      {result && !result.ok && (
-        <Notice kind="error">Не удалось подключиться: {result.error}</Notice>
-      )}
-    </div>
-  );
+  return {
+    button: (
+      <Button variant="secondary" loading={busy} onClick={() => void check()}>
+        Проверить подключение
+      </Button>
+    ),
+    result: (
+      <>
+        <FormError error={error} />
+        {result?.ok && (
+          <Notice kind="success">
+            Подключение работает{result.display_name ? `: ${result.display_name}` : ""}. Напишите на
+            этот канал с другого аккаунта, чтобы проверить ответ бота.
+          </Notice>
+        )}
+        {result && !result.ok && (
+          <Notice kind="error">Не удалось подключиться: {result.error}</Notice>
+        )}
+      </>
+    ),
+  };
 }
 
 function TelegramBlock({
@@ -411,34 +462,40 @@ function TelegramBlock({
 
   return (
     <ChannelBlock
+      kind="telegram"
       title="Telegram"
       status={<Status channel={channel} />}
-      description="Создайте бота в @BotFather командой /newbot и вставьте токен, остальное мы настроим сами. Около 5 минут."
+      description={
+        channel
+          ? "Бот отвечает в Telegram от имени магазина."
+          : "Свой бот магазина в Telegram. Около 5 минут."
+      }
     >
       <div className="flex flex-col gap-4">
-        <form onSubmit={submit} className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <TextField
-            className="flex-1"
-            label={channel ? "Новый токен бота" : "Токен бота"}
-            placeholder="123456789:AAE..."
-            autoComplete="off"
-            spellCheck={false}
-            required
-            value={token}
-            onChange={(event) => setToken(event.target.value)}
-          />
-          <Button type="submit" loading={busy} disabled={!token.trim()}>
-            Подключить
-          </Button>
-        </form>
-        <FormError error={error} />
         {channel?.last_error && <Notice kind="error">{channel.last_error}</Notice>}
-        {channel && <CheckButton channel={channel} onChecked={refresh} />}
-        {channel && (
-          <div className="border-t border-line pt-4">
-            <ChannelActions channel={channel} refresh={refresh} />
-          </div>
-        )}
+        {channel && <ChannelActions channel={channel} refresh={refresh} check />}
+        {!channel && <Steps steps={TELEGRAM_STEPS} />}
+        <Reveal
+          hidden={Boolean(channel) && channel?.status !== "error"}
+          summary="Сменить токен бота"
+        >
+          <form onSubmit={submit} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <TextField
+              className="flex-1"
+              label={channel ? "Новый токен бота" : "Токен бота"}
+              placeholder="123456789:AAE..."
+              autoComplete="off"
+              spellCheck={false}
+              required
+              value={token}
+              onChange={(event) => setToken(event.target.value)}
+            />
+            <Button type="submit" loading={busy} disabled={!token.trim()}>
+              Подключить
+            </Button>
+          </form>
+          <FormError error={error} />
+        </Reveal>
       </div>
     </ChannelBlock>
   );
@@ -471,11 +528,13 @@ function WebBlock({ channels, refresh }: { channels: Channel[]; refresh: () => P
 
   return (
     <ChannelBlock
+      kind="web"
       title="Сайт"
       status={<Status channel={summary} />}
-      description="Чат появится на вашем сайте. Подойдут Tilda, WordPress и любой другой сайт, где можно вставить код. Около 5 минут."
+      description="Чат на вашем сайте. Подойдут Tilda, WordPress и любой другой сайт, где можно вставить код. Около 5 минут."
     >
       <div className="flex flex-col gap-5">
+        {channels.length === 0 && <Steps steps={WEB_STEPS} />}
         <form onSubmit={submit} className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <TextField
             className="flex-1"
@@ -493,7 +552,7 @@ function WebBlock({ channels, refresh }: { channels: Channel[]; refresh: () => P
         </form>
         <FormError error={error} />
         {channels.map((channel) => (
-          <div key={channel.id} className="flex flex-col gap-3 rounded-md border border-line p-4">
+          <div key={channel.id} className="flex flex-col gap-3 border-t border-line pt-4">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <p className="font-medium break-words">{channel.name || channel.domain}</p>
               <Status channel={channel} />
@@ -554,6 +613,7 @@ function WhatsAppBlock({
 
   return (
     <ChannelBlock
+      kind="whatsapp"
       title="WhatsApp"
       status={<Status channel={channel} />}
       description="Подключается через ваше приложение Meta, 30–60 минут. Счета Meta за сообщения приходят вам напрямую."
@@ -563,85 +623,91 @@ function WhatsAppBlock({
           С 1 октября 2026 ответы в окне 24 часов бесплатны только до 1 000 в месяц на номер, дальше
           каждое сообщение платное. Без карты в WhatsApp Manager доставка может остановиться.
         </Notice>
-        <details className="rounded-md border border-line">
-          <summary className="flex min-h-11 items-center px-3 text-sm font-medium">
-            Пошаговая инструкция, 12 шагов
-          </summary>
-          <ol className="flex flex-col gap-3 border-t border-line px-3 py-3">
-            {WHATSAPP_STEPS.map((step, index) => (
-              <li key={step.title} className="flex gap-3 text-sm">
-                <span className="w-5 shrink-0 text-right text-steel tnum">{index + 1}.</span>
-                <div className="min-w-0 flex-1 break-words">
-                  <p className="font-medium">{step.title}</p>
-                  <p className="text-steel">{step.text}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-        </details>
-        <form onSubmit={submit} className="flex flex-col gap-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <TextField
-              label="Phone number ID"
-              inputMode="numeric"
-              pattern="\d{5,32}"
-              required
-              autoComplete="off"
-              value={form.phone_number_id}
-              onChange={set("phone_number_id")}
-            />
-            <TextField
-              label="WhatsApp Business Account ID"
-              inputMode="numeric"
-              pattern="\d{5,32}"
-              required
-              autoComplete="off"
-              value={form.waba_id}
-              onChange={set("waba_id")}
-            />
-            <TextField
-              label="Постоянный токен"
-              type="password"
-              required
-              minLength={20}
-              autoComplete="off"
-              value={form.access_token}
-              onChange={set("access_token")}
-            />
-            <TextField
-              label="App Secret"
-              type="password"
-              required
-              minLength={16}
-              autoComplete="off"
-              value={form.app_secret}
-              onChange={set("app_secret")}
-            />
-          </div>
-          <FormError error={error} />
-          {saved && (
-            <Notice kind="success">Ключи сохранены и зашифрованы. Теперь настройте вебхук.</Notice>
-          )}
-          <div>
-            <Button type="submit" loading={busy}>
-              Сохранить ключи
-            </Button>
-          </div>
-        </form>
-        {channel?.webhook_url && (
-          <div className="flex flex-col gap-4 border-t border-line pt-5">
-            <CopyRow label="Callback URL" value={channel.webhook_url} />
-            {channel.verify_token && (
-              <CopyRow label="Verify token" value={channel.verify_token} secret />
+        {channel?.last_error && <Notice kind="error">{channel.last_error}</Notice>}
+        {channel && <ChannelActions channel={channel} refresh={refresh} check />}
+        <Reveal
+          hidden={Boolean(channel) && channel?.status !== "error"}
+          summary="Обновить ключи Meta"
+        >
+          <details className="group rounded-md bg-mist">
+            <summary className="flex min-h-11 cursor-pointer items-center px-3 text-sm font-medium">
+              Пошаговая инструкция, {WHATSAPP_STEPS.length} шагов
+            </summary>
+            <ol className="flex flex-col gap-3 px-3 pb-3">
+              {WHATSAPP_STEPS.map((step, index) => (
+                <li key={step.title} className="flex gap-3 text-sm">
+                  <span className="w-5 shrink-0 text-right font-semibold text-steel tnum">
+                    {index + 1}
+                  </span>
+                  <div className="min-w-0 flex-1 break-words">
+                    <p className="font-medium">{step.title}</p>
+                    <p className="text-steel">{step.text}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </details>
+          <form onSubmit={submit} className="flex flex-col gap-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <TextField
+                label="Phone number ID"
+                inputMode="numeric"
+                pattern="\d{5,32}"
+                required
+                autoComplete="off"
+                value={form.phone_number_id}
+                onChange={set("phone_number_id")}
+              />
+              <TextField
+                label="WhatsApp Business Account ID"
+                inputMode="numeric"
+                pattern="\d{5,32}"
+                required
+                autoComplete="off"
+                value={form.waba_id}
+                onChange={set("waba_id")}
+              />
+              <TextField
+                label="Постоянный токен"
+                type="password"
+                required
+                minLength={20}
+                autoComplete="off"
+                value={form.access_token}
+                onChange={set("access_token")}
+              />
+              <TextField
+                label="App Secret"
+                type="password"
+                required
+                minLength={16}
+                autoComplete="off"
+                value={form.app_secret}
+                onChange={set("app_secret")}
+              />
+            </div>
+            <FormError error={error} />
+            {saved && (
+              <Notice kind="success">
+                Ключи сохранены и зашифрованы. Теперь настройте вебхук.
+              </Notice>
             )}
-            {channel.last_error && <Notice kind="error">{channel.last_error}</Notice>}
-            <CheckButton channel={channel} onChecked={refresh} />
-          </div>
-        )}
-        {channel && (
-          <div className="border-t border-line pt-4">
-            <ChannelActions channel={channel} refresh={refresh} />
-          </div>
+            <div>
+              <Button type="submit" loading={busy}>
+                Сохранить ключи
+              </Button>
+            </div>
+          </form>
+        </Reveal>
+        {channel?.webhook_url && (
+          <Reveal hidden={channel.status === "active"} summary="Адрес вебхука для Meta">
+            <div className="flex flex-col gap-4">
+              <CopyRow label="Callback URL" value={channel.webhook_url} />
+              {channel.verify_token && (
+                <CopyRow label="Verify token" value={channel.verify_token} secret />
+              )}
+            </div>
+          </Reveal>
         )}
       </div>
     </ChannelBlock>
@@ -654,16 +720,26 @@ export function ChannelsPanel() {
   if (error || !data) return <LoadError error={error} retry={() => void mutate()} />;
   const refresh = () => mutate();
   const latest = (type: string) => data.filter((channel) => channel.type === type).at(-1);
-  return (
-    <div>
-      <TelegramBlock channel={latest("telegram")} refresh={refresh} />
-      <WebBlock channels={data.filter((channel) => channel.type === "web")} refresh={refresh} />
-      <WhatsAppBlock channel={latest("whatsapp")} refresh={refresh} />
+  const states = channelStates(data);
+  const blocks: Record<Kind, ReactNode> = {
+    telegram: <TelegramBlock channel={latest("telegram")} refresh={refresh} />,
+    web: <WebBlock channels={data.filter((channel) => channel.type === "web")} refresh={refresh} />,
+    whatsapp: <WhatsAppBlock channel={latest("whatsapp")} refresh={refresh} />,
+    instagram: (
       <ChannelBlock
+        kind="instagram"
         title="Instagram"
         status={<p className="text-sm text-steel">Скоро</p>}
         description="Вход через Instagram появится, когда Meta одобрит наше приложение. Нужен будет профессиональный аккаунт."
       />
+    ),
+  };
+  return (
+    <div>
+      <ChannelBoard states={states} />
+      {states.map((state) => (
+        <Fragment key={state.kind}>{blocks[state.kind]}</Fragment>
+      ))}
     </div>
   );
 }

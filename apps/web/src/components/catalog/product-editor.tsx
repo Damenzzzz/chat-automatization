@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { TextField } from "@/components/ui/field";
@@ -32,6 +32,11 @@ export function ProductEditor({
   const [stockError, setStockError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"save" | "remove" | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const form = useRef<HTMLFormElement>(null);
+
+  useEffect(() => {
+    form.current?.querySelector("input")?.focus();
+  }, []);
 
   async function send(body: Schemas["ProductPatch"], kind: "save" | "remove") {
     setBusy(kind);
@@ -52,6 +57,13 @@ export function ProductEditor({
 
   return (
     <form
+      ref={form}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && busy === null) {
+          event.preventDefault();
+          onCancel();
+        }
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         const parsedPrice = parseNumber(price);
@@ -63,7 +75,7 @@ export function ProductEditor({
       }}
       className="flex flex-col gap-3 rounded-lg bg-mist p-3"
     >
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-2 gap-3 sm:max-w-md">
         <TextField
           label="Цена, ₸"
           inputMode="numeric"
@@ -90,7 +102,7 @@ export function ProductEditor({
         />
       </div>
       <p className="text-sm text-steel">
-        Бот сразу начнёт называть новую цену и остаток. Пустое поле — «не указано».
+        Бот сразу назовёт новую цену и остаток. Пустое поле — «не указано», Esc — отмена.
       </p>
       <FormError error={error} />
       <div className="flex flex-wrap gap-2">

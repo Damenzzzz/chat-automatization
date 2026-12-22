@@ -62,7 +62,7 @@ export function hourLabel(hour: number): string {
 }
 
 /** Когда сервис срабатывает — одной строкой, из его настроек. */
-export function schedule(item: Automation): string {
+export function schedule(item: Automation): string | null {
   switch (item.kind) {
     case "digest": {
       const settings = item.settings as DigestSettings;
@@ -88,5 +88,7 @@ export function schedule(item: Automation): string {
       ].filter(Boolean);
       return times.length > 0 ? times.join(" и ") : "время не выбрано";
     }
+    default:
+      return null;
   }
 }

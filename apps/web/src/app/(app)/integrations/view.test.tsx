@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type Schemas } from "@/lib/api/client";
 
-import { IntegrationsView } from "./view";
+import { IntegrationsView, webhookState } from "./view";
 
 const { access } = vi.hoisted(() => ({ access: { owner: true, demo: false } }));
 
@@ -101,13 +101,13 @@ describe("Интеграции", () => {
     vi.mocked(api.POST).mockResolvedValue(ok({ status_code: 204, success: true, failure: null }));
     mount();
 
-    const journal = await screen.findByRole("list");
+    const journal = await screen.findByRole("list", { name: "Журнал доставок" });
     expect(within(journal).getByText("Изменение статуса")).toBeVisible();
-    expect(within(journal).getByText("Не доставлено · код 503")).toBeVisible();
+    expect(within(journal).getByText("Не доставлено, код 503")).toBeVisible();
     expect(within(journal).getByText(/10:30/)).toHaveAttribute("dateTime", "2026-12-21T10:30:00Z");
-    await user.click(await screen.findByRole("button", { name: "Проверить" }));
+    await user.click(await screen.findByRole("button", { name: "Отправить проверку" }));
     expect(api.POST).toHaveBeenCalledWith("/integrations/webhook/test");
-    expect(await screen.findByText("Доставлено · код 204")).toBeVisible();
+    expect(await screen.findByText("Доставлено, код 204")).toBeVisible();
   });
 
   it("просит подтверждение перед выпуском нового секрета и удалением", async () => {
@@ -141,10 +141,11 @@ describe("Интеграции", () => {
     expect(screen.queryByText(secret)).toBeNull();
   });
 
-  it("скрывает раздел для менеджера", () => {
+  it("скрывает раздел для менеджера и объясняет почему", () => {
     access.owner = false;
     mount();
-    expect(screen.queryByText("Вебхук о заявках")).toBeNull();
+    expect(screen.queryByText("Заявки в вашу CRM")).toBeNull();
+    expect(screen.getByText("Интеграции настраивает владелец магазина")).toBeInTheDocument();
     expect(api.GET).not.toHaveBeenCalled();
   });
 
@@ -153,5 +154,27 @@ describe("Интеграции", () => {
     mount();
     expect(await screen.findByLabelText("Адрес вебхука")).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Сохранить" })).toBeNull();
+  });
+
+  it("называет состояние вебхука простыми словами", () => {
+    const base = {
+      id: "w",
+      url: "https://crm.example/hook",
+      events: ["lead.created" as const],
+      is_active: true,
+      consecutive_failures: 0,
+      last_delivery_at: null,
+      last_success: null,
+    };
+    expect(webhookState(null).text).toBe("Не настроен");
+    expect(webhookState({ ...base, is_active: false }).text).toBe("Выключен");
+    expect(webhookState(base).text).toBe("Сохранён, доставок ещё не было");
+    expect(webhookState({ ...base, last_success: false, consecutive_failures: 3 })).toEqual({
+      tone: "error",
+      text: "Не доставляется: 3 раза подряд",
+    });
+    expect(
+      webhookState({ ...base, last_success: true, last_delivery_at: "2026-12-21T10:30:00Z" }).tone,
+    ).toBe("ok");
   });
 });
