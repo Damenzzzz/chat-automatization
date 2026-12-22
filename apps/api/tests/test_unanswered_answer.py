@@ -8,7 +8,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.agent.understand import Understanding
 from app.catalog.reindex import reindex_tenant
-from app.db.session import tenant_session
 from app.llm.fake import FakeLLM
 from app.search import search_kb
 from tests.agent_helpers import make_agent, make_conversation
@@ -57,8 +56,7 @@ async def test_answer_becomes_searchable_knowledge(
     assert row.resolved_at is not None
     assert ("reindex_embeddings", (str(owner),)) in queue.jobs
 
-    async with tenant_session(owner) as session:
-        found = await search_kb(session, "оплата Kaspi Red", record=False)
+    found = await search_kb(owner, "оплата Kaspi Red", record=False)
     assert [hit.text for hit in found.items] == [ANSWER]
     assert found.items[0].title == QUESTION
     assert found.items[0].source == "unanswered"
@@ -89,8 +87,7 @@ async def test_answer_is_indexed_for_vector_search(
     assert stats.kb_chunks == 1
     assert await stale() == (False, True)
     ml = FakeML()
-    async with tenant_session(owner) as session:
-        found = await search_kb(session, "Kaspi Red букет", ml=ml, record=False)
+    found = await search_kb(owner, "Kaspi Red букет", ml=ml, record=False)
     assert found.items[0].id == uuid.UUID(chunk_id)
 
 

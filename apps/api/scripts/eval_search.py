@@ -122,13 +122,12 @@ async def run(
     latency: list[float] = []
     for i, item in enumerate(queries, start=1):
         got["vector"].append(await vector_skus(tenant_id, item["query"]))
-        async with tenant_session(tenant_id) as session:
-            hybrid = await search_products(
-                session, item["query"], limit=10, use_reranker=False, record=False
-            )
-            started = time.perf_counter()
-            full = await search_products(session, item["query"], limit=10, record=False)
-            latency.append((time.perf_counter() - started) * 1000)
+        hybrid = await search_products(
+            tenant_id, item["query"], limit=10, use_reranker=False, record=False
+        )
+        started = time.perf_counter()
+        full = await search_products(tenant_id, item["query"], limit=10, record=False)
+        latency.append((time.perf_counter() - started) * 1000)
         got["hybrid"].append([h.sku or "" for h in hybrid.items])
         got["hybrid+rerank"].append([h.sku or "" for h in full.items])
         print(f"\r{i}/{len(queries)}", end="", flush=True)

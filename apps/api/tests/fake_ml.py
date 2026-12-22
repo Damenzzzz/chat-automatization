@@ -6,9 +6,11 @@ from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.pool import QueuePool
 
 from app.catalog.embedding_text import product_text
 from app.catalog.normalize import name_hash
+from app.db.session import get_engine
 from app.search.candidates import vector_literal
 
 WORD = re.compile(r"\w+")
@@ -63,6 +65,25 @@ class FakeML:
         self.reranked.append(documents)
         q = set(_features(query))
         return [len(q & set(_features(d))) / (len(q) or 1) for d in documents]
+
+
+class PoolTrackingML(FakeML):
+    def __init__(self) -> None:
+        super().__init__()
+        self.connections: list[tuple[str, int]] = []
+
+    def measure(self, method: str) -> None:
+        pool = get_engine().pool
+        assert isinstance(pool, QueuePool)
+        self.connections.append((method, pool.checkedout()))
+
+    async def embed(self, texts: list[str], kind: Any) -> list[list[float]]:
+        self.measure("embed")
+        return await super().embed(texts, kind)
+
+    async def rerank(self, query: str, documents: list[str]) -> list[float]:
+        self.measure("rerank")
+        return await super().rerank(query, documents)
 
 
 async def make_shop(

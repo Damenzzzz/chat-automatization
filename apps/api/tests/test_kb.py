@@ -7,7 +7,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.catalog.reindex import reindex_tenant
 from app.core.config import get_settings
-from app.db.session import tenant_session
 from app.search import search_kb
 from tests.conftest import FakeSender, RecordingQueue, create_user, login
 from tests.fake_ml import FakeML
@@ -201,8 +200,7 @@ async def test_patch_updates_text_and_reindexes_for_search(
     stats = await reindex_tenant(owner, FakeML())
     assert stats.kb_chunks == 1
 
-    async with tenant_session(owner) as session:
-        found = await search_kb(session, "СДЭК доставка Астана", ml=FakeML(), record=False)
+    found = await search_kb(owner, "СДЭК доставка Астана", ml=FakeML(), record=False)
     assert found.items
     assert found.items[0].id == uuid.UUID(chunk_id)
     assert found.items[0].text == "Отправляем СДЭКом в Астану за 3 дня."
