@@ -47,7 +47,7 @@ export function hourLabel(hour: number): string {
 }
 
 /** Когда сервис срабатывает — одной строкой, из его настроек. */
-export function schedule(item: Automation): string {
+export function schedule(item: Automation): string | null {
   switch (item.kind) {
     case "digest": {
       const settings = item.settings as DigestSettings;
@@ -65,5 +65,7 @@ export function schedule(item: Automation): string {
       return `через ${(item.settings as LeadReminderSettings).hours} ч без ответа и по сроку заявки`;
     case "tenders":
       return `раз в час, о сроке — за ${(item.settings as TenderSettings).remind_days} дн.`;
+    default:
+      return null;
   }
 }

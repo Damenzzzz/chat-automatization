@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Zap } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { useSWRConfig } from "swr";
@@ -17,7 +17,7 @@ import { BOT, ICONS, schedule, type Automation, type Kind } from "./catalog";
 import { ServicePanel } from "./service-panel";
 import { Toggle } from "./toggle";
 
-export const FOR_CUSTOMER: (Kind | typeof BOT)[] = [BOT, "followup"];
+export const FOR_CUSTOMER: string[] = [BOT, "followup", "booking_reminders"];
 
 function Row({
   icon: Icon,
@@ -110,15 +110,18 @@ export function AutomationRow({
 
   return (
     <Row
-      icon={ICONS[item.kind]}
+      icon={ICONS[item.kind as Kind] ?? Zap}
       title={item.title}
       text={item.description}
       when={
         <>
-          {item.enabled ? "Срабатывает" : "Когда включите, будет срабатывать"} {schedule(item)}.
-          {item.last_run_at ? ` Последний раз ${whenShort(item.last_run_at)}.` : ""}
+          {schedule(item) &&
+            `${item.enabled ? "Срабатывает" : "Когда включите, будет срабатывать"} ${schedule(item)}.`}
+          {item.last_run_at
+            ? ` Последний раз ${whenShort(item.last_run_at).replace(/\.?$/, ".")}`
+            : ""}
           {item.pending > 0 && (
-            <span className="ml-2 inline-flex rounded-full bg-sun-soft px-2 py-0.5 font-medium text-ink tnum">
+            <span className="mt-1.5 flex w-fit rounded-full bg-sun-soft px-2 py-0.5 font-medium text-ink tnum">
               Ждут решения: {item.pending}
             </span>
           )}
