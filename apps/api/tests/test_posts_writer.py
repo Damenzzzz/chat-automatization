@@ -14,6 +14,11 @@ from app.posts.writer import PlanIdea, PlanOut, PostTextOut, clean_hashtags, pla
 from tests.conftest import create_user
 
 
+def test_constitution_day_moved_to_march() -> None:
+    assert holidays_between(date(2027, 3, 15), 1) == [(date(2027, 3, 15), "День Конституции")]
+    assert holidays_between(date(2027, 8, 30), 1) == []
+
+
 def test_holidays_between_covers_nauryz_and_new_year() -> None:
     nauryz = holidays_between(date(2027, 3, 20), 7)
     assert [title for _, title in nauryz] == ["Наурыз мейрамы"] * 3

@@ -73,6 +73,7 @@ make prod-up            # сервер: infra/docker-compose.prod.yml, пере�
 | Закупки: госзакупки, лоты, разбор | [apps/api/app/tenders/CLAUDE.md](apps/api/app/tenders/CLAUDE.md) |
 | Запись на услуги: мастера, окна, правила | [apps/api/app/booking/CLAUDE.md](apps/api/app/booking/CLAUDE.md) |
 | Рассылки: аудитория, отправка, отказ | [apps/api/app/marketing/CLAUDE.md](apps/api/app/marketing/CLAUDE.md) |
+| Посты: план, карточки, публикация | [apps/api/app/posts/CLAUDE.md](apps/api/app/posts/CLAUDE.md) |
 | ML-сервис: эмбеддинги, реранкер, whisper | [apps/ml/CLAUDE.md](apps/ml/CLAUDE.md) |
 | Кабинет и лендинг | [apps/web/CLAUDE.md](apps/web/CLAUDE.md) |
 
