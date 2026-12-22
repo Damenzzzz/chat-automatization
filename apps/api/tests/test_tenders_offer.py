@@ -248,3 +248,24 @@ async def test_results_summary_board_and_export(
     titles = {row[3] for row in rows[1:]}
     assert "'=HYPERLINK(1)" in titles
     assert any(row[11] == 450_000 for row in rows[1:])
+
+
+async def test_lots_filtered_by_deadline_window(
+    client: AsyncClient, owner: uuid.UUID, owner_engine: AsyncEngine
+) -> None:
+    start = datetime(2027, 1, 1, tzinfo=UTC)
+    inside = await make_tender(owner_engine, owner, deadline_at=start + timedelta(days=3))
+    await make_tender(owner_engine, owner, deadline_at=start + timedelta(days=40))
+    await make_tender(owner_engine, owner, deadline_at=start + timedelta(days=4), stage="skipped")
+
+    page = await client.get(
+        "/tenders",
+        params={
+            "deadline_from": start.isoformat(),
+            "deadline_to": (start + timedelta(days=31)).isoformat(),
+            "open_only": "true",
+            "sort": "deadline",
+        },
+    )
+
+    assert [item["id"] for item in page.json()["items"]] == [str(inside)]

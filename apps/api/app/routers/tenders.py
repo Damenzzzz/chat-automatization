@@ -42,6 +42,7 @@ PRODUCT_MATCHES = 5
 # Общий порог поиска мягкий: он рассчитан на покупателя. Здесь чужой товар только мешает.
 PRODUCT_MIN_SCORE = 0.01
 DECIDED = ("won", "lost")
+OPEN_STAGES = ("new", "watching", "preparing", "submitted")
 
 Word = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=100)]
 Region = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\d{2,9}$")]
@@ -458,6 +459,9 @@ async def list_tenders(
     q: Annotated[str | None, Query(max_length=100)] = None,
     search_id: uuid.UUID | None = None,
     sort: Sort = "new",
+    deadline_from: AwareDatetime | None = None,
+    deadline_to: AwareDatetime | None = None,
+    open_only: bool = False,
     limit_: Annotated[int, Query(alias="limit", ge=1, le=100)] = 30,
     offset: Annotated[int, Query(ge=0, le=10_000)] = 0,
 ) -> TenderList:
@@ -466,6 +470,12 @@ async def list_tenders(
         conditions.append(Tender.stage == stage)
     if search_id:
         conditions.append(Tender.search_id == search_id)
+    if deadline_from:
+        conditions.append(Tender.deadline_at >= deadline_from)
+    if deadline_to:
+        conditions.append(Tender.deadline_at < deadline_to)
+    if open_only:
+        conditions.append(Tender.stage.in_(OPEN_STAGES))
     if q and q.strip():
         pattern = like_pattern(q.strip())
         conditions.append(
