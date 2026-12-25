@@ -9,6 +9,8 @@ const baseLead: LeadRow = {
   id: "lead-1",
   number: "101",
   conversation_id: "conv-1",
+  customer_id: null,
+  appointment_id: null,
   channel: "whatsapp",
   status: "in_progress",
   cancel_reason: null,

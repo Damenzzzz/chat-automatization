@@ -57,6 +57,7 @@ function visit(start: string, end: string, overrides: Partial<Appointment> = {})
     created_by: "bot",
     conversation_id: null,
     lead_id: null,
+    customer_id: null,
     ...overrides,
   };
 }
