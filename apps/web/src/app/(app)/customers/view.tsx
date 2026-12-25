@@ -15,6 +15,7 @@ import { Empty, FormError, LoadError, Loading, Page, PageHeader } from "@/compon
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { count, money, plural, whenShort } from "@/lib/format";
+import { useRecordParam } from "@/lib/record-param";
 import { cn } from "@/lib/utils";
 
 type Row = Schemas["CustomerRow"];
@@ -29,10 +30,11 @@ function readFilters(params: URLSearchParams): Filters {
   };
 }
 
-function toQuery(filters: Filters): string {
+function toQuery(filters: Filters, id?: string | null): string {
   const params = new URLSearchParams();
   if (filters.q) params.set("q", filters.q);
   if (filters.tag) params.set("tag", filters.tag);
+  if (id) params.set("id", id);
   return params.toString();
 }
 
@@ -281,7 +283,8 @@ export function CustomersView() {
   const filters = readFilters(params);
   const query = toQuery(filters);
   const [input, setInput] = useState(filters.q);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const record = useRecordParam();
+  const activeId = record.id;
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const lastTrigger = useRef<HTMLButtonElement | null>(null);
 
@@ -314,7 +317,7 @@ export function CustomersView() {
   );
 
   function go(next: Filters, replace = false) {
-    const target = toQuery(next);
+    const target = toQuery(next, activeId);
     const href = target ? `/customers?${target}` : "/customers";
     if (replace) router.replace(href);
     else router.push(href);
@@ -328,11 +331,11 @@ export function CustomersView() {
 
   function openCustomer(id: string, trigger: HTMLButtonElement) {
     lastTrigger.current = trigger;
-    setActiveId(id);
+    if (id !== activeId) record.open(id);
   }
 
   function closeCustomer() {
-    setActiveId(null);
+    record.close();
     lastTrigger.current?.focus();
     lastTrigger.current = null;
   }
