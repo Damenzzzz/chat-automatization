@@ -1,6 +1,15 @@
 "use client";
 
-import { ArrowLeft, Mic, Package, SendHorizontal, Sparkles, TriangleAlert } from "lucide-react";
+import {
+  ArrowLeft,
+  CalendarClock,
+  Mic,
+  Package,
+  SendHorizontal,
+  ShoppingBag,
+  Sparkles,
+  TriangleAlert,
+} from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import useSWR, { useSWRConfig } from "swr";
@@ -14,7 +23,8 @@ import { unwrap } from "@/lib/api/errors";
 import { isMissing } from "@/lib/record-param";
 import { useSession } from "@/components/shell/session";
 import { memberLabel, useTeam } from "@/components/shop/team";
-import { clock, money, shortDay } from "@/lib/format";
+import { STATUS_LABELS, type Status } from "@/components/schedule/layout";
+import { clock, fullDate, money, shortDay } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { CHANNEL_NAMES, customerName, LEAD_STATUS, PAUSED } from "./labels";
@@ -323,8 +333,57 @@ function LeadsPanel({ detail }: { detail: Detail }) {
   return (
     <div className="flex flex-col gap-6">
       {detail.leads.map((lead) => (
-        <LeadCard key={lead.id} lead={lead} />
+        <div key={lead.id} className="flex flex-col gap-2">
+          <LeadCard lead={lead} />
+          <div className="flex flex-wrap gap-x-4">
+            <Link
+              href={`/leads?id=${lead.id}`}
+              className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-sky-deep underline-offset-2 hover:underline sm:min-h-10"
+            >
+              <ShoppingBag className="size-4" aria-hidden />
+              Заявка № {lead.number}
+            </Link>
+            {lead.appointment_id && (
+              <Link
+                href={`/schedule?id=${lead.appointment_id}`}
+                className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-sky-deep underline-offset-2 hover:underline sm:min-h-10"
+              >
+                <CalendarClock className="size-4" aria-hidden />
+                Визит по заявке
+              </Link>
+            )}
+          </div>
+        </div>
       ))}
+    </div>
+  );
+}
+
+function VisitsPanel({ detail }: { detail: Detail }) {
+  if (!detail.appointments.length) return null;
+  return (
+    <div>
+      <h2 className="mb-2 text-lg">Визиты</h2>
+      <ul className="-mx-2 flex flex-col">
+        {detail.appointments.map((visit) => (
+          <li key={visit.id}>
+            <Link
+              href={`/schedule?id=${visit.id}`}
+              className="flex min-h-11 flex-col justify-center rounded-md px-2 py-2 text-sm hover:bg-mist"
+            >
+              <span className="font-medium wrap-anywhere">
+                {visit.service_name ?? "Визит"}, {visit.staff_name}
+              </span>
+              <span className="text-xs text-steel tnum">
+                {fullDate(visit.starts_at)}
+                {STATUS_LABELS[visit.status as Status]
+                  ? `, ${STATUS_LABELS[visit.status as Status].toLowerCase()}`
+                  : ""}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -508,6 +567,7 @@ export function Thread({ id }: { id: string }) {
               onSaved={() => void mutate()}
             />
             <LeadsPanel detail={data} />
+            <VisitsPanel detail={data} />
           </div>
         </details>
         <Messages detail={data} />
@@ -526,10 +586,11 @@ export function Thread({ id }: { id: string }) {
         <CustomerCard conversationId={id} customer={data.customer} onSaved={() => void mutate()} />
         {lead && (
           <div>
-            <h2 className="mb-3 text-lg">Заявка</h2>
+            <h2 className="mb-3 text-lg">{data.leads.length > 1 ? "Заявки" : "Заявка"}</h2>
             <LeadsPanel detail={data} />
           </div>
         )}
+        <VisitsPanel detail={data} />
       </aside>
     </div>
   );
