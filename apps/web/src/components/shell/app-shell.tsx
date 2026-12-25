@@ -1,7 +1,7 @@
 "use client";
 
 import { Ellipsis, LogOut, Pause, Play, Search, X } from "lucide-react";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import useSWR, { SWRConfig } from "swr";
@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 
 import { useAttention } from "./attention";
 import { CommandPalette, openPalette } from "./command-palette";
+import { useContentScroll } from "./content-scroll";
 import { InboxStream } from "./inbox-stream";
 import { DAILY_TABS, visibleNavGroups } from "./nav";
 import { SessionProvider, useSession } from "./session";
@@ -124,6 +125,18 @@ async function logout() {
   window.location.href = "/login";
 }
 
+/** Раздел ещё открывается: нажатие видно сразу, а не когда страница загрузится. */
+function Opening() {
+  const { pending } = useLinkStatus();
+  if (!pending) return null;
+  return (
+    <span
+      aria-hidden
+      className="pointer-events-none absolute inset-0 animate-pulse rounded-md bg-frame-hover ring-1 ring-frame-line"
+    />
+  );
+}
+
 function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const waiting = useWaiting();
@@ -174,12 +187,13 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
                         onClick={onNavigate}
                         aria-current={active ? "page" : undefined}
                         className={cn(
-                          "flex min-h-11 scroll-my-8 items-center gap-3 rounded-md px-3 text-sm transition-colors sm:min-h-10 lg:min-h-8.5",
+                          "group relative flex min-h-11 scroll-my-8 items-center gap-3 rounded-md px-3 text-sm transition-colors sm:min-h-10 lg:min-h-8.5",
                           active
                             ? "bg-paper font-semibold text-ink [&>svg]:text-sky-deep"
                             : "text-frame-ink hover:bg-frame-hover",
                         )}
                       >
+                        <Opening />
                         <Icon className="size-4 shrink-0" aria-hidden />
                         <span className="flex-1">{label}</span>
                         {href === "/dialogs" && <Badge value={waiting} label="Ждут ответа" />}
@@ -408,6 +422,7 @@ function Frame({ children }: { children: ReactNode }) {
   const waiting = useWaitingCount();
   useTitleCounter(waiting ?? 0);
   useAttention(waiting);
+  const content = useContentScroll();
   return (
     <div
       data-sky={dark ? "night" : "day"}
@@ -434,6 +449,8 @@ function Frame({ children }: { children: ReactNode }) {
       </aside>
       <MobileHeader dark={dark} />
       <div
+        ref={content}
+        data-page-scroll
         className={cn(
           "flex min-w-0 flex-col bg-canvas max-lg:min-h-[calc(100svh-3.5rem)] lg:h-svh lg:overflow-y-auto lg:rounded-l-xl",
           pathname !== "/dialogs" && "max-lg:pb-16",
