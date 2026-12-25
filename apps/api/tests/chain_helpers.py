@@ -92,3 +92,32 @@ async def insert_step(
             {"t": tenant_id, "chain": chain, "step": step, **row},
         )
     return step_id
+
+
+async def chain_steps(
+    engine: AsyncEngine, tenant_id: uuid.UUID, chain: str | None = None
+) -> list[Any]:
+    async with engine.connect() as conn:
+        rows = await conn.execute(
+            text(
+                "SELECT * FROM chain_steps WHERE tenant_id = :t"
+                " AND (CAST(:c AS text) IS NULL OR chain = :c) ORDER BY due_at, step"
+            ),
+            {"t": tenant_id, "c": chain},
+        )
+        return list(rows)
+
+
+async def enable_chain(
+    engine: AsyncEngine, tenant_id: uuid.UUID, kind: str, **settings: Any
+) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO chains (tenant_id, kind, enabled, settings)"
+                " VALUES (:t, :k, true, cast(:s AS jsonb))"
+                " ON CONFLICT (tenant_id, kind) DO UPDATE SET enabled = true,"
+                " settings = excluded.settings"
+            ),
+            {"t": tenant_id, "k": kind, "s": json.dumps(settings)},
+        )
