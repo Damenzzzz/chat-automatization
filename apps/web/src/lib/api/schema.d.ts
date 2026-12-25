@@ -2799,6 +2799,8 @@ export interface components {
             customer_phone?: string | null;
             /** Note */
             note?: string | null;
+            /** Customer Id */
+            customer_id?: string | null;
         };
         /** AppointmentOut */
         AppointmentOut: {

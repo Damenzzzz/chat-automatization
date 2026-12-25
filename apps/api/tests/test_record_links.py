@@ -146,3 +146,28 @@ async def test_product_by_id_hides_removed(
     assert gone.status_code == 404
     assert gone.json()["detail"] == "product_not_found"
     assert (await client.get("/products/export")).status_code == 200
+
+
+async def test_manager_books_visit_for_customer(
+    client: AsyncClient, owner: uuid.UUID, owner_engine: AsyncEngine
+) -> None:
+    customer = await _customer(owner_engine, owner, name="Айгерим")
+    await _conversation(owner_engine, owner, customer)
+    staff = await make_staff(owner_engine, owner, "Дана")
+    day = (datetime.now(UTC) + timedelta(days=3)).date().isoformat()
+    body = {"staff_id": str(staff), "day": day, "start": "12:00", "customer_id": str(customer)}
+
+    created = await client.post("/booking/appointments", json=body)
+    assert created.status_code == 201, created.text
+    assert created.json()["customer_id"] == str(customer)
+    feed = (await client.get(f"/customers/{customer}/timeline")).json()
+    assert feed["items"][0]["id"] == created.json()["id"]
+
+    other, _, _ = await create_user(owner_engine)
+    foreign = await _customer(owner_engine, other, name="Чужой")
+    await _conversation(owner_engine, other, foreign)
+    stolen = await client.post(
+        "/booking/appointments", json={**body, "start": "15:00", "customer_id": str(foreign)}
+    )
+    assert stolen.status_code == 404
+    assert stolen.json()["detail"] == "customer_not_found"

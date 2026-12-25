@@ -13,7 +13,13 @@ from sqlalchemy.sql import Select
 
 from app.auth.deps import Principal, TenantDb, require_role
 from app.customer_timeline import Timeline, load_timeline
-from app.customers import TAG_LENGTH, CustomerPatch, LeadBrief, apply_customer_patch
+from app.customers import (
+    TAG_LENGTH,
+    CustomerPatch,
+    LeadBrief,
+    apply_customer_patch,
+    load_customer,
+)
 from app.models import Appointment, AuditLog, Channel, Conversation, Customer, Lead, Staff
 from app.routers.leads import EXPORT_LIMIT, csv_cell, like_pattern, when
 
@@ -255,18 +261,6 @@ async def export_customers(
             "Cache-Control": "no-store",
         },
     )
-
-
-async def load_customer(db: AsyncSession, customer_id: uuid.UUID) -> Customer:
-    non_sandbox = (
-        select(Conversation.id)
-        .where(Conversation.customer_id == Customer.id, Conversation.sandbox.is_(False))
-        .exists()
-    )
-    customer = await db.scalar(select(Customer).where(Customer.id == customer_id, non_sandbox))
-    if customer is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "customer_not_found")
-    return customer
 
 
 async def visit_summary(
