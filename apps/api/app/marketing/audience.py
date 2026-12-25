@@ -287,6 +287,7 @@ async def check_recipient_at_send(
     conversation_id: uuid.UUID | None,
     now: datetime,
     template_channel_id: uuid.UUID | None = None,
+    honor_opt_out: bool = True,
 ) -> tuple[SkipReason | None, Customer | None, Conversation | None, Channel | None, bool]:
     customer = await db.get(Customer, customer_id)
     if customer is None or customer.external_id.startswith((DEMO_PREFIX, SANDBOX_PREFIX)):
@@ -321,7 +322,7 @@ async def check_recipient_at_send(
         return "channel_unavailable", customer, conversation, channel, False
 
     reason = evaluate_skip_reason(
-        marketing_opt_out=bool(customer.marketing_opt_out),
+        marketing_opt_out=honor_opt_out and bool(customer.marketing_opt_out),
         customer_channel=customer.channel,
         channel_type=channel.type if channel else None,
         channel_status=channel.status if channel else None,

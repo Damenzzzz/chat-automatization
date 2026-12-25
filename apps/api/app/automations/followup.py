@@ -19,8 +19,7 @@ from app.automations.base import (
     plural,
     web_url,
 )
-from app.channels.types import ChannelError, OutgoingMessage
-from app.core.poke import poke
+from app.automations.outreach import send_text
 from app.models import Channel, Conversation, Customer, Followup, Lead, Message, SearchLog, Tenant
 
 log = structlog.get_logger()
@@ -189,40 +188,28 @@ async def deliver(
     step: dict[str, Any] = {"node": "followup", "delivered": True}
     if user_id:
         step["user_id"] = str(user_id)
-    # Отметка в Redis переживает откат транзакции: второй раз тому же покупателю не уйдёт.
-    sent_key = SENT_KEY.format(conversation.id)
-    seconds = int(REPEAT_AFTER.total_seconds())
-    if not body or not await deps.redis.set(sent_key, "1", nx=True, ex=seconds):
+    if not body:
         followup.status = "expired"
         return followup.status
-    try:
-        await deps.outbound.send(
-            conversation.channel_id, str(external_id), OutgoingMessage(text=body)
-        )
-    except ChannelError as exc:
-        await deps.redis.delete(sent_key)
-        log.warning("followup.send_failed", conversation_id=str(conversation.id), error=str(exc))
-        followup.status = "failed"
-        return followup.status
-    session.add(
-        Message(
-            tenant_id=followup.tenant_id,
-            conversation_id=conversation.id,
-            role="bot",
-            content=body,
-            trace={"steps": [step]},
-        )
+    sent = await send_text(
+        session,
+        deps,
+        conversation,
+        str(external_id),
+        body,
+        key=SENT_KEY.format(conversation.id),
+        keep_seconds=int(REPEAT_AFTER.total_seconds()),
+        now=now,
+        trace_step=step,
+        log_event="followup.send_failed",
     )
-    conversation.last_message_at = now
-    followup.text, followup.status, followup.sent_at = body, "sent", now
-    await session.flush()
-    # Сообщение уже ушло: сбой уведомления кабинета или памяти бота не должен его откатить.
-    try:
-        await poke(followup.tenant_id)
-        if deps.remember is not None:
-            await deps.remember(conversation.id, body)
-    except Exception:
-        log.exception("followup.after_send_failed", conversation_id=str(conversation.id))
+    if sent == "duplicate":
+        followup.status = "expired"
+    elif sent == "failed":
+        followup.status = "failed"
+    else:
+        followup.text, followup.status, followup.sent_at = body, "sent", now
+        await session.flush()
     return followup.status
 
 
