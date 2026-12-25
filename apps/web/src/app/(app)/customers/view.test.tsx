@@ -4,29 +4,13 @@ import { SWRConfig } from "swr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "@/lib/api/client";
+import { nav } from "@/test/navigation";
 
 import { CustomersView } from "./view";
 
-const pushMock = vi.fn();
-const replaceMock = vi.fn();
-const { session, nav } = vi.hoisted(() => {
-  let search = "";
-  const listeners = new Set<() => void>();
-  return {
-    session: { isOwner: true },
-    nav: {
-      get: () => search,
-      set: (value: string) => {
-        search = value;
-        listeners.forEach((listener) => listener());
-      },
-      subscribe: (listener: () => void) => {
-        listeners.add(listener);
-        return () => listeners.delete(listener);
-      },
-    },
-  };
-});
+const { session } = vi.hoisted(() => ({ session: { isOwner: true } }));
+const pushMock = nav.push;
+const replaceMock = nav.replace;
 const CUSTOMER = "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed";
 
 vi.mock("@/lib/api/client", () => ({
@@ -36,18 +20,9 @@ vi.mock("@/lib/api/client", () => ({
   },
 }));
 
-vi.mock("next/navigation", async () => {
-  const { useSyncExternalStore } = await import("react");
-  return {
-    useRouter: () => ({ push: pushMock, replace: replaceMock }),
-    useSearchParams: () => new URLSearchParams(useSyncExternalStore(nav.subscribe, nav.get)),
-    usePathname: () => "/customers",
-  };
-});
-
-function follow(href: string) {
-  nav.set(href.split("?")[1] ?? "");
-}
+vi.mock("next/navigation", async () =>
+  (await import("@/test/navigation")).navigationModule("/customers"),
+);
 
 vi.mock("@/components/shell/session", () => ({
   useSession: () => session,
@@ -66,12 +41,10 @@ describe("CustomersView", () => {
   const patchMock = vi.mocked(api.PATCH);
 
   beforeEach(() => {
-    nav.set("");
+    nav.reset();
     session.isOwner = true;
     getMock.mockReset();
     patchMock.mockReset();
-    pushMock.mockReset().mockImplementation(follow);
-    replaceMock.mockReset().mockImplementation(follow);
     HTMLDialogElement.prototype.showModal = function () {
       this.open = true;
     };

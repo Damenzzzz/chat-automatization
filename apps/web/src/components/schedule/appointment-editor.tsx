@@ -1,6 +1,6 @@
 "use client";
 
-import { Bot, MessageCircle, Phone } from "lucide-react";
+import { Bot, MessageCircle, Phone, ShoppingBag, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 
@@ -24,7 +24,14 @@ import { SidePanel } from "./side-panel";
 
 type Product = Schemas["CatalogProduct"];
 
-export type Draft = { staffId: string; day: string; start: string };
+export type Draft = {
+  staffId: string;
+  day: string;
+  start: string;
+  customerId?: string;
+  name?: string;
+  phone?: string;
+};
 
 export function AppointmentEditor({
   appointment,
@@ -49,8 +56,8 @@ export function AppointmentEditor({
     start: appointment?.start ?? draft?.start ?? "10:00",
     productId: appointment?.product_id ?? "",
     duration: "",
-    name: appointment?.customer_name ?? "",
-    phone: appointment?.customer_phone ?? "",
+    name: appointment?.customer_name ?? draft?.name ?? "",
+    phone: appointment?.customer_phone ?? draft?.phone ?? "",
     note: appointment?.note ?? "",
   });
   const [error, setError] = useState<unknown>(null);
@@ -92,6 +99,7 @@ export function AppointmentEditor({
               customer_name: form.name.trim() || null,
               customer_phone: form.phone.trim() || null,
               note: form.note.trim() || null,
+              customer_id: draft?.customerId ?? null,
             },
           }),
         ),
@@ -175,6 +183,15 @@ export function AppointmentEditor({
                 {appointment.customer_phone}
               </a>
             )}
+            {appointment.customer_id && (
+              <Link
+                href={`/customers?id=${appointment.customer_id}`}
+                className="flex min-h-11 items-center gap-2 py-2 font-medium text-sky-deep"
+              >
+                <UserRound className="size-4" aria-hidden />
+                Карточка покупателя
+              </Link>
+            )}
             {appointment.conversation_id && (
               <Link
                 href={`/dialogs?id=${appointment.conversation_id}`}
@@ -182,6 +199,15 @@ export function AppointmentEditor({
               >
                 <MessageCircle className="size-4" aria-hidden />
                 Открыть диалог с клиентом
+              </Link>
+            )}
+            {appointment.lead_id && (
+              <Link
+                href={`/leads?id=${appointment.lead_id}`}
+                className="flex min-h-11 items-center gap-2 py-2 font-medium text-sky-deep"
+              >
+                <ShoppingBag className="size-4" aria-hidden />
+                Заявка по этому визиту
               </Link>
             )}
           </div>

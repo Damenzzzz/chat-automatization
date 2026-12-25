@@ -3,7 +3,7 @@
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import useSWR from "swr";
 
 import { AppointmentEditor, type Draft } from "@/components/schedule/appointment-editor";
@@ -22,10 +22,12 @@ import { RulesForm, StaffSection } from "@/components/schedule/settings";
 import { useSession } from "@/components/shell/session";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { control } from "@/components/ui/field";
+import { MissingRecord } from "@/components/ui/missing-record";
 import { Notice } from "@/components/ui/notice";
 import { Empty, LoadError, Loading, Page, PageHeader } from "@/components/ui/page";
 import { api } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
+import { isMissing, looksLikeId, withParam } from "@/lib/record-param";
 import { cn } from "@/lib/utils";
 
 function localToday(): string {
@@ -72,8 +74,12 @@ export function ScheduleView() {
   const first = days[0];
   const last = days[days.length - 1];
 
-  const [editor, setEditor] = useState<{ appointment?: Appointment; draft?: Draft } | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const linkedParam = params.get("id");
+  const linked = looksLikeId(linkedParam) ? linkedParam : null;
+  const customerParam = params.get("customer");
+  const customerId = looksLikeId(customerParam) ? customerParam : null;
 
   const rules = useSWR("/booking/settings", () => unwrap(api.GET("/booking/settings")));
   const staff = useSWR("/booking/staff", () => unwrap(api.GET("/booking/staff")));
@@ -94,20 +100,81 @@ export function ScheduleView() {
     router.replace(`/schedule?${query.toString()}`, { scroll: false });
   }
 
-  function open(target: { appointment?: Appointment; draft?: Draft }, trigger?: HTMLElement) {
-    opener.current = trigger ?? null;
-    setEditor(target);
-  }
-
-  function close() {
-    setEditor(null);
-    requestAnimationFrame(() => opener.current?.focus());
-  }
-
   const people = staff.data ?? [];
   const items = appointments.data ?? [];
   const catalog = products.data?.items ?? [];
   const step = mode === "week" ? 7 : 1;
+  const fromList = linked ? items.find((item) => item.id === linked) : undefined;
+  const lookup = useSWR(
+    linked && appointments.data && !fromList ? `/booking/appointments/${linked}` : null,
+    () =>
+      unwrap(
+        api.GET("/booking/appointments/{appointment_id}", {
+          params: { path: { appointment_id: linked ?? "" } },
+        }),
+      ),
+  );
+  const customer = useSWR(customerId ? `/customers/${customerId}` : null, () =>
+    unwrap(
+      api.GET("/customers/{customer_id}", { params: { path: { customer_id: customerId ?? "" } } }),
+    ),
+  );
+  const found = lookup.data;
+  const missing =
+    (linkedParam !== null && !linked) ||
+    isMissing(lookup.error) ||
+    (customerParam !== null && !customerId) ||
+    isMissing(customer.error);
+
+  useEffect(() => {
+    if (!found || (found.day >= first && found.day <= last)) return;
+    const query = withParam(withParam(params.toString(), "day", found.day), "tab", null);
+    router.replace(`/schedule?${query}`, { scroll: false });
+  }, [found, first, last, params, router]);
+
+  const customerDraft: Draft | null =
+    customer.data && people.length && !draft
+      ? {
+          staffId: people.find((p) => p.is_active)?.id ?? people[0].id,
+          day,
+          start: "10:00",
+          customerId: customer.data.id,
+          name: customer.data.name ?? "",
+          phone: customer.data.phone ?? "",
+        }
+      : null;
+  const activeDraft = draft ?? customerDraft;
+  const editor = activeDraft ? { draft: activeDraft } : fromList ? { appointment: fromList } : null;
+
+  function open(target: { appointment?: Appointment; draft?: Draft }, trigger?: HTMLElement) {
+    opener.current = trigger ?? null;
+    if (target.draft) {
+      setDraft(target.draft);
+      return;
+    }
+    setDraft(null);
+    if (target.appointment && target.appointment.id !== linked) {
+      const query = withParam(
+        withParam(params.toString(), "customer", null),
+        "id",
+        target.appointment.id,
+      );
+      router.push(`/schedule?${query}`, { scroll: false });
+    }
+  }
+
+  function clearLink() {
+    if (linkedParam === null && customerParam === null) return;
+    const query = withParam(withParam(params.toString(), "id", null), "customer", null);
+    router.replace(query ? `/schedule?${query}` : "/schedule", { scroll: false });
+  }
+
+  function close() {
+    setDraft(null);
+    clearLink();
+    requestAnimationFrame(() => opener.current?.focus());
+  }
+
   const selectedId = editor?.appointment?.id;
   const summary = daySummary(people, items, day);
 
@@ -179,6 +246,18 @@ export function ScheduleView() {
               Добавить услуги
             </Link>
           </Notice>
+        )}
+        {missing && (
+          <div className="mb-5">
+            <MissingRecord
+              title={customerParam !== null ? "Такого покупателя нет" : "Такой записи нет"}
+              onClose={clearLink}
+            >
+              {customerParam !== null
+                ? "Возможно, ссылка неполная или ведёт в другой магазин. Создайте запись вручную."
+                : "Её могли удалить, или ссылка ведёт в другой магазин. Найдите визит в расписании."}
+            </MissingRecord>
+          </div>
         )}
         <div className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
           <div className="min-w-0">
@@ -317,7 +396,7 @@ export function ScheduleView() {
           </div>
           {editor && (
             <AppointmentEditor
-              key={editor.appointment?.id ?? "new"}
+              key={editor.appointment?.id ?? `new-${editor.draft?.customerId ?? ""}`}
               appointment={editor.appointment}
               draft={editor.draft}
               staff={people}
