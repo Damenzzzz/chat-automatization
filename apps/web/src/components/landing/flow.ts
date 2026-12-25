@@ -9,6 +9,8 @@ const HITCH = 500;
 const MEMORY = 60;
 const RECENT = 6;
 const COMMIT = 0.06;
+const NOTICE = 4;
+const PUSH = 14;
 
 export function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
@@ -75,22 +77,59 @@ function average(list: number[]): number {
 }
 
 /**
- * Отличает новый жест от инерции тачпада: у инерции скорость только падает.
- * Пауза больше 200 мс или разгон — это новый жест.
+ * Отличает новый жест от инерции тачпада: у инерции скорость только падает. `fresh` — это ещё сам
+ * жест, а не его затухание; `starts` — жест только что начался: после паузы, в другую сторону или
+ * резким разгоном посреди затухания.
  */
 export function createSwipe() {
   let history: number[] = [];
   let last = -Infinity;
-  return (delta: number, time: number): boolean => {
+  let sign = 0;
+  let peak = 0;
+  let low = 0;
+  return (delta: number, time: number): { fresh: boolean; starts: boolean } => {
     const size = Math.abs(delta);
     const gap = time - last;
     // Страница подвисла посреди инерции: событие пришло поздно, но скорость всё ещё падает.
     const hitch = gap < HITCH && size < (history.at(-1) ?? 0);
-    if (gap > PAUSE && !hitch) history = [];
+    const turned = size >= NOTICE && sign !== 0 && Math.sign(delta) !== sign;
+    const pushed = size >= PUSH && low < peak * 0.6 && size > low * 2;
+    const starts = (gap > PAUSE && !hitch) || turned || pushed;
+    if (starts) {
+      history = [];
+      peak = size;
+      low = size;
+    }
+    if (size >= NOTICE || !sign) sign = Math.sign(delta);
+    if (size > peak) peak = low = size;
+    low = Math.min(low, size);
     last = time;
     history.push(size);
     if (history.length > MEMORY) history.shift();
-    return average(history.slice(-RECENT)) >= average(history);
+    return { fresh: average(history.slice(-RECENT)) >= average(history), starts };
+  };
+}
+
+/** То же место страницы после того, как разделы сменили высоту: поворот экрана, размер окна. */
+export function carry(y: number, before: Span[], after: Span[]): number {
+  const { index, progress } = locate(y, before);
+  const was = before[index];
+  const now = after[index];
+  if (progress > 0) return progress > 0.5 ? after[index + 1].start : now.end;
+  if (was.end > was.start && y >= was.end - 1) return now.end;
+  return clamp(now.start + (y - was.start), now.start, now.end);
+}
+
+/**
+ * Путь между остановками. С места — `ease`; если страница уже едет, скорость (px/мс) продолжается
+ * без рывка, поэтому новый жест можно принять посреди перехода.
+ */
+export function route(from: number, to: number, speed: number, time: number) {
+  return (elapsed: number): number => {
+    const t = clamp(elapsed / time, 0, 1);
+    if (Math.abs(speed) < 0.05) return from + (to - from) * ease(t);
+    const rest = (1 - t) ** 2;
+    return (1 + 2 * t) * rest * from + t * rest * time * speed + (1 - (1 + 2 * t) * rest) * to;
   };
 }
 
