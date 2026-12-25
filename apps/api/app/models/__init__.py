@@ -9,6 +9,7 @@ from app.models.booking import (
     StaffService,
 )
 from app.models.catalog import CatalogSource, IngestJob, KbChunk, Product
+from app.models.chain import Chain, ChainStep, ProductWait, ShopEvent
 from app.models.conversation import Conversation, Customer, Lead, Message, SearchLog, Unanswered
 from app.models.integration import LeadWebhook, WebhookDelivery
 from app.models.marketing import Campaign, CampaignRecipient, MessageTemplate
@@ -26,6 +27,8 @@ __all__ = [
     "Campaign",
     "CampaignRecipient",
     "CatalogSource",
+    "Chain",
+    "ChainStep",
     "Channel",
     "Conversation",
     "Customer",
@@ -42,7 +45,9 @@ __all__ = [
     "Post",
     "PricingSettings",
     "Product",
+    "ProductWait",
     "SearchLog",
+    "ShopEvent",
     "Staff",
     "StaffException",
     "StaffHours",
