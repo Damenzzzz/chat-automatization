@@ -19,6 +19,7 @@ from app.routers import (
     bot_profile,
     campaigns,
     catalog,
+    chains,
     channels,
     conversations,
     customers,
@@ -107,6 +108,7 @@ def create_app() -> FastAPI:
     app.include_router(leads.router)
     app.include_router(integrations.router)
     app.include_router(automations.router)
+    app.include_router(chains.router)
     app.include_router(tender_office.router)
     app.include_router(booking.router)
     app.include_router(tenders.router)
