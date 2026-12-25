@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { css } from "./daylight";
 import type { ShopGuest } from "./guests";
 import type { Display, Framing } from "./layout";
+import { park, unpark } from "./parking";
 import type { ShopScene } from "./shop-scene";
 
 export const TONE_DOT: Record<ShopGuest["tone"], string> = {
@@ -75,7 +76,7 @@ export function ShopSceneView({
   const canvas = useRef<HTMLCanvasElement>(null);
   const labels = useRef(new Map<string, HTMLElement>());
   const scene = useRef<ShopScene | null>(null);
-  const latest = useRef({ guests, hour, display, seller, framing, onReady, onPick });
+  const latest = useRef({ guests, hour, display, seller, framing, paused, onReady, onPick });
   const [ready, setReady] = useState(false);
   const [broken, setBroken] = useState(false);
   const supported = useSyncExternalStore(subscribe, canDraw, () => true);
@@ -84,19 +85,19 @@ export function ShopSceneView({
   const failed = broken || !supported;
 
   useEffect(() => {
-    latest.current = { guests, hour, display, seller, framing, onReady, onPick };
+    latest.current = { guests, hour, display, seller, framing, paused, onReady, onPick };
   });
 
   useEffect(() => {
     const element = canvas.current;
     if (!element || !canDraw()) return;
+    if (unpark(scene)) return () => park(scene);
     let cancelled = false;
-    let created: ShopScene | null = null;
     import("./shop-scene")
       .then(({ createShopScene }) => {
         if (cancelled) return;
         const start = latest.current;
-        created = createShopScene(element, {
+        const created = createShopScene(element, {
           hour: start.hour,
           display: start.display,
           seller: start.seller,
@@ -116,6 +117,7 @@ export function ShopSceneView({
         });
         if (start.framing) created.setFraming(start.framing);
         created.setGuests(start.guests);
+        created.setPaused(start.paused);
         scene.current = created;
         setReady(true);
         start.onReady?.();
@@ -125,8 +127,7 @@ export function ShopSceneView({
       });
     return () => {
       cancelled = true;
-      created?.dispose();
-      scene.current = null;
+      park(scene);
     };
   }, []);
 
