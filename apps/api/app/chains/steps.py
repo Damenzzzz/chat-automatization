@@ -117,3 +117,8 @@ def fill(template: str, **values: str | None) -> str:
     for key, value in values.items():
         text = text.replace("{" + key + "}", value or "")
     return " ".join(text.split())
+
+
+def localized(text: str, default: str, kazakh: str, lang: str | None) -> str:
+    """Казахскому покупателю — казахский текст, если владелец не менял текст по умолчанию."""
+    return kazakh if lang == "kk" and text == default else text

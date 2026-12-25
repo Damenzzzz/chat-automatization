@@ -90,3 +90,7 @@ def draft_post(
     )
     session.add(post)
     return post
+
+
+async def customer_lang(session: AsyncSession, customer_id: uuid.UUID) -> str | None:
+    return await session.scalar(select(Customer.lang).where(Customer.id == customer_id))
