@@ -140,6 +140,10 @@ class MoveAppointmentArgs(ToolArgs):
         return parse_clock(value)
 
 
+class NotifyWhenAvailableArgs(ToolArgs):
+    sku: str = Field(min_length=1, max_length=300)
+
+
 ARGS: dict[str, type[ToolArgs]] = {
     "search_products": SearchProductsArgs,
     "get_product": GetProductArgs,
@@ -150,6 +154,7 @@ ARGS: dict[str, type[ToolArgs]] = {
     "book_appointment": BookAppointmentArgs,
     "cancel_appointment": CancelAppointmentArgs,
     "move_appointment": MoveAppointmentArgs,
+    "notify_when_available": NotifyWhenAvailableArgs,
 }
 
 

@@ -13,7 +13,6 @@ from app.automations.base import Context, Deps
 from app.chains import engine
 from app.chains.base import Chain, Plan
 from app.chains.events import emit
-from app.chains.registry import CHAINS
 from app.chains.steps import finish
 from app.db.session import tenant_session
 from app.models import ChainStep, Lead, ShopEvent
@@ -60,7 +59,7 @@ class Probe(Chain[Nothing]):
 @pytest.fixture
 def probe(monkeypatch: pytest.MonkeyPatch) -> Probe:
     chain = Probe()
-    monkeypatch.setitem(CHAINS, "question_repeat", chain)
+    monkeypatch.setattr(engine, "CHAINS", {"question_repeat": chain})
     return chain
 
 

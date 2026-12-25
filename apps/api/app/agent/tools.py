@@ -19,6 +19,7 @@ from app.agent.prompt import money
 from app.auth.identity import normalize_phone
 from app.catalog.normalize import name_hash, sku_norm
 from app.chains.events import emit
+from app.chains.waits import add_wait, waits_enabled
 from app.core.poke import poke
 from app.core.queue import Queue
 from app.db.session import tenant_session
@@ -111,6 +112,20 @@ TOOLS = [
         },
     ),
 ]
+
+
+WAIT_TOOL = Tool(
+    "notify_when_available",
+    "Записать покупателя в лист ожидания: товара нет в наличии (остаток 0), а покупатель"
+    " просит сообщить, когда он появится. Магазин напишет ему сам.",
+    {
+        "type": "object",
+        "properties": {
+            "sku": {"type": "string", "description": "артикул; если его нет — точное название"}
+        },
+        "required": ["sku"],
+    },
+)
 
 
 def kb_item(hit: KbHit) -> dict[str, Any]:
@@ -379,6 +394,48 @@ class ToolBox(BookingTools):
             await poke(self.tenant_id)
             await self.notify("lead.updated", {**payload, "fields": sorted(changed)})
         return outcome
+
+    async def notify_when_available(self, sku: str) -> ToolOutcome:
+        code = sku_norm(sku)
+        async with tenant_session(self.tenant_id) as session:
+            if not await waits_enabled(session):
+                return ToolOutcome({"error": "лист ожидания выключен: предложи позвать менеджера"})
+            product = await session.scalar(
+                select(Product)
+                .where(
+                    Product.is_active,
+                    Product.sku_norm == code if code else Product.name_hash == name_hash(sku),
+                )
+                .limit(1)
+            )
+            if product is None:
+                return ToolOutcome({"error": f"нет товара с артикулом {sku}"})
+            if product.stock != 0:
+                return ToolOutcome(
+                    {
+                        "error": "товар не отмечен как закончившийся:"
+                        " проверь наличие через get_product"
+                    },
+                    [product_item(product)],
+                )
+            result: dict[str, Any] = {
+                "ok": True,
+                "message": "покупатель в листе ожидания: магазин напишет, когда товар появится",
+            }
+            if self.sandbox:
+                result["note"] = "песочница: лист ожидания не сохранён"
+                return ToolOutcome(result, [product_item(product)])
+            customer_id = await session.scalar(
+                select(Conversation.customer_id).where(Conversation.id == self.conversation_id)
+            )
+            if customer_id is None:
+                return ToolOutcome({"error": "покупатель не найден"})
+            added = await add_wait(
+                session, self.tenant_id, product.id, customer_id, self.conversation_id
+            )
+            if added is None:
+                result["note"] = "покупатель уже ждёт этот товар"
+        return ToolOutcome(result, [product_item(product)])
 
     async def recent_lead(
         self, session: AsyncSession, phone: str, lines: list[dict[str, Any]]

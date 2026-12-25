@@ -1,9 +1,10 @@
 import uuid
 
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import ProductWait
+from app.models import Chain, ProductWait
 
 
 async def add_wait(
@@ -28,3 +29,7 @@ async def add_wait(
         .returning(ProductWait.id)
     )
     return wait_id
+
+
+async def waits_enabled(session: AsyncSession) -> bool:
+    return bool(await session.scalar(select(Chain.enabled).where(Chain.kind == "back_in_stock")))
