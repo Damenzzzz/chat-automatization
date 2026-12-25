@@ -1,7 +1,7 @@
 import csv
 import io
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 import structlog
@@ -12,8 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
 
 from app.auth.deps import Principal, TenantDb, require_role
+from app.customer_timeline import Timeline, load_timeline
 from app.customers import TAG_LENGTH, CustomerPatch, LeadBrief, apply_customer_patch
-from app.models import AuditLog, Channel, Conversation, Customer, Lead
+from app.models import Appointment, AuditLog, Channel, Conversation, Customer, Lead, Staff
 from app.routers.leads import EXPORT_LIMIT, csv_cell, like_pattern, when
 
 router = APIRouter(prefix="/customers", tags=["customers"])
@@ -64,8 +65,18 @@ class CustomerConversationBrief(BaseModel):
     last_message_at: datetime | None
 
 
+class VisitBrief(BaseModel):
+    id: uuid.UUID
+    starts_at: datetime
+    service_name: str | None
+    staff_name: str
+    status: str
+
+
 class CustomerDetail(CustomerRow):
     first_seen_at: datetime
+    last_visit: VisitBrief | None
+    next_visit: VisitBrief | None
     marketing_opt_out: bool
     marketing_opt_out_at: datetime | None
     conversations: list[CustomerConversationBrief]
@@ -258,6 +269,42 @@ async def load_customer(db: AsyncSession, customer_id: uuid.UUID) -> Customer:
     return customer
 
 
+async def visit_summary(
+    db: AsyncSession, customer_id: uuid.UUID, own_conversations: Select[Any]
+) -> tuple[VisitBrief | None, VisitBrief | None]:
+    now = datetime.now(UTC)
+    mine = or_(
+        Appointment.customer_id == customer_id,
+        Appointment.conversation_id.in_(own_conversations),
+    )
+    columns = (
+        Appointment.id,
+        Appointment.starts_at,
+        Appointment.service_name,
+        Staff.name,
+        Appointment.status,
+    )
+    base = select(*columns).join(Staff, Staff.id == Appointment.staff_id).where(mine)
+    past = (
+        base.where(Appointment.starts_at <= now, Appointment.status.in_(("done", "booked")))
+        .order_by(Appointment.starts_at.desc())
+        .limit(1)
+    )
+    future = (
+        base.where(Appointment.starts_at > now, Appointment.status.in_(("pending", "booked")))
+        .order_by(Appointment.starts_at)
+        .limit(1)
+    )
+    rows = (await db.execute(select(past.subquery()).union_all(select(future.subquery())))).all()
+    found = [
+        VisitBrief(id=r[0], starts_at=r[1], service_name=r[2], staff_name=r[3], status=r[4])
+        for r in rows
+    ]
+    last = next((v for v in found if v.starts_at <= now), None)
+    upcoming = next((v for v in found if v.starts_at > now), None)
+    return last, upcoming
+
+
 async def customer_detail(db: AsyncSession, customer_id: uuid.UUID) -> CustomerDetail:
     row = (await db.execute(customer_base_query().where(Customer.id == customer_id))).first()
     if row is None:
@@ -286,9 +333,12 @@ async def customer_detail(db: AsyncSession, customer_id: uuid.UUID) -> CustomerD
         .order_by(Lead.created_at.desc())
         .limit(DETAIL_LIMIT)
     )
+    last_visit, next_visit = await visit_summary(db, customer_id, own_conversations)
     return CustomerDetail(
         **customer_row(row).model_dump(),
         first_seen_at=customer.created_at,
+        last_visit=last_visit,
+        next_visit=next_visit,
         marketing_opt_out=customer.marketing_opt_out,
         marketing_opt_out_at=customer.marketing_opt_out_at,
         conversations=[
@@ -316,6 +366,18 @@ async def customer_detail(db: AsyncSession, customer_id: uuid.UUID) -> CustomerD
 @router.get("/{customer_id}")
 async def get_customer(customer_id: uuid.UUID, principal: Member, db: TenantDb) -> CustomerDetail:
     return await customer_detail(db, customer_id)
+
+
+@router.get("/{customer_id}/timeline")
+async def get_customer_timeline(
+    customer_id: uuid.UUID,
+    principal: Member,
+    db: TenantDb,
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
+    before: Annotated[str | None, Query(max_length=80)] = None,
+) -> Timeline:
+    await load_customer(db, customer_id)
+    return await load_timeline(db, customer_id, limit=limit, before=before)
 
 
 @router.patch("/{customer_id}")
