@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Activity } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Modal } from "./modal";
@@ -25,6 +26,21 @@ describe("Modal", () => {
     expect(screen.getByRole("dialog", { name: "Отключить канал" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Закрыть" }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("закрывается, когда страницу с окном спрятали переходом", () => {
+    const onClose = vi.fn();
+    const page = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <Modal title="Новый товар" onClose={onClose}>
+          <p>Текст</p>
+        </Modal>
+      </Activity>
+    );
+    const { container, rerender } = render(page("visible"));
+    expect(container.querySelector("dialog")?.open).toBe(true);
+    rerender(page("hidden"));
+    expect(container.querySelector("dialog")?.open).toBe(false);
   });
 
   it("закрывается нажатием мимо окна, но не во время работы", () => {
