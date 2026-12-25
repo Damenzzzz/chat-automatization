@@ -16,8 +16,10 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Notice } from "@/components/ui/notice";
 import { FormError, LoadError, Loading, Section } from "@/components/ui/page";
+import { MissingRecord } from "@/components/ui/missing-record";
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
+import { isMissing } from "@/lib/record-param";
 import { count, fullDate, money } from "@/lib/format";
 
 function Outcome({ label, value, detail }: { label: string; value: string; detail?: string }) {
@@ -75,7 +77,6 @@ export function CampaignDetail({
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<unknown>(null);
-
   const { data, error, isLoading, mutate } = useSWR(
     `/campaigns/${campaignId}`,
     () =>
@@ -109,6 +110,13 @@ export function CampaignDetail({
     }
   }
 
+  if (isMissing(error)) {
+    return (
+      <MissingRecord title="Такой рассылки нет" onClose={onBack} closeLabel="Все рассылки">
+        Её могли удалить, или ссылка ведёт в другой магазин.
+      </MissingRecord>
+    );
+  }
   if (isLoading && !data) return <Loading />;
   if (error) return <LoadError error={error} retry={() => void mutate()} />;
   if (!data) return null;

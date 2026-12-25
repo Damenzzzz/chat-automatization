@@ -5,8 +5,9 @@ import { useCallback } from "react";
 
 import { ApiError } from "@/lib/api/errors";
 
+/** Запись по ссылке не нашлась: 404 или адрес, который сервер не принял как id (422). */
 export function isMissing(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 404;
+  return error instanceof ApiError && (error.status === 404 || error.status === 422);
 }
 
 export function withParam(query: string, key: string, value: string | null): string {

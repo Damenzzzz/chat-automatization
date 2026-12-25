@@ -9,8 +9,10 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { TextArea } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { Empty, FormError, LoadError, Loading, Page, Section } from "@/components/ui/page";
+import { MissingRecord } from "@/components/ui/missing-record";
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
+import { isMissing } from "@/lib/record-param";
 import { count, fullDate, money } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -429,7 +431,13 @@ export function TenderCard({ id, analysis }: { id: string; analysis: boolean }) 
         Все лоты
       </Link>
       {isLoading && <Loading />}
-      {error ? <LoadError error={error} retry={() => void mutate()} /> : null}
+      {isMissing(error) ? (
+        <MissingRecord title="Такого лота нет">
+          Его могли удалить, или ссылка ведёт в другой магазин. Найдите лот в списке.
+        </MissingRecord>
+      ) : error ? (
+        <LoadError error={error} retry={() => void mutate()} />
+      ) : null}
       {data && (
         <>
           <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pb-5">

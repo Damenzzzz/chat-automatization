@@ -5,11 +5,13 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import useSWR, { useSWRConfig } from "swr";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import { FormError, LoadError, Loading } from "@/components/ui/page";
+import { MissingRecord } from "@/components/ui/missing-record";
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
+import { isMissing } from "@/lib/record-param";
 import { useSession } from "@/components/shell/session";
 import { memberLabel, useTeam } from "@/components/shop/team";
 import { clock, money, shortDay } from "@/lib/format";
@@ -398,6 +400,18 @@ export function Thread({ id }: { id: string }) {
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  if (isMissing(error)) {
+    return (
+      <div className="px-6 py-4">
+        <MissingRecord title="Такого диалога нет">
+          Его могли удалить, или ссылка ведёт в другой магазин. Выберите диалог в списке.
+        </MissingRecord>
+        <Link href="/dialogs" className={cn(buttonVariants({ variant: "secondary" }), "mt-3")}>
+          Все диалоги
+        </Link>
+      </div>
+    );
+  }
   if (isLoading) return <Loading className="px-6" />;
   if (error || !data) {
     return (
