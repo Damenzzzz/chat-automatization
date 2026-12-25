@@ -129,6 +129,7 @@ class AppointmentOut(BaseModel):
     created_by: Literal["bot", "manager"]
     conversation_id: uuid.UUID | None
     lead_id: uuid.UUID | None
+    customer_id: uuid.UUID | None
 
 
 class AppointmentIn(Strict):
@@ -180,6 +181,7 @@ def appointment_out(item: Appointment, zone: ZoneInfo) -> AppointmentOut:
         created_by=item.created_by,
         conversation_id=item.conversation_id,
         lead_id=item.lead_id,
+        customer_id=item.customer_id,
     )
 
 
@@ -371,6 +373,16 @@ async def list_appointments(
         .order_by(Appointment.starts_at, Appointment.id)
     )
     return [appointment_out(row, zone) for row in rows]
+
+
+@router.get("/appointments/{appointment_id}")
+async def get_appointment(
+    appointment_id: uuid.UUID, principal: Member, db: TenantDb
+) -> AppointmentOut:
+    appointment = await db.get(Appointment, appointment_id)
+    if appointment is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "appointment_not_found")
+    return appointment_out(appointment, await shop_zone(db))
 
 
 @router.post("/appointments", status_code=status.HTTP_201_CREATED)

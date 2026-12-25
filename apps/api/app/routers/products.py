@@ -198,6 +198,18 @@ async def export_products(principal: Member, db: TenantDb) -> Response:
     )
 
 
+@router.get("/{product_id}")
+async def get_product(product_id: uuid.UUID, principal: Member, db: TenantDb) -> CatalogProduct:
+    row = (
+        await db.execute(
+            select(*COLUMNS).where(Product.id == product_id, Product.is_active.is_(True))
+        )
+    ).first()
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found")
+    return CatalogProduct.model_validate(row, from_attributes=True)
+
+
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_product(
     body: ProductCreate,
