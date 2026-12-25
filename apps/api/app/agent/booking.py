@@ -25,6 +25,7 @@ from app.booking.service import (
     staff_for,
 )
 from app.booking.slots import PartOfDay, in_part
+from app.chains.events import emit, visit_data
 from app.core.poke import poke
 from app.core.queue import Queue
 from app.db.session import tenant_session
@@ -367,6 +368,7 @@ class BookingTools:
                     comment=comment,
                 )
                 session.add(lead)
+                emit(session, "lead.created", lead)
                 await session.flush()
                 appointment.lead_id = lead.id
             item = appointment_item(appointment, person_name, zone, sandbox=self.sandbox)
@@ -454,6 +456,7 @@ class BookingTools:
             if not self.sandbox:
                 appointment.status = "cancelled"
                 appointment.updated_at = utcnow()
+                emit(session, "visit.cancelled", appointment, visit_data(appointment))
             item = appointment_item(appointment, name, zone)
         if not self.sandbox:
             await poke(self.tenant_id)
@@ -473,6 +476,7 @@ class BookingTools:
             zone = await shop_zone(session)
             start = parse_start(date, time, zone)
             before = local_label(appointment.starts_at, zone)
+            previous = visit_data(appointment)
             try:
                 await move(
                     session, rules, zone, appointment, start, now=utcnow(), dry_run=self.sandbox
@@ -505,6 +509,8 @@ class BookingTools:
                     },
                     items,
                 )
+            if not self.sandbox:
+                emit(session, "visit.moved", appointment, previous)
             name = await staff_name(session, appointment)
             item = appointment_item(appointment, name, zone)
             if self.sandbox:

@@ -18,6 +18,7 @@ from app.agent.items import product_item as product_item
 from app.agent.prompt import money
 from app.auth.identity import normalize_phone
 from app.catalog.normalize import name_hash, sku_norm
+from app.chains.events import emit
 from app.core.poke import poke
 from app.core.queue import Queue
 from app.db.session import tenant_session
@@ -364,6 +365,8 @@ class ToolBox(BookingTools):
                 )
                 session.add(lead)
                 created = True
+                if not self.sandbox:
+                    emit(session, "lead.created", lead)
             await session.flush()
             outcome = _lead_outcome(lead, list(products.values()), repeated=not created)
             payload = {"lead_id": str(lead.id), "total_kzt": lead.total_kzt}

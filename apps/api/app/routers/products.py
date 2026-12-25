@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.auth.deps import Principal, TenantDb, require_role
 from app.catalog.normalize import clean_sku, clean_text, content_hash, name_hash, sku_norm
+from app.chains.events import emit
 from app.core.queue import Queue, enqueue_reindex, get_queue
 from app.core.ratelimit import limit
 from app.core.redis import get_redis
@@ -91,6 +92,10 @@ COLUMNS = (
     (Product.embedding.is_not(None) & Product.embedding_stale.is_(False)).label("indexed"),
     Product.updated_at,
 )
+
+
+def back_in_stock(old: int | None, new: int | None) -> bool:
+    return old == 0 and new is not None and new > 0
 
 
 def _clean_name(value: str | None) -> str:
@@ -221,6 +226,7 @@ async def create_product(
     _mark_for_reindex(product)
     db.add(product)
     await _flush_product(db)
+    emit(db, "product.created", product)
     background.add_task(enqueue_reindex, queue, principal.tenant_id, deduplicate=False)
     return await _read_product(db, product.id)
 
@@ -253,12 +259,15 @@ async def update_product(
     text_changed = any(
         getattr(product, field) != changes[field] for field in TEXT_FIELDS & changes.keys()
     )
+    old_stock = product.stock
     for field, value in changes.items():
         setattr(product, field, value)
     product.updated_at = datetime.now(UTC)
     if text_changed:
         _mark_for_reindex(product)
     await _flush_product(db)
+    if back_in_stock(old_stock, product.stock):
+        emit(db, "product.back_in_stock", product, {"stock": product.stock})
     if text_changed:
         background.add_task(enqueue_reindex, queue, principal.tenant_id, deduplicate=False)
     return await _read_product(db, product_id)

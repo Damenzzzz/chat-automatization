@@ -20,6 +20,7 @@ from app.booking.service import (
     shop_zone,
     staff_for,
 )
+from app.chains.events import emit, visit_data
 from app.core.poke import poke
 from app.models import (
     Appointment,
@@ -30,6 +31,7 @@ from app.models import (
     StaffHours,
     StaffService,
 )
+from app.models.booking import ACTIVE_STATUSES
 
 router = APIRouter(prefix="/booking", tags=["booking"])
 
@@ -37,6 +39,7 @@ Member = Annotated[Principal, Depends(require_role("owner", "manager"))]
 Owner = Annotated[Principal, Depends(require_role("owner"))]
 Status = Literal["pending", "booked", "done", "no_show", "cancelled"]
 MAX_DAYS = 31
+VISIT_EVENTS = {"cancelled": "visit.cancelled", "done": "visit.done", "no_show": "visit.no_show"}
 
 
 class Strict(BaseModel):
@@ -415,6 +418,8 @@ async def update_appointment(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "appointment_not_found")
     rules, zone = await load_rules(db), await shop_zone(db)
     changes = body.model_fields_set
+    before, old_status = visit_data(appointment), appointment.status
+    old_slot = (appointment.starts_at, appointment.staff_id)
     if changes & {"staff_id", "day", "start"}:
         if body.staff_id:
             await get_staff(db, body.staff_id)
@@ -432,6 +437,12 @@ async def update_appointment(
     appointment.updated_at = datetime.now(UTC)
     if not await insert_appointment(db, appointment):
         raise HTTPException(status.HTTP_409_CONFLICT, "slot_taken")
+    if appointment.status != old_status and appointment.status in VISIT_EVENTS:
+        emit(db, VISIT_EVENTS[appointment.status], appointment, before)
+    elif (appointment.starts_at, appointment.staff_id) != old_slot and (
+        appointment.status in ACTIVE_STATUSES
+    ):
+        emit(db, "visit.moved", appointment, before)
     await poke(principal.tenant_id)
     return appointment_out(appointment, zone)
 

@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
 
 from app.auth.deps import Principal, TenantDb, require_role
+from app.chains.events import emit
 from app.core.poke import poke
 from app.core.queue import Queue, get_queue
 from app.integrations.events import enqueue_leads
@@ -351,6 +352,11 @@ def apply_status(lead: Lead, new_status: str) -> None:
         lead.remind_at = None
 
 
+def emit_status(db: AsyncSession, lead: Lead, new_status: str) -> None:
+    if new_status in ("done", "cancelled"):
+        emit(db, f"lead.{new_status}", lead, {"total_kzt": lead.total_kzt})
+
+
 @router.post("/bulk")
 async def bulk_update(
     body: BulkIn, principal: Member, db: TenantDb, background: BackgroundTasks, queue: LeadQueue
@@ -365,13 +371,13 @@ async def bulk_update(
         values["assignee_id"] = body.assignee_id
     changed_statuses: list[uuid.UUID] = []
     if body.status:
-        rows = await db.execute(
-            select(Lead.id, Lead.status)
-            .where(Lead.id.in_(body.ids))
-            .order_by(Lead.id)
-            .with_for_update()
+        locked = await db.scalars(
+            select(Lead).where(Lead.id.in_(body.ids)).order_by(Lead.id).with_for_update()
         )
-        changed_statuses = [lead_id for lead_id, old in rows if old != body.status]
+        changed = [lead for lead in locked if lead.status != body.status]
+        changed_statuses = [lead.id for lead in changed]
+        for lead in changed:
+            emit_status(db, lead, body.status)
         values["status"] = body.status
         if body.status != "cancelled":
             values["cancel_reason"] = None
@@ -402,6 +408,8 @@ async def update_lead(
     status_changed = body.status is not None and lead.status != body.status
     if body.status:
         apply_status(lead, body.status)
+        if status_changed:
+            emit_status(db, lead, body.status)
     if "assignee_id" in fields:
         if body.assignee_id:
             await ensure_member(db, body.assignee_id)

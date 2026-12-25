@@ -37,6 +37,7 @@ from app.agent.understand import (
 from app.billing.alerts import NOTIFY_OWNER, balance_alert
 from app.billing.ledger import charge_reply, estimated_reply_price, get_balance, reply_cost
 from app.catalog.hotwords import catalog_hotwords
+from app.chains.events import note_unanswered
 from app.channels.outgoing import mentioned_products, product_card
 from app.channels.types import ChannelError, Media, OutgoingMessage, ProductCard
 from app.core.config import get_settings
@@ -900,14 +901,15 @@ class AgentNodes:
                     .values(trace={"delivery": "done", "answered": not state.get("send_failed")})
                 )
             if unanswered:
-                session.add(
-                    Unanswered(
-                        tenant_id=self.tenant(state),
-                        conversation_id=conversation_id,
-                        question=last_human(state),
-                        answer=reply,
-                    )
+                question = Unanswered(
+                    tenant_id=self.tenant(state),
+                    conversation_id=conversation_id,
+                    question=last_human(state),
+                    answer=reply,
                 )
+                session.add(question)
+                if not state.get("sandbox"):
+                    await note_unanswered(session, question)
         if not state.get("sandbox"):
             await poke(state["tenant_id"])
         if alert:
