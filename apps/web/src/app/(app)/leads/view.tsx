@@ -9,6 +9,7 @@ import { CHANNEL_NAMES, LEAD_STATUS } from "@/components/dialogs/labels";
 import { control, selectControl } from "@/components/leads/lead-fields";
 import { LeadCards } from "@/components/leads/lead-cards";
 import { LeadTable } from "@/components/leads/lead-table";
+import { LinkedLead } from "@/components/leads/linked-lead";
 import type { LeadRow, LeadStatus } from "@/components/leads/use-lead";
 import { useSession } from "@/components/shell/session";
 import { memberLabel, useTeam, type Member } from "@/components/shop/team";
@@ -17,6 +18,7 @@ import { Notice } from "@/components/ui/notice";
 import { Empty, FormError, LoadError, Loading, Page, PageHeader } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
+import { useRecordParam } from "@/lib/record-param";
 import { cn } from "@/lib/utils";
 
 type Channel = "whatsapp" | "instagram" | "telegram" | "web";
@@ -46,8 +48,9 @@ function readFilters(params: URLSearchParams): Filters {
   };
 }
 
-function toQuery(filters: Filters, withDue = true): string {
+function toQuery(filters: Filters, withDue = true, id?: string | null): string {
   const params = new URLSearchParams();
+  if (id) params.set("id", id);
   if (filters.status) params.set("status", filters.status);
   if (filters.assignee) params.set("assignee", filters.assignee);
   if (filters.due && withDue) params.set("due", "1");
@@ -310,6 +313,7 @@ export function LeadsView() {
   const team = useTeam();
   const filters = readFilters(params);
   const query = toQuery(filters);
+  const record = useRecordParam();
   const [input, setInput] = useState(filters.q);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -325,7 +329,7 @@ export function LeadsView() {
   const exportQuery = toQuery(filters, false);
 
   function go(next: Filters, replace = false) {
-    const target = toQuery(next);
+    const target = toQuery(next, true, record.id);
     const href = target ? `/leads?${target}` : "/leads";
     if (replace) router.replace(href);
     else router.push(href);
@@ -356,6 +360,9 @@ export function LeadsView() {
       >
         Бот оформляет заявку, когда покупатель готов купить. Дальше её ведёт менеджер.
       </PageHeader>
+      {record.id && (
+        <LinkedLead key={record.id} id={record.id} team={team} onClose={record.close} />
+      )}
       <div
         role="group"
         aria-label="Фильтр по статусу"

@@ -1,7 +1,6 @@
 "use client";
 
 import { Phone } from "lucide-react";
-import Link from "next/link";
 
 import { CHANNEL_NAMES } from "@/components/dialogs/labels";
 import { LeadCard } from "@/components/dialogs/lead-card";
@@ -12,6 +11,7 @@ import { FormError } from "@/components/ui/page";
 import { count, fullDate, money, whenShort } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
+import { LeadLinks } from "./lead-links";
 import { AssigneeField, NextStepButton, NoteField, RemindField, StatusField } from "./lead-fields";
 import {
   GROUP_TITLES,
@@ -83,14 +83,7 @@ function Card({ source, team }: { source: LeadRow; team: Member[] }) {
         </summary>
         <div className="flex flex-col gap-4 pt-2">
           <LeadCard lead={lead} managed={false} />
-          {lead.conversation_id && (
-            <Link
-              href={`/dialogs?id=${lead.conversation_id}`}
-              className="inline-flex min-h-11 items-center self-start text-sm font-medium underline underline-offset-2"
-            >
-              Открыть диалог
-            </Link>
-          )}
+          <LeadLinks lead={lead} />
           <StatusField lead={lead} save={save} labelled />
           <AssigneeField lead={lead} save={save} team={team} labelled />
           <RemindField key={lead.remind_at ?? "none"} lead={lead} save={save} labelled />

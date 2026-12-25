@@ -1,7 +1,6 @@
 "use client";
 
 import { Bell, ChevronDown } from "lucide-react";
-import Link from "next/link";
 import { Fragment, useState } from "react";
 
 import { CHANNEL_NAMES } from "@/components/dialogs/labels";
@@ -12,6 +11,7 @@ import { FormError } from "@/components/ui/page";
 import { count, fullDate, money, whenShort } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
+import { LeadLinks } from "./lead-links";
 import { AssigneeField, NextStepButton, NoteField, RemindField, StatusField } from "./lead-fields";
 import {
   GROUP_TITLES,
@@ -161,14 +161,7 @@ function Row({
             <div className="grid max-w-4xl grid-cols-2 gap-8">
               <div className="flex min-w-0 flex-col gap-3">
                 <LeadCard lead={lead} managed={false} />
-                {lead.conversation_id && (
-                  <Link
-                    href={`/dialogs?id=${lead.conversation_id}`}
-                    className="inline-flex min-h-10 items-center self-start text-sm font-medium underline underline-offset-2"
-                  >
-                    Открыть диалог
-                  </Link>
-                )}
+                <LeadLinks lead={lead} />
               </div>
               <div className="flex min-w-0 flex-col gap-4">
                 {nextStep(lead.status) && <StatusField lead={lead} save={save} labelled />}
