@@ -83,7 +83,9 @@ export function ChainRow({
         />
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-        <span className="text-steel tnum">{firedText(shown)}</span>
+        {(waiting === 0 || shown.stats.done_30d > 0) && (
+          <span className="text-steel tnum">{firedText(shown)}</span>
+        )}
         {waiting > 0 && (
           <Link
             href={logHref({ chain: chain.kind, status: "needs_owner" })}

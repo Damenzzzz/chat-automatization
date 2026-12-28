@@ -108,7 +108,7 @@ describe("StepLog", () => {
     vi.mocked(api.POST).mockResolvedValue(ok(step({ status: "done" })));
     renderLog();
 
-    const field = await screen.findByRole("textbox", { name: "Сообщение для Айгерим" });
+    const field = await screen.findByRole("textbox", { name: "Сообщение покупателю" });
     await user.clear(field);
     await user.type(field, "Розы приехали, оформить?");
     await user.click(screen.getByRole("button", { name: "Отправить" }));
@@ -127,7 +127,7 @@ describe("StepLog", () => {
     const user = userEvent.setup();
     renderLog();
 
-    await user.clear(await screen.findByRole("textbox", { name: "Сообщение для Айгерим" }));
+    await user.clear(await screen.findByRole("textbox", { name: "Сообщение покупателю" }));
     expect(screen.getByRole("button", { name: "Отправить" })).toBeDisabled();
   });
 

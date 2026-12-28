@@ -78,7 +78,7 @@ function Row({
       <div className="col-start-2 flex flex-wrap gap-2 empty:hidden sm:col-start-auto sm:justify-end">
         {children}
       </div>
-      {below && <div className="col-start-2 min-w-0 sm:col-span-2">{below}</div>}
+      {below && <div className="col-start-2 min-w-0 sm:col-end-4">{below}</div>}
     </li>
   );
 }

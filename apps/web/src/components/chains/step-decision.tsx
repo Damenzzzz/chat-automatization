@@ -32,9 +32,6 @@ export function StepDecision({
   const [error, setError] = useState<unknown>(null);
   const message = step.message !== null;
   const trimmed = text.trim();
-  const label = step.customer?.name
-    ? `Сообщение для ${step.customer.name}`
-    : "Сообщение покупателю";
 
   async function decide(kind: "approve" | "dismiss") {
     setBusy(kind);
@@ -66,7 +63,7 @@ export function StepDecision({
     <div className={cn("flex min-w-0 flex-col gap-2", className)}>
       {message && (
         <TextArea
-          label={label}
+          label="Сообщение покупателю"
           className={cn(compact && "[&>label]:sr-only")}
           rows={compact ? 2 : 3}
           maxLength={TEXT_MAX}

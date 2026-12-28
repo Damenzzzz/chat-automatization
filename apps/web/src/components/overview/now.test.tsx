@@ -87,6 +87,21 @@ describe("Now", () => {
     expect(screen.getByText(/Когда покупатель напишет/)).toBeInTheDocument();
   });
 
+  it("если покупатели не ждут, говорит о решениях владельца", async () => {
+    getMock.mockImplementation(((path: string) =>
+      path === "/chains/steps"
+        ? Promise.resolve({
+            data: { items: [], total: 2 },
+            response: new Response(null, { status: 200 }),
+          })
+        : answer([])) as never);
+
+    renderNow();
+
+    expect(await screen.findByRole("heading", { name: "2 решения за вами" })).toBeInTheDocument();
+    expect(screen.getByText(/осталось подтвердить/)).toBeInTheDocument();
+  });
+
   it("на паузе напоминает, что сообщения ждут менеджера", async () => {
     session.shop.bot_paused = true;
     getMock.mockReturnValue(answer([conversation("c")]));

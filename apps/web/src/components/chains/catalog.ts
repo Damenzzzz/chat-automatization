@@ -51,7 +51,7 @@ export const META: Record<ChainKind, Meta> = {
   back_in_stock: {
     group: "products",
     fields: [{ kind: "text", key: "text", label: "Текст сообщения", hint: PRODUCT_HINT }],
-    owner: { approve: [1] },
+    owner: { approve: [0] },
   },
   new_product: {
     group: "products",
@@ -66,7 +66,7 @@ export const META: Record<ChainKind, Meta> = {
         hint: "Для загрузки каталога из файла: столько новинок и меньше получат по черновику.",
       },
     ],
-    owner: { always: [0, 1] },
+    owner: { always: [0] },
   },
   freed_slot: {
     group: "booking",
