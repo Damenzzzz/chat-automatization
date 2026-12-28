@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LandingFlow } from "./landing-flow";
@@ -8,6 +8,7 @@ let calm = false;
 let y = 0;
 let now = 0;
 let frames: FrameRequestCallback[] = [];
+let tall = 800;
 
 /** Проматывает анимацию: кадр за кадром по 16 мс. */
 function play(ms: number) {
@@ -17,6 +18,12 @@ function play(ms: number) {
     frames = [];
     queue.forEach((callback) => callback(now));
   }
+}
+
+function wheel(deltaY: number) {
+  const event = createEvent.wheel(window, { deltaY });
+  Object.defineProperty(event, "timeStamp", { value: now });
+  act(() => void fireEvent(window, event));
 }
 
 function show() {
@@ -44,6 +51,7 @@ beforeEach(() => {
   calm = false;
   y = 0;
   now = 1000;
+  tall = 800;
   frames = [];
   vi.stubGlobal("innerHeight", 800);
   vi.stubGlobal("matchMedia", () => ({
@@ -74,7 +82,7 @@ beforeEach(() => {
   ) {
     const stops = [...document.querySelectorAll("[data-stop]")];
     const index = stops.findIndex((stop) => stop.contains(this));
-    return { top: Math.max(0, index) * 800 - y } as DOMRect;
+    return { top: Math.max(0, index) * tall - y } as DOMRect;
   });
 });
 
@@ -93,6 +101,35 @@ describe("LandingFlow", () => {
     expect(y).toBeLessThan(800);
     play(1200);
     expect(y).toBe(800);
+  });
+
+  it("второй жест посреди перехода ведёт ещё на раздел дальше", () => {
+    show();
+    wheel(100);
+    play(500);
+    wheel(100);
+    play(1200);
+    expect(y).toBe(1600);
+  });
+
+  it("разворот посреди перехода сразу возвращает назад", () => {
+    show();
+    wheel(100);
+    play(250);
+    wheel(-100);
+    play(1200);
+    expect(y).toBe(0);
+  });
+
+  it("после смены размера окна остаётся на том же разделе", () => {
+    show();
+    wheel(100);
+    play(1200);
+    tall = 600;
+    vi.stubGlobal("innerHeight", 600);
+    act(() => void fireEvent(window, new Event("resize")));
+    play(100);
+    expect(y).toBe(600);
   });
 
   it("клавиша листает разделы, а в поле остаётся у поля", () => {
