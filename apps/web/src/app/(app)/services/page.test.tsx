@@ -12,6 +12,9 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/services",
 }));
 vi.mock("@/lib/api/client", () => ({ api: { GET: vi.fn() } }));
+vi.mock("@/components/shell/session", () => ({
+  useSession: () => ({ isOwner: true, me: { demo: false }, shop: { bot_paused: false } }),
+}));
 
 it("использует новое название страницы в заголовке, вкладке и пустом состоянии", async () => {
   vi.mocked(api.GET).mockResolvedValue({
@@ -27,5 +30,5 @@ it("использует новое название страницы в заг�
 
   expect(metadata.title).toBe("Автоматизации");
   expect(screen.getByRole("heading", { level: 1, name: "Автоматизации" })).toBeInTheDocument();
-  expect(await screen.findByText("Автоматизаций пока нет")).toBeInTheDocument();
+  expect(await screen.findByText("Цепочек пока нет")).toBeInTheDocument();
 });

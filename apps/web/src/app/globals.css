@@ -356,6 +356,30 @@
   }
 }
 
+@keyframes draw-down {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+@keyframes draw-right {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* Линия цепочки прорисовывается один раз: сверху вниз на телефоне, слева направо на широком. */
+@utility animate-draw {
+  transform-origin: top left;
+  animation: draw-down 360ms cubic-bezier(0.4, 0, 0.2, 1) var(--draw-delay, 0ms) both;
+  @media (width >= 40rem) {
+    animation-name: draw-right;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
 @keyframes breathe {
   50% {
     opacity: 0.55;
