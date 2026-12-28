@@ -1131,6 +1131,23 @@ export interface paths {
         patch: operations["update_customer_customers__customer_id__patch"];
         trace?: never;
     };
+    "/customers/{customer_id}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Customer Timeline */
+        get: operations["get_customer_timeline_customers__customer_id__timeline_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/campaigns": {
         parameters: {
             query?: never;
@@ -1606,7 +1623,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Get Lead */
+        get: operations["get_lead_leads__lead_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2077,7 +2095,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Get Appointment */
+        get: operations["get_appointment_booking_appointments__appointment_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2304,7 +2323,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Get Product */
+        get: operations["get_product_products__product_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2779,6 +2799,8 @@ export interface components {
             customer_phone?: string | null;
             /** Note */
             note?: string | null;
+            /** Customer Id */
+            customer_id?: string | null;
         };
         /** AppointmentOut */
         AppointmentOut: {
@@ -2837,6 +2859,8 @@ export interface components {
             conversation_id: string | null;
             /** Lead Id */
             lead_id: string | null;
+            /** Customer Id */
+            customer_id: string | null;
         };
         /** AppointmentPatch */
         AppointmentPatch: {
@@ -3561,6 +3585,8 @@ export interface components {
             messages: components["schemas"]["MessageOut"][];
             /** Leads */
             leads: components["schemas"]["LeadOut"][];
+            /** Appointments */
+            appointments: components["schemas"]["VisitLink"][];
             customer: components["schemas"]["CustomerOut"];
         };
         /** ConversationList */
@@ -3676,6 +3702,8 @@ export interface components {
              * Format: date-time
              */
             first_seen_at: string;
+            last_visit: components["schemas"]["VisitBrief"] | null;
+            next_visit: components["schemas"]["VisitBrief"] | null;
             /** Marketing Opt Out */
             marketing_opt_out: boolean;
             /** Marketing Opt Out At */
@@ -4256,6 +4284,10 @@ export interface components {
             number: string;
             /** Conversation Id */
             conversation_id: string | null;
+            /** Customer Id */
+            customer_id: string | null;
+            /** Appointment Id */
+            appointment_id: string | null;
             /** Items */
             items: unknown[];
             /** Total Kzt */
@@ -4320,6 +4352,10 @@ export interface components {
             number: string;
             /** Conversation Id */
             conversation_id: string | null;
+            /** Customer Id */
+            customer_id: string | null;
+            /** Appointment Id */
+            appointment_id: string | null;
             /** Items */
             items: unknown[];
             /** Total Kzt */
@@ -5866,6 +5902,41 @@ export interface components {
             /** Sent */
             sent: number;
         };
+        /** Timeline */
+        Timeline: {
+            /** Items */
+            items: components["schemas"]["TimelineItem"][];
+            /** Next Before */
+            next_before: string | null;
+        };
+        /** TimelineItem */
+        TimelineItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "dialog" | "handoff" | "lead" | "visit" | "campaign" | "followup";
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Title */
+            title: string;
+            /** Detail */
+            detail: string | null;
+            /** Status */
+            status: string | null;
+            /** Amount Kzt */
+            amount_kzt: number | null;
+            /** Href */
+            href: string;
+        };
         /** TopQueryOut */
         TopQueryOut: {
             /** Query */
@@ -6029,6 +6100,46 @@ export interface components {
             /** Code */
             code: string;
             signup?: components["schemas"]["SignupIn"] | null;
+        };
+        /** VisitBrief */
+        VisitBrief: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /** Service Name */
+            service_name: string | null;
+            /** Staff Name */
+            staff_name: string;
+            /** Status */
+            status: string;
+        };
+        /** VisitLink */
+        VisitLink: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /** Service Name */
+            service_name: string | null;
+            /** Staff Name */
+            staff_name: string;
+            /** Status */
+            status: string;
+            /** Lead Id */
+            lead_id: string | null;
         };
         /** WebIn */
         WebIn: {
@@ -8495,6 +8606,42 @@ export interface operations {
             };
         };
     };
+    get_customer_timeline_customers__customer_id__timeline_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                before?: string | null;
+            };
+            header?: never;
+            path: {
+                customer_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Timeline"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_campaigns_campaigns_get: {
         parameters: {
             query?: {
@@ -9742,6 +9889,39 @@ export interface operations {
             };
         };
     };
+    get_lead_leads__lead_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lead_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeadRow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     update_lead_leads__lead_id__patch: {
         parameters: {
             query?: never;
@@ -10943,6 +11123,39 @@ export interface operations {
             };
         };
     };
+    get_appointment_booking_appointments__appointment_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                appointment_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppointmentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     update_appointment_booking_appointments__appointment_id__patch: {
         parameters: {
             query?: never;
@@ -11585,6 +11798,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_product_products__product_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogProduct"];
                 };
             };
             /** @description Validation Error */

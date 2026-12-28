@@ -100,8 +100,16 @@ export function CommandPalette() {
     () => unwrap(api.GET("/customers", { params: { query: { q, limit: 5 } } })),
     { keepPreviousData: true },
   );
-  const loading = searching && (products.isLoading || dialogs.isLoading || customers.isLoading);
-  const failed = searching && Boolean(products.error || dialogs.error || customers.error);
+  const leads = useSWR(
+    searching && !isAdmin ? `/leads?palette=${q}` : null,
+    () => unwrap(api.GET("/leads", { params: { query: { q, limit: 5 } } })),
+    { keepPreviousData: true },
+  );
+  const loading =
+    searching &&
+    (products.isLoading || dialogs.isLoading || customers.isLoading || leads.isLoading);
+  const failed =
+    searching && Boolean(products.error || dialogs.error || customers.error || leads.error);
 
   const entries = useMemo(() => {
     const needle = q.toLowerCase();
@@ -119,15 +127,20 @@ export function CommandPalette() {
         label: item.name,
         hint: item.sku ?? undefined,
         aside: item.price !== null && item.price !== undefined ? money(item.price) : undefined,
-        href: `/products?q=${encodeURIComponent(item.sku ?? item.name)}`,
+        href: `/products?id=${item.id}`,
       })),
       ...(customers.data?.items ?? []).map((row) => ({
         group: "Покупатели",
         label: row.name || row.phone || "Без имени",
         hint: row.name && row.phone ? row.phone : undefined,
-        href: row.last_conversation_id
-          ? `/dialogs?id=${row.last_conversation_id}`
-          : `/customers?q=${encodeURIComponent(row.phone ?? row.name ?? "")}`,
+        href: `/customers?id=${row.id}`,
+      })),
+      ...(leads.data?.items ?? []).map((row) => ({
+        group: "Заявки",
+        label: `Заявка № ${row.number}`,
+        hint: row.contact_name ?? row.contact_phone ?? undefined,
+        aside: row.total_kzt !== null ? money(row.total_kzt) : undefined,
+        href: `/leads?id=${row.id}`,
       })),
       ...(dialogs.data?.items ?? []).map((row) => ({
         group: "Диалоги",
@@ -137,7 +150,7 @@ export function CommandPalette() {
       })),
     ];
     return [...found, ...pages];
-  }, [q, searching, isOwner, isAdmin, products.data, dialogs.data, customers.data]);
+  }, [q, searching, isOwner, isAdmin, products.data, dialogs.data, customers.data, leads.data]);
 
   useEffect(() => {
     list.current

@@ -29,6 +29,18 @@ beforeEach(() => {
       return ok({
         items: [{ id: "c1", name: "Айгерим", phone: "+77010000000", last_conversation_id: "d7" }],
       });
+    if (path === "/leads")
+      return ok({
+        items: [
+          {
+            id: "l1",
+            number: "ab12cd34",
+            contact_name: "Нурлан",
+            contact_phone: null,
+            total_kzt: 9000,
+          },
+        ],
+      });
     return ok({ items: [] });
   }) as never);
 });
@@ -46,7 +58,7 @@ describe("CommandPalette", () => {
     expect(api.GET).not.toHaveBeenCalled();
   });
 
-  it("находит товар и покупателя и открывает выбранное клавишей Enter", async () => {
+  it("находит товар, покупателя и заявку и открывает выбранное клавишей Enter", async () => {
     const user = userEvent.setup();
     render(
       <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
@@ -60,7 +72,27 @@ describe("CommandPalette", () => {
     expect(product).toHaveTextContent("15 000");
     expect(screen.getByRole("option", { name: /Айгерим/ })).toBeInTheDocument();
 
+    expect(screen.getByRole("option", { name: /Заявка № ab12cd34/ })).toHaveTextContent("9 000");
+
     await user.keyboard("{ArrowDown}{Enter}");
-    expect(push).toHaveBeenCalledWith("/dialogs?id=d7");
+    expect(push).toHaveBeenCalledWith("/customers?id=c1");
+  });
+
+  it("ведёт прямо к товару и заявке", async () => {
+    const user = userEvent.setup();
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <CommandPalette />
+      </SWRConfig>,
+    );
+    await user.keyboard("{Meta>}k{/Meta}");
+    await user.type(screen.getByRole("combobox", { name: "Что найти" }), "пи");
+    await user.click(await screen.findByRole("option", { name: /Пион белый/ }));
+    expect(push).toHaveBeenCalledWith("/products?id=p1");
+
+    await user.keyboard("{Meta>}k{/Meta}");
+    await user.type(screen.getByRole("combobox", { name: "Что найти" }), "пи");
+    await user.click(await screen.findByRole("option", { name: /Заявка № ab12cd34/ }));
+    expect(push).toHaveBeenCalledWith("/leads?id=l1");
   });
 });

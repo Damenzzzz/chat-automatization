@@ -4,8 +4,9 @@ import { Download, Search } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import useSWR from "swr";
+import useSWR, { useSWRConfig } from "swr";
 
+import { LinkedProduct } from "@/components/catalog/linked-product";
 import { countBy, matches, type ProductFilter } from "@/components/catalog/product-issues";
 import { ProductFilters, ProductListHead, ProductRow } from "@/components/catalog/product-list";
 import { plainKey } from "@/components/dialogs/keys";
@@ -18,6 +19,7 @@ import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { isServiceNiche, useNiches } from "@/lib/niches";
 import { count, plural } from "@/lib/format";
+import { useRecordParam } from "@/lib/record-param";
 import { cn } from "@/lib/utils";
 
 const CatalogImport = dynamic(
@@ -54,7 +56,7 @@ export function ProductsView() {
   const params = useSearchParams();
   return (
     <Products
-      key={params.toString()}
+      key={`${params.get("q") ?? ""}|${params.get("import") ?? ""}`}
       query={params.get("q") ?? ""}
       upload={params.get("import") === "1"}
     />
@@ -75,6 +77,7 @@ function Products({ query, upload }: { query: string; upload: boolean }) {
   const editorTrigger = useRef<HTMLButtonElement | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const searchField = useRef<HTMLInputElement>(null);
+  const record = useRecordParam();
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -106,6 +109,9 @@ function Products({ query, upload }: { query: string; upload: boolean }) {
     return () => clearTimeout(timer);
   }, [input]);
 
+  const { mutate: mutateAll } = useSWRConfig();
+  const mutateProduct = () =>
+    mutateAll((key) => typeof key === "string" && /^\/products\/[0-9a-f-]{36}$/.test(key));
   const { data, error, isLoading, mutate } = useSWR(`/products?q=${q}&all`, () => loadCatalog(q), {
     keepPreviousData: true,
     refreshInterval: (current) => (current?.items.some((product) => !product.indexed) ? 5000 : 0),
@@ -152,6 +158,16 @@ function Products({ query, upload }: { query: string; upload: boolean }) {
           ? `В каталоге ${count(total)} ${plural(total, "товар", "товара", "товаров")}. Бот отвечает только по ним.`
           : "Бот отвечает только по товарам из этого списка."}
       </PageHeader>
+      {record.id && (
+        <LinkedProduct
+          key={record.id}
+          id={record.id}
+          service={service}
+          editable={editable}
+          onEdit={(product, trigger) => openEditor(product, trigger)}
+          onClose={record.close}
+        />
+      )}
       {editable && editor && (
         <ProductForm
           product={editor === "new" ? undefined : editor}
@@ -162,6 +178,7 @@ function Products({ query, upload }: { query: string; upload: boolean }) {
           onDone={() => {
             setEditor(null);
             void mutate();
+            void mutateProduct();
           }}
         />
       )}

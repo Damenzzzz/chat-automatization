@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type KeyboardEvent } from "react";
 import type { ScopedMutator } from "swr";
 
@@ -71,11 +72,17 @@ export function CustomerLeadsList({ leads }: { leads: Schemas["LeadBrief"][] }) 
       <p className="mb-1.5 text-steel">Заявки покупателя</p>
       <ul className="flex flex-col gap-1">
         {leads.map((lead) => (
-          <li key={lead.id} className="flex items-baseline justify-between gap-3">
-            <span className="tnum">{money(lead.total_kzt)}</span>
-            <span className="text-xs text-steel">
-              {LEAD_STATUS[lead.status]?.toLowerCase() ?? lead.status}, {shortDay(lead.created_at)}
-            </span>
+          <li key={lead.id}>
+            <Link
+              href={`/leads?id=${lead.id}`}
+              className="-mx-2 flex min-h-11 items-center justify-between gap-3 rounded-md px-2 hover:bg-mist sm:min-h-9"
+            >
+              <span className="tnum">{money(lead.total_kzt)}</span>
+              <span className="text-xs text-steel">
+                {LEAD_STATUS[lead.status]?.toLowerCase() ?? lead.status},{" "}
+                {shortDay(lead.created_at)}
+              </span>
+            </Link>
           </li>
         ))}
       </ul>

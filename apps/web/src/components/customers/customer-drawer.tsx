@@ -1,12 +1,11 @@
 "use client";
 
-import { MessageSquare, X } from "lucide-react";
-import Link from "next/link";
+import { X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import useSWR, { useSWRConfig } from "swr";
 
+import { CustomerSummary, CustomerTimeline } from "@/components/customers/customer-history";
 import {
-  CustomerLeadsList,
   CustomerMeta,
   CustomerNoteField,
   CustomerOptOutField,
@@ -14,13 +13,13 @@ import {
   customerInitial,
   invalidateCustomerQueries,
 } from "@/components/customers/customer-fields";
-import { CHANNEL_NAMES } from "@/components/dialogs/labels";
 import { Button } from "@/components/ui/button";
 import { TextField } from "@/components/ui/field";
+import { MissingRecord } from "@/components/ui/missing-record";
 import { FormError, LoadError, Loading } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
-import { whenShort } from "@/lib/format";
+import { isMissing, looksLikeId } from "@/lib/record-param";
 
 function ContactsForm({
   customer,
@@ -99,12 +98,22 @@ function ContactsForm({
   );
 }
 
-function DrawerBody({ customerId }: { customerId: string }) {
+function DrawerBody({ customerId, onClose }: { customerId: string; onClose: () => void }) {
   const { mutate: mutateGlobal } = useSWRConfig();
-  const { data, error, isLoading, mutate } = useSWR(`/customers/${customerId}`, () =>
+  const valid = looksLikeId(customerId);
+  const { data, error, isLoading, mutate } = useSWR(valid ? `/customers/${customerId}` : null, () =>
     unwrap(api.GET("/customers/{customer_id}", { params: { path: { customer_id: customerId } } })),
   );
+  const rules = useSWR("/booking/settings", () => unwrap(api.GET("/booking/settings")));
 
+  if (!valid || isMissing(error)) {
+    return (
+      <MissingRecord title="Такого покупателя нет" onClose={onClose}>
+        Возможно, ссылка неполная или ведёт в другой магазин. Найдите покупателя поиском по имени
+        или телефону.
+      </MissingRecord>
+    );
+  }
   if (isLoading && !data) return <Loading />;
   if (error) return <LoadError error={error} retry={() => void mutate()} />;
   if (!data) return null;
@@ -164,6 +173,15 @@ function DrawerBody({ customerId }: { customerId: string }) {
         </div>
       </div>
 
+      <CustomerSummary customer={data} bookingEnabled={!!rules.data?.enabled} />
+
+      <section aria-labelledby={`history-${data.id}`} className="border-t border-line pt-4">
+        <h3 id={`history-${data.id}`} className="mb-2 text-base">
+          История
+        </h3>
+        <CustomerTimeline customerId={data.id} />
+      </section>
+
       <CustomerMeta
         channel={data.channel}
         lang={data.lang}
@@ -204,42 +222,6 @@ function DrawerBody({ customerId }: { customerId: string }) {
           onSave={saveNote}
         />
       </div>
-
-      {data.leads.length > 0 && (
-        <div className="border-t border-line pt-4">
-          <CustomerLeadsList leads={data.leads} />
-        </div>
-      )}
-
-      {data.conversations.length > 0 && (
-        <div className="border-t border-line pt-4">
-          <p className="mb-2 text-steel">Диалоги</p>
-          <ul className="flex flex-col gap-1.5">
-            {data.conversations.map((conv) => (
-              <li key={conv.id}>
-                <Link
-                  href={`/dialogs?id=${conv.id}`}
-                  className="flex min-h-11 items-center justify-between gap-3 rounded-md border border-line px-3 py-2 hover:bg-mist"
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <MessageSquare className="size-4 shrink-0 text-steel" aria-hidden />
-                    <span className="truncate font-medium">
-                      {CHANNEL_NAMES[conv.channel] ?? conv.channel}
-                    </span>
-                    <span className="text-xs text-steel">
-                      {conv.mode === "human" ? "менеджер" : "бот"}
-                      {conv.status === "closed" ? ", закрыт" : ""}
-                    </span>
-                  </span>
-                  <span className="shrink-0 text-xs text-steel tnum">
-                    {whenShort(conv.last_message_at)}
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
     </div>
   );
 }
@@ -252,17 +234,29 @@ export function CustomerDrawer({
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const leaving = useRef(false);
   const titleId = useId();
 
+  // Кабинет прячет ушедшую страницу (Activity), а не размонтирует её: окно закрываем сами,
+  // иначе невидимый модальный dialog держит остальной экран неактивным.
   useEffect(() => {
-    if (!dialog.current?.open) dialog.current?.showModal();
+    const node = dialog.current;
+    leaving.current = false;
+    if (node && !node.open) node.showModal();
+    return () => {
+      leaving.current = true;
+      if (node?.open) node.close();
+    };
   }, []);
 
   return (
     <dialog
       ref={dialog}
       aria-labelledby={titleId}
-      onClose={onClose}
+      onClose={() => {
+        if (leaving.current || dialog.current?.open) return;
+        onClose();
+      }}
       onClick={(event) => {
         if (event.target === dialog.current) dialog.current?.close();
       }}
@@ -283,7 +277,7 @@ export function CustomerDrawer({
           </Button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-5">
-          <DrawerBody customerId={customerId} />
+          <DrawerBody customerId={customerId} onClose={() => dialog.current?.close()} />
         </div>
       </div>
     </dialog>

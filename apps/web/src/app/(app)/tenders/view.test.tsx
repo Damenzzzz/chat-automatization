@@ -162,3 +162,14 @@ it("карточка считает маржу и предупреждает о 
   );
   expect(await screen.findByText(/нет в наличии/)).toBeVisible();
 });
+
+it("говорит, что лота нет, если ссылка устарела", async () => {
+  navigation.params = new URLSearchParams("id=t-404");
+  vi.mocked(api.GET).mockImplementation(((path: string) =>
+    path === "/tenders/{tender_id}"
+      ? { error: { detail: "tender_not_found" }, response: new Response(null, { status: 404 }) }
+      : ok(null)) as never);
+  renderView();
+  expect(await screen.findByText("Такого лота нет")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Все лоты" })).toHaveAttribute("href", "/tenders");
+});

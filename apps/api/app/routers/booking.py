@@ -21,6 +21,7 @@ from app.booking.service import (
     staff_for,
 )
 from app.core.poke import poke
+from app.customers import load_customer
 from app.models import (
     Appointment,
     BookingSettings,
@@ -129,6 +130,7 @@ class AppointmentOut(BaseModel):
     created_by: Literal["bot", "manager"]
     conversation_id: uuid.UUID | None
     lead_id: uuid.UUID | None
+    customer_id: uuid.UUID | None
 
 
 class AppointmentIn(Strict):
@@ -141,6 +143,7 @@ class AppointmentIn(Strict):
     customer_name: str | None = Field(None, max_length=200)
     customer_phone: str | None = Field(None, max_length=32)
     note: str | None = Field(None, max_length=1000)
+    customer_id: uuid.UUID | None = None
 
 
 class AppointmentPatch(Strict):
@@ -180,6 +183,7 @@ def appointment_out(item: Appointment, zone: ZoneInfo) -> AppointmentOut:
         created_by=item.created_by,
         conversation_id=item.conversation_id,
         lead_id=item.lead_id,
+        customer_id=item.customer_id,
     )
 
 
@@ -373,6 +377,16 @@ async def list_appointments(
     return [appointment_out(row, zone) for row in rows]
 
 
+@router.get("/appointments/{appointment_id}")
+async def get_appointment(
+    appointment_id: uuid.UUID, principal: Member, db: TenantDb
+) -> AppointmentOut:
+    appointment = await db.get(Appointment, appointment_id)
+    if appointment is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "appointment_not_found")
+    return appointment_out(appointment, await shop_zone(db))
+
+
 @router.post("/appointments", status_code=status.HTTP_201_CREATED)
 async def create_appointment(
     body: AppointmentIn, principal: Member, db: TenantDb
@@ -381,6 +395,8 @@ async def create_appointment(
     product = await db.get(Product, body.product_id) if body.product_id else None
     if body.product_id and product is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found")
+    if body.customer_id:
+        await load_customer(db, body.customer_id)
     rules, zone = await load_rules(db), await shop_zone(db)
     start = datetime.combine(body.day, body.start, tzinfo=zone)
     minutes = body.duration_min or duration_of(product, rules)
@@ -399,6 +415,7 @@ async def create_appointment(
         customer_name=body.customer_name,
         customer_phone=body.customer_phone,
         note=body.note,
+        customer_id=body.customer_id,
     )
     if not await insert_appointment(db, appointment):
         raise HTTPException(status.HTTP_409_CONFLICT, "slot_taken")

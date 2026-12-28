@@ -160,4 +160,21 @@ describe("PostsView", () => {
     expect(screen.getByText(/Свежие пионы уже в магазине\.\s+#пионы/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Скопировать текст" })).toBeInTheDocument();
   });
+
+  it("говорит, что поста нет, если ссылка устарела", async () => {
+    currentSearch = "id=post-404";
+    getMock.mockImplementation((path) => {
+      if (path === "/posts/{post_id}") {
+        return Promise.resolve({
+          error: { detail: "post_not_found" },
+          response: new Response(null, { status: 404 }),
+        }) as never;
+      }
+      if (path === "/posts/settings") return ok(settings);
+      return ok({ items: [] });
+    });
+    renderPosts();
+    expect(await screen.findByText("Такого поста нет")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "К плану" })).toBeInTheDocument();
+  });
 });

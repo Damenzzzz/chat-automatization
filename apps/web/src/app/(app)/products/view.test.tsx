@@ -4,6 +4,7 @@ import { SWRConfig } from "swr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type Schemas } from "@/lib/api/client";
+import { nav } from "@/test/navigation";
 
 import { ProductsView } from "./view";
 
@@ -21,9 +22,9 @@ vi.mock("@/lib/niches", () => ({
   useNiches: () => ({ niches: [], titles: [] }),
 }));
 
-vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(),
-}));
+vi.mock("next/navigation", async () =>
+  (await import("@/test/navigation")).navigationModule("/products"),
+);
 
 const session = vi.hoisted(() => ({ role: "owner", demo: false }));
 
@@ -68,6 +69,7 @@ describe("ProductsView", () => {
   const getMock = vi.mocked(api.GET);
 
   beforeEach(() => {
+    nav.reset();
     getMock.mockReset();
     vi.mocked(api.POST).mockReset();
     session.role = "owner";
@@ -245,5 +247,43 @@ describe("ProductsView", () => {
     expect(
       screen.queryByRole("button", { name: /^Изменить цену и остаток:/ }),
     ).not.toBeInTheDocument();
+  });
+
+  it("открывает товар по ссылке, а по устаревшей ссылке говорит, что его нет", async () => {
+    const user = userEvent.setup();
+    const linked = { ...product, id: "7a1b2c3d-0000-4000-8000-000000000001" };
+    nav.reset(`id=${linked.id}`);
+    getMock.mockImplementation((path) => {
+      if (path === "/products/{product_id}") {
+        return Promise.resolve({
+          data: linked,
+          response: new Response(null, { status: 200 }),
+        }) as never;
+      }
+      return catalog([product]);
+    });
+
+    const view = renderProducts();
+    const panel = await screen.findByRole("region", { name: "Раушан гүлі" });
+    expect(within(panel).getByText("12 000 ₸")).toBeInTheDocument();
+    expect(within(panel).getByText("4 шт.")).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Изменить" })).toBeInTheDocument();
+    await user.click(within(panel).getByRole("button", { name: "Закрыть товар" }));
+    expect(nav.replace).toHaveBeenCalledWith("/products", { scroll: false });
+    expect(screen.queryByRole("region", { name: "Раушан гүлі" })).toBeNull();
+    view.unmount();
+
+    nav.reset(`id=${linked.id}`);
+    getMock.mockImplementation((path) => {
+      if (path === "/products/{product_id}") {
+        return Promise.resolve({
+          error: { detail: "product_not_found" },
+          response: new Response(null, { status: 404 }),
+        }) as never;
+      }
+      return catalog([product]);
+    });
+    renderProducts();
+    expect(await screen.findByText("Такого товара нет")).toBeInTheDocument();
   });
 });

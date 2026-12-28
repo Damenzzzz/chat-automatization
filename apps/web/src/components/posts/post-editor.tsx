@@ -24,8 +24,10 @@ import { SelectField, TextArea, TextField } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { Notice } from "@/components/ui/notice";
 import { FormError, LoadError, Loading } from "@/components/ui/page";
+import { MissingRecord } from "@/components/ui/missing-record";
 import { api, apiFetch, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
+import { isMissing } from "@/lib/record-param";
 import { fullDate, money } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -75,7 +77,13 @@ export function PostEditor({
         </Button>
       </div>
       {isLoading && !data && <Loading />}
-      {error ? <LoadError error={error} retry={() => void mutate()} /> : null}
+      {isMissing(error) ? (
+        <MissingRecord title="Такого поста нет">
+          Его могли удалить, или ссылка ведёт в другой магазин.
+        </MissingRecord>
+      ) : error ? (
+        <LoadError error={error} retry={() => void mutate()} />
+      ) : null}
       {data && (
         <EditorBody
           key={data.updated_at}

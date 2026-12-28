@@ -1,5 +1,7 @@
 "use client";
 
+import { History } from "lucide-react";
+import Link from "next/link";
 import { useSWRConfig } from "swr";
 
 import {
@@ -70,7 +72,12 @@ export function CustomerCard({
           {customerInitial(name)}
         </span>
         <div className="min-w-0">
-          <p className="truncate font-semibold">{name}</p>
+          <Link
+            href={`/customers?id=${customer.id}`}
+            className="block truncate font-semibold underline-offset-2 hover:underline"
+          >
+            {name}
+          </Link>
           {customer.phone && (
             <a href={`tel:${customer.phone}`} className="tnum underline underline-offset-2">
               {customer.phone}
@@ -84,6 +91,13 @@ export function CustomerCard({
         firstSeenAt={customer.first_seen_at}
         dialogs={customer.dialogs}
       />
+      <Link
+        href={`/customers?id=${customer.id}`}
+        className="inline-flex min-h-11 items-center gap-1.5 self-start font-medium text-sky-deep underline-offset-2 hover:underline sm:min-h-10"
+      >
+        <History className="size-4" aria-hidden />
+        Вся история покупателя
+      </Link>
       <CustomerLeadsList leads={customer.leads} />
       <CustomerOptOutField
         key={`optout-${customer.id}`}
