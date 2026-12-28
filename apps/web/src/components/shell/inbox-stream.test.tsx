@@ -102,6 +102,8 @@ describe("InboxStream", () => {
     const leadsFilter = mutateMock.mock.calls[0][0] as (key: unknown) => boolean;
     expect(leadsFilter("/leads?status=new")).toBe(true);
     expect(leadsFilter("/conversations?counts")).toBe(false);
+    expect(leadsFilter("/chains/steps?status=needs_owner")).toBe(true);
+    expect(leadsFilter("/chains")).toBe(true);
 
     // Первая ошибка -> пауза 3 с, вторая -> пауза 6 с
     act(() => {
@@ -131,5 +133,16 @@ describe("InboxStream", () => {
     });
     expect(getMock).toHaveBeenCalledTimes(2);
     expect(MockEventSource.instances).toHaveLength(3);
+  });
+
+  it("вместе с диалогами обновляет цепочки и их шаги", () => {
+    render(<InboxStream />);
+    act(() => {
+      MockEventSource.instances[0].emit("change", { leads: false, conversations: ["c-1"] });
+    });
+    const filter = mutateMock.mock.calls[0][0] as (key: unknown) => boolean;
+    expect(filter("/conversations/c-1")).toBe(true);
+    expect(filter("/chains/steps?status=&chain=&offset=0")).toBe(true);
+    expect(filter("/products?q=&all")).toBe(false);
   });
 });

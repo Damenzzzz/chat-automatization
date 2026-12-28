@@ -57,13 +57,17 @@ export function InboxStream() {
               typeof key === "string" &&
               (key.startsWith("/conversations?") ||
                 changed.has(key) ||
-                key.startsWith("/customers")),
+                key.startsWith("/customers") ||
+                key.startsWith("/chains")),
           );
         }
         if (leads) {
           void mutate(
             (key) =>
-              typeof key === "string" && (key.startsWith("/leads") || key.startsWith("/customers")),
+              typeof key === "string" &&
+              (key.startsWith("/leads") ||
+                key.startsWith("/customers") ||
+                key.startsWith("/chains")),
           );
         }
       });
