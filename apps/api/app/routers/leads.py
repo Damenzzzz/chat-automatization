@@ -144,6 +144,8 @@ def lead_out(
     )
 
 
+# У диалога из песочницы карточки покупателя нет: ссылка вела бы в 404.
+LEAD_CUSTOMER = case((Conversation.sandbox.is_(False), Conversation.customer_id), else_=None)
 LEAD_VISIT = (
     select(Appointment.id)
     .where(Appointment.lead_id == Lead.id)
@@ -161,7 +163,7 @@ async def lead_links(
     if not wanted:
         return {}
     rows = await db.execute(
-        select(Lead.id, Conversation.customer_id, LEAD_VISIT)
+        select(Lead.id, LEAD_CUSTOMER, LEAD_VISIT)
         .outerjoin(Conversation, Conversation.id == Lead.conversation_id)
         .where(Lead.id.in_(wanted))
     )
@@ -203,7 +205,7 @@ def filtered(
         Customer.channel,
         Customer.tags,
         USER_LABEL,
-        Customer.id,
+        LEAD_CUSTOMER,
         LEAD_VISIT,
     )
     query = (

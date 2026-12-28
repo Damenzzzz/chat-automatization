@@ -75,6 +75,21 @@ async def test_lead_carries_customer_and_visit(
     assert export.status_code == 200
 
 
+async def test_sandbox_lead_has_no_customer_card(
+    client: AsyncClient, owner: uuid.UUID, owner_engine: AsyncEngine
+) -> None:
+    ids = await _linked(owner_engine, owner)
+    async with owner_engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE conversations SET sandbox = true WHERE id = :id"), {"id": ids["conv"]}
+        )
+
+    assert (await client.get(f"/customers/{ids['customer']}")).status_code == 404
+    one = (await client.get(f"/leads/{ids['lead']}")).json()
+    listed = (await client.get("/leads")).json()["items"][0]
+    assert (one["customer_id"], listed["customer_id"]) == (None, None)
+
+
 async def test_missing_records_answer_404(
     client: AsyncClient, owner: uuid.UUID, owner_engine: AsyncEngine
 ) -> None:
