@@ -14,6 +14,7 @@ apps/api/        FastAPI: кабинет, вебхуки каналов, ARQ-в�
   app/billing/   цены, журнал, счёт PDF, уведомления о балансе
   app/analytics/ периоды, метрики, группировка неотвеченных
   app/automations/ сервисы рядом с ботом: сводка, остатки, напоминания
+  app/chains/    цепочки «когда случилось — сделай» между разделами
   migrations/    Alembic (async)
 apps/ml/         FastAPI для локальных моделей: эмбеддинги, реранкер, whisper
 apps/web/        Next.js (App Router, TS, Tailwind 4): кабинет магазина
@@ -70,6 +71,7 @@ make prod-up            # сервер: infra/docker-compose.prod.yml, пере�
 | Биллинг и лимиты | [apps/api/app/billing/CLAUDE.md](apps/api/app/billing/CLAUDE.md) |
 | Аналитика | [apps/api/app/analytics/CLAUDE.md](apps/api/app/analytics/CLAUDE.md) |
 | Автоматизации и заявки | [apps/api/app/automations/CLAUDE.md](apps/api/app/automations/CLAUDE.md) |
+| Цепочки: события и связи между разделами | [apps/api/app/chains/CLAUDE.md](apps/api/app/chains/CLAUDE.md) |
 | Закупки: госзакупки, лоты, разбор | [apps/api/app/tenders/CLAUDE.md](apps/api/app/tenders/CLAUDE.md) |
 | Запись на услуги: мастера, окна, правила | [apps/api/app/booking/CLAUDE.md](apps/api/app/booking/CLAUDE.md) |
 | Рассылки: аудитория, отправка, отказ | [apps/api/app/marketing/CLAUDE.md](apps/api/app/marketing/CLAUDE.md) |
