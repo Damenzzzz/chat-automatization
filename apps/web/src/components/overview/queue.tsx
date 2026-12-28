@@ -4,6 +4,9 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import useSWR from "swr";
 
+import { logHref, type Step } from "@/components/chains/catalog";
+import { StepDecision } from "@/components/chains/step-decision";
+import { useNeedsOwner } from "@/components/chains/use-steps";
 import { CHANNEL_NAMES, customerName } from "@/components/dialogs/labels";
 import { NextStepButton } from "@/components/leads/lead-fields";
 import { useLeadEdit, type LeadRow } from "@/components/leads/use-lead";
@@ -21,6 +24,7 @@ type Range = { date_from: string; date_to: string };
 const LOW_BALANCE_DAYS = 5;
 const MAX_WAITING = 5;
 const MAX_LEADS = 3;
+const MAX_STEPS = 3;
 const TENDER_HOURS = 72;
 const TENDER_WORK = ["new", "watching", "preparing"];
 
@@ -31,13 +35,15 @@ function Row({
   figure,
   title,
   text,
+  below,
   children,
 }: {
   urgent?: boolean;
   figure?: Figure;
   title: ReactNode;
   text?: ReactNode;
-  children: ReactNode;
+  below?: ReactNode;
+  children?: ReactNode;
 }) {
   return (
     <li
@@ -69,9 +75,10 @@ function Row({
         <p className="text-sm font-semibold break-words">{title}</p>
         {text && <p className="text-sm break-words text-steel">{text}</p>}
       </div>
-      <div className="col-start-2 flex flex-wrap gap-2 sm:col-start-auto sm:justify-end">
+      <div className="col-start-2 flex flex-wrap gap-2 empty:hidden sm:col-start-auto sm:justify-end">
         {children}
       </div>
+      {below && <div className="col-start-2 min-w-0 sm:col-span-2">{below}</div>}
     </li>
   );
 }
@@ -126,13 +133,32 @@ function NewLead({ source }: { source: LeadRow }) {
   );
 }
 
+function ChainStepRow({ step, editable }: { step: Step; editable: boolean }) {
+  const who = step.customer?.name;
+  return (
+    <Row
+      urgent
+      figure={waited(step.due_at)}
+      title={who ? `${step.title}: ${who}` : step.title}
+      text={step.summary}
+      below={editable ? <StepDecision step={step} compact /> : undefined}
+    >
+      {step.link ? (
+        <Go href={step.link.href}>Открыть</Go>
+      ) : !editable ? (
+        <Go href={logHref({ chain: step.chain, status: "needs_owner" })}>В журнал</Go>
+      ) : null}
+    </Row>
+  );
+}
+
 function leadHref(lead: LeadRow): string {
   return lead.conversation_id ? `/dialogs?id=${lead.conversation_id}` : "/leads";
 }
 
 /** Что требует человека прямо сейчас: сверху то, что останавливает продажи. */
 export function Queue({ range }: { range: Range }) {
-  const { shop, isOwner } = useSession();
+  const { me, shop, isOwner } = useSession();
   const waiting = useSWR("/conversations?filter=human", () =>
     unwrap(api.GET("/conversations", { params: { query: { filter: "human" } } })),
   );
@@ -162,10 +188,11 @@ export function Queue({ range }: { range: Range }) {
     unwrap(api.GET("/analytics/unanswered", { params: { query: range } })),
   );
   const balance = useSWR(isOwner ? "/balance" : null, () => unwrap(api.GET("/balance")));
+  const chainSteps = useNeedsOwner();
 
   if (!waiting.data && waiting.isLoading) return <Loading className="px-4 sm:px-5" />;
 
-  const sources = [waiting, leads, due, tenders, unanswered, balance];
+  const sources = [waiting, chainSteps, leads, due, tenders, unanswered, balance];
   const firstError = sources.find((source) => source.error)?.error;
   function retryAll() {
     for (const source of sources) if (source.error) void source.mutate();
@@ -174,6 +201,10 @@ export function Queue({ range }: { range: Range }) {
   const dialogs = (waiting.data?.items ?? [])
     .filter((row) => row.waiting)
     .sort((a, b) => (a.last_message_at ?? "").localeCompare(b.last_message_at ?? ""));
+  const steps = [...(chainSteps.data?.items ?? [])].sort((a, b) =>
+    a.due_at.localeCompare(b.due_at),
+  );
+  const stepsTotal = chainSteps.data?.total ?? 0;
   const reminders = due.data?.items ?? [];
   const fresh = (leads.data?.items ?? []).filter(
     (lead) => !reminders.some((other) => other.id === lead.id),
@@ -186,6 +217,7 @@ export function Queue({ range }: { range: Range }) {
   const low = !empty && days !== null && days !== undefined && days <= LOW_BALANCE_DAYS;
   const nothing =
     !dialogs.length &&
+    !steps.length &&
     !fresh.length &&
     !reminders.length &&
     !lots.length &&
@@ -253,6 +285,17 @@ export function Queue({ range }: { range: Range }) {
         {dialogs.length > MAX_WAITING && (
           <Row urgent title={`Ещё ${dialogs.length - MAX_WAITING} ждут ответа`}>
             <Go href="/dialogs?filter=human">Все</Go>
+          </Row>
+        )}
+        {steps.slice(0, MAX_STEPS).map((step) => (
+          <ChainStepRow key={step.id} step={step} editable={Boolean(me && !me.demo)} />
+        ))}
+        {stepsTotal > MAX_STEPS && (
+          <Row
+            urgent
+            title={`Ещё ${stepsTotal - MAX_STEPS} ${plural(stepsTotal - MAX_STEPS, "шаг цепочки ждёт", "шага цепочек ждут", "шагов цепочек ждут")} вас`}
+          >
+            <Go href={logHref({ status: "needs_owner" })}>Все</Go>
           </Row>
         )}
         {reminders.map((lead) => (

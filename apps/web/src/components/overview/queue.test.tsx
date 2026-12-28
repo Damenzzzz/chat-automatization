@@ -11,11 +11,15 @@ vi.mock("@/lib/api/client", () => ({
   api: {
     GET: vi.fn(),
     PATCH: vi.fn(),
+    POST: vi.fn(),
   },
 }));
 
+const session = vi.hoisted(() => ({ me: undefined as { demo: boolean } | undefined }));
+
 vi.mock("@/components/shell/session", () => ({
   useSession: () => ({
+    me: session.me,
     shop: { bot_paused: false },
     isOwner: true,
   }),
@@ -34,6 +38,7 @@ describe("Queue", () => {
 
   beforeEach(() => {
     getMock.mockReset();
+    session.me = undefined;
   });
 
   it("показывает ошибку и кнопку повтора при сбое запроса вместо пустого состояния", async () => {
@@ -169,5 +174,95 @@ describe("Queue", () => {
       "href",
       "/tenders?id=t1",
     );
+  });
+
+  it("ставит шаги цепочек между диалогами и новыми заявками и отправляет сообщение в строке", async () => {
+    session.me = { demo: false };
+    const user = userEvent.setup();
+    const ok = (data: unknown) =>
+      Promise.resolve({ data, response: new Response(null, { status: 200 }) }) as never;
+    const step = (id: string, minutes: number, message: string | null) => ({
+      id,
+      chain: "back_in_stock",
+      title: message ? "Сообщить о поступлении" : "Подготовить поставку",
+      summary: "Розы «Эквадор»",
+      status: "needs_owner",
+      reason: null,
+      due_at: new Date(Date.now() - minutes * 60_000).toISOString(),
+      done_at: null,
+      customer: message ? { id: "c1", name: "Айгерим" } : null,
+      link: { type: "product", id: "p1", href: "/products?id=p1" },
+      message,
+    });
+    getMock.mockImplementation((path, options) => {
+      const query = (options as { params?: { query?: Record<string, unknown> } } | undefined)
+        ?.params?.query;
+      if (path === "/chains/steps") {
+        return ok({
+          items: [step("s1", 5, "Розы снова в наличии"), step("s2", 90, null)],
+          total: 2,
+        });
+      }
+      if (path === "/leads" && query?.status === "new") {
+        return ok({
+          items: [
+            {
+              id: "lead-1",
+              number: 12,
+              status: "new",
+              contact_name: "Дана",
+              contact_phone: null,
+              total_kzt: null,
+              remind_at: null,
+              note: null,
+              conversation_id: null,
+              created_at: new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+            },
+          ],
+        });
+      }
+      if (path === "/conversations") {
+        return ok({
+          items: [
+            {
+              id: "conv-1",
+              waiting: true,
+              channel: "telegram",
+              customer_name: "Ерлан",
+              preview: "Есть доставка?",
+              last_message_at: new Date().toISOString(),
+            },
+          ],
+        });
+      }
+      return ok({ items: [], groups: [], total: 0, balance_kzt: 10000, days_left: 30 });
+    });
+    vi.mocked(api.POST).mockResolvedValue({
+      data: step("s1", 5, "Розы снова в наличии"),
+      response: new Response(null, { status: 200 }),
+    } as never);
+
+    renderQueue();
+
+    await screen.findByText("Сообщить о поступлении: Айгерим");
+    const titles = screen.getAllByRole("listitem").map((row) => row.textContent ?? "");
+    const at = (text: string) => titles.findIndex((row) => row.includes(text));
+    expect(at("Ерлан")).toBeLessThan(at("Подготовить поставку"));
+    expect(at("Подготовить поставку")).toBeLessThan(at("Сообщить о поступлении"));
+    expect(at("Сообщить о поступлении")).toBeLessThan(at("Дана"));
+
+    const row = screen.getByText("Сообщить о поступлении: Айгерим").closest("li")!;
+    expect(within(row).getByRole("link", { name: "Открыть" })).toHaveAttribute(
+      "href",
+      "/products?id=p1",
+    );
+    await user.click(within(row).getByRole("button", { name: "Отправить" }));
+    expect(api.POST).toHaveBeenCalledWith("/chains/steps/{step_id}/approve", {
+      params: { path: { step_id: "s1" } },
+      body: undefined,
+    });
+    const task = screen.getByText("Подготовить поставку").closest("li")!;
+    expect(within(task).getByRole("button", { name: "Готово" })).toBeInTheDocument();
   });
 });
