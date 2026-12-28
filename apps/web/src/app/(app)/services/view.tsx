@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 
 import { ChainsTab } from "@/components/chains/chains-tab";
+import { StepLog } from "@/components/chains/step-log";
 import { ServicesTab } from "@/components/services/services-tab";
 import { Page, PageHeader } from "@/components/ui/page";
 import { cn } from "@/lib/utils";
@@ -11,6 +12,7 @@ import { cn } from "@/lib/utils";
 const TABS = [
   { key: "chains", label: "Цепочки", href: "/services" },
   { key: "services", label: "Сервисы", href: "/services?tab=services" },
+  { key: "log", label: "Журнал", href: "/services?tab=log" },
 ] as const;
 
 type Tab = (typeof TABS)[number]["key"];
@@ -49,6 +51,7 @@ export function ServicesView() {
       </nav>
       {tab === "chains" && <ChainsTab />}
       {tab === "services" && <ServicesTab />}
+      {tab === "log" && <StepLog />}
     </Page>
   );
 }
