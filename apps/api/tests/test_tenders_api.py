@@ -188,7 +188,9 @@ async def test_source_state_and_check_now(
     assert missing.json()["detail"] == "tenders_source_missing"
 
     await make_search(owner_engine, owner, ["бумага"])
-    source = FakeSource({"бумага": [portal_lot("10"), portal_lot("11")]})
+    deadline = datetime.now(UTC) + timedelta(days=5)
+    lots = [portal_lot(number, deadline_at=deadline) for number in ("10", "11")]
+    source = FakeSource({"бумага": lots})
     monkeypatch.setattr(tenders_router, "get_source", lambda: source)
     assert (await client.get("/tenders/source")).json()["connected"] is True
 
