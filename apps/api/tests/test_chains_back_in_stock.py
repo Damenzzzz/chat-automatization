@@ -15,6 +15,7 @@ from app.agent.prompt import ShopProfile, load_profile
 from app.agent.tools import ToolBox
 from app.automations.base import Deps
 from app.chains.engine import process_tenant
+from app.chains.waits import add_wait
 from app.db.session import tenant_session
 from app.llm import ToolCall
 from app.routers.automations import get_deps, get_light_deps
@@ -172,3 +173,17 @@ async def test_auto_mode_ignores_ad_opt_out_and_skips_sold_out_again(
         "Сәлеметсіз бе! «Пионы» қайтадан сатылымда. Сізге рәсімдейік пе?"
     ]
     assert sorted(s for s, _ in await waits(owner_engine, owner)) == ["active", "notified"]
+
+
+async def test_wait_survives_generic_plan_on_one_connection(
+    client: AsyncClient, owner: uuid.UUID, owner_engine: AsyncEngine
+) -> None:
+    created = await client.post("/products", json={"name": "Пионы", "sku": "P-1", "stock": 0})
+    product_id = uuid.UUID(created.json()["id"])
+    customer_id, conversation_id = await customer_dialog(owner_engine, owner)
+    async with tenant_session(owner) as session:
+        added = [
+            await add_wait(session, owner, product_id, customer_id, conversation_id)
+            for _ in range(20)
+        ]
+    assert added[0] is not None and not any(added[1:])

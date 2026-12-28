@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,7 +24,9 @@ async def add_wait(
             conversation_id=conversation_id,
         )
         .on_conflict_do_nothing(
-            index_elements=["product_id", "customer_id"], index_where=ProductWait.status == "active"
+            # Литерал, не параметр: общий план Postgres не узнаёт частичный индекс по $1.
+            index_elements=["product_id", "customer_id"],
+            index_where=text("status = 'active'"),
         )
         .returning(ProductWait.id)
     )
