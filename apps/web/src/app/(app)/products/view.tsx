@@ -44,12 +44,14 @@ async function loadCatalog(q: string) {
   });
   const first = await unwrap(api.GET("/products", query(0)));
   const items = [...first.items];
+  const waiting = { ...first.waiting };
   while (items.length < Math.min(first.total, CAP)) {
     const page = await unwrap(api.GET("/products", query(items.length)));
     if (page.items.length === 0) break;
     items.push(...page.items);
+    Object.assign(waiting, page.waiting);
   }
-  return { total: first.total, items };
+  return { total: first.total, items, waiting };
 }
 
 export function ProductsView() {
@@ -258,6 +260,7 @@ function Products({ query, upload }: { query: string; upload: boolean }) {
                 <ProductRow
                   key={product.id}
                   product={product}
+                  waiting={data?.waiting[product.id] ?? 0}
                   editable={editable}
                   onEdit={(trigger) => openEditor(product, trigger)}
                   onChanged={() => void mutate()}

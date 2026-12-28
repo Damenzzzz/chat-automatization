@@ -11,6 +11,8 @@ import { api, type Schemas } from "@/lib/api/client";
 import { ApiError, unwrap } from "@/lib/api/errors";
 import { count } from "@/lib/format";
 
+import { ProductWaits } from "./product-waits";
+
 type Product = Schemas["CatalogProduct"];
 
 const INITIAL = {
@@ -268,6 +270,7 @@ export function ProductForm({
           hint="Состав, размер, для чего подходит: по этим словам бот найдёт товар."
           {...field("description")}
         />
+        {product && !service && <ProductWaits productId={product.id} />}
         <FormError error={error} />
         <div className="flex flex-wrap gap-2">
           <Button type="submit" loading={saving}>
