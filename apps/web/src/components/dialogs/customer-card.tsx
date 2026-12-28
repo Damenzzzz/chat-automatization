@@ -16,6 +16,8 @@ import {
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 
+import { WaitForProduct } from "./wait-for-product";
+
 export function CustomerCard({
   conversationId,
   customer,
@@ -99,6 +101,7 @@ export function CustomerCard({
         Вся история покупателя
       </Link>
       <CustomerLeadsList leads={customer.leads} />
+      <WaitForProduct customerId={customer.id} />
       <CustomerOptOutField
         key={`optout-${customer.id}`}
         customerId={customer.id}
