@@ -31,11 +31,20 @@ export function KnowledgeView() {
       key={params.toString()}
       query={params.get("q") ?? ""}
       openNew={params.get("new") === "1"}
+      question={params.get("question")}
     />
   );
 }
 
-function Knowledge({ query, openNew }: { query: string; openNew: boolean }) {
+function Knowledge({
+  query,
+  openNew,
+  question,
+}: {
+  query: string;
+  openNew: boolean;
+  question: string | null;
+}) {
   const { me } = useSession();
   const editable = Boolean(me && !me.demo);
   const season = useSeason();
@@ -96,7 +105,7 @@ function Knowledge({ query, openNew }: { query: string; openNew: boolean }) {
           : "Ответы о доставке, оплате, возврате и графике, на которые опирается бот."}
       </PageHeader>
 
-      <UnansweredQuestions editable={editable} onLearned={() => void mutate()} />
+      <UnansweredQuestions editable={editable} focusId={question} onLearned={() => void mutate()} />
 
       {editable && season && <HolidayForm onDone={() => void mutate()} />}
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import useSWR from "swr";
 
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { FormError, LoadError, Loading } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { count, plural, whenShort } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 type Group = Schemas["UnansweredGroupOut"];
 type Outcome = { question: string; learned: boolean };
@@ -30,13 +31,23 @@ export function lastDays(days: number, now = new Date()) {
 function Question({
   group,
   editable,
+  focused = false,
   onResolved,
 }: {
   group: Group;
   editable: boolean;
+  /** Вопрос открыт по ссылке: показать его и поставить курсор в поле ответа. */
+  focused?: boolean;
   onResolved: (outcome: Outcome) => void;
 }) {
+  const root = useRef<HTMLLIElement>(null);
   const [answer, setAnswer] = useState("");
+
+  useEffect(() => {
+    if (!focused || !root.current) return;
+    root.current.scrollIntoView?.({ block: "center" });
+    (root.current.querySelector("textarea") ?? root.current).focus({ preventScroll: true });
+  }, [focused]);
   const [busy, setBusy] = useState<"answer" | "hide" | null>(null);
   const [error, setError] = useState<unknown>(null);
   const body = { also_resolve: group.ids.slice(1) };
@@ -69,7 +80,15 @@ function Question({
   }
 
   return (
-    <li className="grid gap-x-6 gap-y-3 py-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+    <li
+      ref={root}
+      tabIndex={focused ? -1 : undefined}
+      data-focused={focused || undefined}
+      className={cn(
+        "grid gap-x-6 gap-y-3 py-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]",
+        focused && "-mx-3 rounded-md bg-sun-soft/40 px-3 outline-none",
+      )}
+    >
       <div className="min-w-0">
         <p className="text-base font-medium break-words">{group.question}</p>
         <p className="mt-0.5 text-sm text-steel tnum">
@@ -132,9 +151,12 @@ export function useUnanswered() {
 
 export function UnansweredQuestions({
   editable,
+  focusId = null,
   onLearned,
 }: {
   editable: boolean;
+  /** id вопроса из ссылки `/knowledge?question=`. */
+  focusId?: string | null;
   onLearned: () => void;
 }) {
   const { data, error, isLoading, mutate } = useUnanswered();
@@ -146,7 +168,8 @@ export function UnansweredQuestions({
 
   const groups = data.groups;
   const asked = groups.reduce((sum, group) => sum + group.count, 0);
-  const shown = all ? groups : groups.slice(0, SHOWN);
+  const target = focusId ? groups.findIndex((group) => group.ids.includes(focusId)) : -1;
+  const shown = all || target >= SHOWN ? groups : groups.slice(0, SHOWN);
 
   return (
     <>
@@ -155,6 +178,12 @@ export function UnansweredQuestions({
           {outcome.learned
             ? `Бот запомнил ответ на «${outcome.question}». Начнёт отвечать через минуту.`
             : `Вопрос «${outcome.question}» скрыт.`}
+        </Notice>
+      )}
+      {focusId && target < 0 && !outcome && (
+        <Notice className="mb-4">
+          Этого вопроса уже нет среди неотвеченных: на него ответили, его скрыли или ему больше{" "}
+          {DAYS} дней.
         </Notice>
       )}
       {groups.length > 0 && (
@@ -178,6 +207,7 @@ export function UnansweredQuestions({
                 key={group.ids[0]}
                 group={group}
                 editable={editable}
+                focused={target >= 0 && groups[target] === group}
                 onResolved={(result) => {
                   setOutcome(result);
                   void mutate();

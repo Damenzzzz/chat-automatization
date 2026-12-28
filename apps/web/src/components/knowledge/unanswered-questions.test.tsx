@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SWRConfig } from "swr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,10 +25,10 @@ function ok(data: unknown) {
   return { data, response: new Response(null, { status: 200 }) } as never;
 }
 
-function renderQuestions(editable = true, onLearned = vi.fn()) {
+function renderQuestions(editable = true, onLearned = vi.fn(), focusId: string | null = null) {
   render(
     <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
-      <UnansweredQuestions editable={editable} onLearned={onLearned} />
+      <UnansweredQuestions editable={editable} focusId={focusId} onLearned={onLearned} />
     </SWRConfig>,
   );
   return onLearned;
@@ -91,5 +91,25 @@ describe("UnansweredQuestions", () => {
 
     expect(await screen.findByText(groups[0].question)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Научить бота" })).not.toBeInTheDocument();
+  });
+
+  it("открывает вопрос по ссылке за пределами первых пяти и ставит курсор в ответ", async () => {
+    const many = Array.from({ length: 7 }, (_, index) => ({
+      ...groups[0],
+      question: `Вопрос ${index + 1}`,
+      ids: [`id-${index + 1}`, `extra-${index + 1}`],
+    }));
+    vi.mocked(api.GET).mockResolvedValue(ok({ groups: many, total: 7 }));
+    renderQuestions(true, vi.fn(), "extra-7");
+
+    const field = await screen.findByRole("textbox", { name: "Ответ на вопрос: Вопрос 7" });
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(screen.queryByRole("button", { name: /Показать ещё/ })).not.toBeInTheDocument();
+  });
+
+  it("говорит, что вопроса из ссылки уже нет", async () => {
+    vi.mocked(api.GET).mockResolvedValue(ok({ groups, total: 1 }));
+    renderQuestions(true, vi.fn(), "gone");
+    expect(await screen.findByText(/Этого вопроса уже нет среди неотвеченных/)).toBeInTheDocument();
   });
 });
