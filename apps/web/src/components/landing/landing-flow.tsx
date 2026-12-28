@@ -4,17 +4,21 @@ import { useEffect } from "react";
 
 import {
   buildSpans,
+  carry,
   clamp,
   clockAt,
   createSwipe,
   ease,
   locate,
   neighbour,
+  route,
   settle,
   type Span,
 } from "./flow";
 
-const GLIDE = 1150;
+const GLIDE = 1000;
+/** Раньше этого срока второй жест в ту же сторону — ещё тот же самый. */
+const HOLD = 320;
 const DRIFT = 0.72;
 const RADIUS = 40;
 const SHADE = 0.24;
@@ -80,7 +84,8 @@ function start(): () => void {
 
   let spans: Span[] = [];
   let view = 0;
-  let glide: { from: number; to: number; at: number; time: number } | null = null;
+  let glide: { to: number; at: number; time: number; path: (ms: number) => number } | null = null;
+  let speed = 0;
   let soft: number | null = null;
   let direction = 1;
   let lastY = window.scrollY;
@@ -108,15 +113,41 @@ function start(): () => void {
       pin?.style.setProperty("--pin", `${Math.min(0, view - pin.offsetHeight)}px`);
     }
     const starts = stops.map(({ el }) => el.getBoundingClientRect().top + window.scrollY);
+    const before = spans;
     spans = buildSpans(starts, root.scrollHeight, view);
+    const moved = before.some(({ start }, i) => Math.abs(start - spans[i].start) > 1);
+    if (moved && !touching) {
+      if (glide) go(carry(glide.to, before, spans));
+      else {
+        soft = null;
+        const to = carry(lastY, before, spans);
+        if (Math.abs(to - window.scrollY) >= 1) jump(to);
+        lastY = to;
+      }
+    }
     wake();
   }
 
   function go(to: number, time = GLIDE) {
     if (Math.abs(to - window.scrollY) < 1) return;
     soft = null;
-    glide = { from: window.scrollY, to, at: performance.now(), time };
+    const from = window.scrollY;
+    glide = { to, at: performance.now(), time, path: route(from, to, glide ? speed : 0, time) };
     wake();
+  }
+
+  /** Новый жест посреди перехода: дальше на один раздел или сразу обратно. */
+  function hop(way: number) {
+    if (!glide) return;
+    const y = window.scrollY;
+    if (Math.sign(glide.to - y) !== way) {
+      const back = neighbour(y, spans, way, view * SLACK);
+      if (back !== null) go(back);
+      return;
+    }
+    if (performance.now() - glide.at < HOLD || Math.abs(glide.to - y) > view) return;
+    const next = neighbour(glide.to, spans, way, view * SLACK);
+    if (next !== null) go(next);
   }
 
   function clear(index: number) {
@@ -188,10 +219,12 @@ function start(): () => void {
     const seconds = Math.min(0.05, Math.max(0, now - lastFrame) / 1000);
     lastFrame = now;
     if (glide) {
-      const t = (now - glide.at) / glide.time;
-      jump(glide.from + (glide.to - glide.from) * ease(t));
-      if (t >= 1) {
+      const passed = now - glide.at;
+      jump(glide.path(passed));
+      speed = (glide.path(passed + 8) - glide.path(passed - 8)) / 16;
+      if (passed >= glide.time) {
         glide = null;
+        speed = 0;
         edgeAt = now;
       }
     } else if (soft !== null) {
@@ -225,8 +258,11 @@ function start(): () => void {
     if (nested(event.target, event.deltaY)) return;
     event.preventDefault();
     const delta = event.deltaY * (event.deltaMode === 1 ? 18 : event.deltaMode === 2 ? view : 1);
-    const fresh = swipe(delta, event.timeStamp);
-    if (glide) return;
+    const { fresh, starts } = swipe(delta, event.timeStamp);
+    if (glide) {
+      if (starts) hop(Math.sign(delta));
+      return;
+    }
 
     const now = performance.now();
     const y = soft ?? window.scrollY;
@@ -249,7 +285,11 @@ function start(): () => void {
     if (event.metaKey || event.altKey || event.ctrlKey) return;
     const target = event.target as HTMLElement;
     if (target.closest?.(event.key === " " ? PRESSABLE : FIELD)) return;
-    if (glide) return event.preventDefault();
+    if (glide) {
+      event.preventDefault();
+      if (!event.repeat) hop(way);
+      return;
+    }
     const to = neighbour(window.scrollY, spans, way, view * SLACK);
     if (to !== null) {
       event.preventDefault();
@@ -313,7 +353,19 @@ function start(): () => void {
     soft = null;
   };
   const onRelease = () => {
+    if (!touching) return;
     touching = false;
+    rest();
+  };
+  /** Полосу прокрутки тянут мышью: пока держат, страницу не доводим. `mouseup` от неё не приходит. */
+  const onGrab = (event: MouseEvent) => {
+    if (event.target !== root || event.clientX < root.clientWidth) return;
+    touching = true;
+    glide = null;
+    soft = null;
+  };
+  const onResize = () => {
+    measure();
     rest();
   };
 
@@ -331,7 +383,10 @@ function start(): () => void {
   const off = new AbortController();
   const passive = { passive: true, signal: off.signal };
   const plain = { signal: off.signal };
-  window.addEventListener("resize", measure, plain);
+  window.addEventListener("resize", onResize, plain);
+  window.addEventListener("mousedown", onGrab, plain);
+  window.addEventListener("mouseup", onRelease, plain);
+  window.addEventListener("mousemove", (event) => event.buttons || onRelease(), passive);
   window.addEventListener("wheel", onWheel, { passive: false, signal: off.signal });
   window.addEventListener("keydown", onKey, plain);
   document.addEventListener("focusin", onFocus, plain);
