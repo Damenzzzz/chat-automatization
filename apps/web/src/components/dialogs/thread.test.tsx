@@ -1,0 +1,141 @@
+import { render, screen, within } from "@testing-library/react";
+import { SWRConfig } from "swr";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { api } from "@/lib/api/client";
+
+import { Thread } from "./thread";
+
+vi.mock("@/lib/api/client", () => ({ api: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn() } }));
+vi.mock("next/navigation", async () =>
+  (await import("@/test/navigation")).navigationModule("/dialogs"),
+);
+vi.mock("@/components/shell/session", () => ({
+  useSession: () => ({ me: { user_id: "u-1", role: "owner", demo: false }, isOwner: true }),
+}));
+
+const LEAD = {
+  id: "lead-1",
+  number: "lead0001",
+  conversation_id: "conv-1",
+  customer_id: "cust-1",
+  appointment_id: "visit-1",
+  items: [{ name: "Пионы", qty: 5, price: 5000 }],
+  total_kzt: 25000,
+  contact_name: "Айгерим",
+  contact_phone: null,
+  address: null,
+  delivery_at: null,
+  delivery_note: null,
+  comment: null,
+  status: "new",
+  assignee_id: null,
+  assignee_name: null,
+  cancel_reason: null,
+  remind_at: null,
+  note: null,
+  created_at: "2026-12-20T10:00:00Z",
+  updated_at: "2026-12-20T10:00:00Z",
+};
+
+const DETAIL = {
+  id: "conv-1",
+  channel: "telegram",
+  channel_name: null,
+  customer_name: "Айгерим",
+  customer_phone: null,
+  mode: "bot",
+  status: "open",
+  paused_reason: null,
+  last_message_at: "2026-12-20T10:00:00Z",
+  preview: null,
+  preview_role: null,
+  waiting: false,
+  lead_status: "new",
+  assignee_id: null,
+  assignee_name: null,
+  tags: [],
+  messages: [],
+  leads: [LEAD],
+  appointments: [
+    {
+      id: "visit-1",
+      starts_at: "2026-12-28T10:00:00Z",
+      service_name: "Маникюр",
+      staff_name: "Дана",
+      status: "booked",
+      lead_id: "lead-1",
+    },
+  ],
+  customer: {
+    id: "cust-1",
+    name: "Айгерим",
+    phone: null,
+    channel: "telegram",
+    lang: "ru",
+    note: null,
+    tags: [],
+    marketing_opt_out: false,
+    marketing_opt_out_at: null,
+    first_seen_at: "2026-12-01T10:00:00Z",
+    dialogs: 1,
+    leads: [{ id: "lead-1", status: "new", total_kzt: 25000, created_at: LEAD.created_at }],
+  },
+};
+
+function renderThread(id = "conv-1") {
+  return render(
+    <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
+      <Thread id={id} />
+    </SWRConfig>,
+  );
+}
+
+describe("Thread", () => {
+  beforeEach(() => {
+    vi.mocked(api.GET).mockReset();
+  });
+
+  it("ведёт из диалога к заявке, визиту и карточке покупателя", async () => {
+    vi.mocked(api.GET).mockImplementation(((path: string) =>
+      Promise.resolve({
+        data: path === "/conversations/{conversation_id}" ? DETAIL : [],
+        response: new Response(null, { status: 200 }),
+      })) as never);
+    renderThread();
+
+    const aside = await screen.findByRole("complementary", { name: "Покупатель" });
+    expect(within(aside).getByRole("link", { name: "Заявка № lead0001" })).toHaveAttribute(
+      "href",
+      "/leads?id=lead-1",
+    );
+    expect(within(aside).getByRole("link", { name: "Визит по заявке" })).toHaveAttribute(
+      "href",
+      "/schedule?id=visit-1",
+    );
+    expect(within(aside).getByRole("link", { name: /Маникюр, Дана/ })).toHaveAttribute(
+      "href",
+      "/schedule?id=visit-1",
+    );
+    expect(within(aside).getByRole("link", { name: "Вся история покупателя" })).toHaveAttribute(
+      "href",
+      "/customers?id=cust-1",
+    );
+  });
+
+  it("говорит, что диалога нет, если ссылка устарела", async () => {
+    vi.mocked(api.GET).mockImplementation(((path: string) =>
+      Promise.resolve(
+        path === "/conversations/{conversation_id}"
+          ? {
+              error: { detail: "conversation_not_found" },
+              response: new Response(null, { status: 404 }),
+            }
+          : { data: [], response: new Response(null, { status: 200 }) },
+      )) as never);
+    renderThread("gone");
+
+    expect(await screen.findByText("Такого диалога нет")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Все диалоги" })).toHaveAttribute("href", "/dialogs");
+  });
+});

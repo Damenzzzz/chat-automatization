@@ -28,11 +28,22 @@ from app.customers import TAG_LENGTH, CustomerIn, LeadBrief, apply_customer_patc
 from app.db.session import tenant_session
 from app.llm import LLM, LLMError, get_llm
 from app.mlclient import MLClient, get_ml_client
-from app.models import Channel, Conversation, Customer, Lead, Message, Product, User
+from app.models import (
+    Appointment,
+    Channel,
+    Conversation,
+    Customer,
+    Lead,
+    Message,
+    Product,
+    Staff,
+    User,
+)
 from app.routers.leads import (
     USER_LABEL,
     LeadOut,
     ensure_member,
+    lead_links,
     lead_out,
     like_pattern,
     member_names,
@@ -44,6 +55,7 @@ log = structlog.get_logger()
 Member = Annotated[Principal, Depends(require_role("owner", "manager"))]
 Filter = Literal["all", "bot", "human", "leads", "mine", "unassigned"]
 MAX_MESSAGES = 200
+MAX_VISITS = 20
 CUSTOMER_LEADS = 5
 DRAFTS_PER_HOUR = 60
 POLL_SECONDS = 5.0
@@ -134,9 +146,19 @@ class CustomerOut(BaseModel):
     leads: list[LeadBrief]
 
 
+class VisitLink(BaseModel):
+    id: uuid.UUID
+    starts_at: datetime
+    service_name: str | None
+    staff_name: str
+    status: str
+    lead_id: uuid.UUID | None
+
+
 class ConversationDetail(ConversationRow):
     messages: list[MessageOut]
     leads: list[LeadOut]
+    appointments: list[VisitLink]
     customer: CustomerOut
 
 
@@ -457,10 +479,43 @@ async def detail(db: AsyncSession, conversation_id: uuid.UUID) -> ConversationDe
         )
     )
     names = await member_names(db, [lead.assignee_id for lead in leads])
+    links = await lead_links(db, [lead.id for lead in leads])
+    visits = await db.execute(
+        select(
+            Appointment.id,
+            Appointment.starts_at,
+            Appointment.service_name,
+            Staff.name,
+            Appointment.status,
+            Appointment.lead_id,
+        )
+        .join(Staff, Staff.id == Appointment.staff_id)
+        .where(Appointment.conversation_id == conversation_id)
+        .order_by(Appointment.starts_at.desc())
+        .limit(MAX_VISITS)
+    )
     return ConversationDetail(
         **row_values(row),
         messages=[message_out(m, products) for m in messages],
-        leads=[lead_out(lead, names.get(lead.assignee_id or uuid.UUID(int=0))) for lead in leads],
+        leads=[
+            lead_out(
+                lead,
+                names.get(lead.assignee_id or uuid.UUID(int=0)),
+                links.get(lead.id, (None, None)),
+            )
+            for lead in leads
+        ],
+        appointments=[
+            VisitLink(
+                id=visit_id,
+                starts_at=starts_at,
+                service_name=service_name,
+                staff_name=staff_name,
+                status=visit_status,
+                lead_id=lead_id,
+            )
+            for visit_id, starts_at, service_name, staff_name, visit_status, lead_id in visits
+        ],
         customer=await customer_out(db, row[0].customer_id),
     )
 

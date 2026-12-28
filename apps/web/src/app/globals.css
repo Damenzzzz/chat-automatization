@@ -238,6 +238,16 @@
     color: var(--ink);
   }
 
+  /* Под открытым окном страница не листается. */
+  html:has(dialog[open]) {
+    overflow: hidden;
+    scrollbar-gutter: stable;
+  }
+
+  html:has(dialog[open]) [data-page-scroll] {
+    overflow: hidden;
+  }
+
   dialog::backdrop {
     background: rgb(19 32 59 / 0.5);
   }

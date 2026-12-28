@@ -17,7 +17,7 @@ from app.chains.events import emit
 from app.core.poke import poke
 from app.core.queue import Queue, get_queue
 from app.integrations.events import enqueue_leads
-from app.models import AuditLog, Conversation, Customer, Lead, User
+from app.models import Appointment, AuditLog, Conversation, Customer, Lead, User
 
 router = APIRouter(prefix="/leads", tags=["leads"])
 log = structlog.get_logger()
@@ -53,6 +53,8 @@ class LeadOut(BaseModel):
     id: uuid.UUID
     number: str
     conversation_id: uuid.UUID | None
+    customer_id: uuid.UUID | None
+    appointment_id: uuid.UUID | None
     items: list[Any]
     total_kzt: int | None
     contact_name: str | None
@@ -113,11 +115,17 @@ def lead_number(lead_id: uuid.UUID) -> str:
     return str(lead_id)[:8]
 
 
-def lead_out(lead: Lead, assignee_name: str | None = None) -> LeadOut:
+def lead_out(
+    lead: Lead,
+    assignee_name: str | None = None,
+    links: tuple[uuid.UUID | None, uuid.UUID | None] = (None, None),
+) -> LeadOut:
     return LeadOut(
         id=lead.id,
         number=lead_number(lead.id),
         conversation_id=lead.conversation_id,
+        customer_id=links[0],
+        appointment_id=links[1],
         items=lead.items,
         total_kzt=lead.total_kzt,
         contact_name=lead.contact_name,
@@ -135,6 +143,30 @@ def lead_out(lead: Lead, assignee_name: str | None = None) -> LeadOut:
         created_at=lead.created_at,
         updated_at=lead.updated_at,
     )
+
+
+LEAD_VISIT = (
+    select(Appointment.id)
+    .where(Appointment.lead_id == Lead.id)
+    .order_by(Appointment.starts_at.desc())
+    .limit(1)
+    .correlate(Lead)
+    .scalar_subquery()
+)
+
+
+async def lead_links(
+    db: AsyncSession, ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, tuple[uuid.UUID | None, uuid.UUID | None]]:
+    wanted = set(ids)
+    if not wanted:
+        return {}
+    rows = await db.execute(
+        select(Lead.id, Conversation.customer_id, LEAD_VISIT)
+        .outerjoin(Conversation, Conversation.id == Lead.conversation_id)
+        .where(Lead.id.in_(wanted))
+    )
+    return {lead_id: (customer_id, visit_id) for lead_id, customer_id, visit_id in rows}
 
 
 async def member_names(db: AsyncSession, ids: Iterable[uuid.UUID | None]) -> dict[uuid.UUID, str]:
@@ -167,7 +199,14 @@ def filtered(
     q: str | None,
     due: bool,
 ) -> Select[Any]:
-    columns: tuple[Any, ...] = (Lead, Customer.channel, Customer.tags, USER_LABEL)
+    columns: tuple[Any, ...] = (
+        Lead,
+        Customer.channel,
+        Customer.tags,
+        USER_LABEL,
+        Customer.id,
+        LEAD_VISIT,
+    )
     query = (
         select(*columns)
         .outerjoin(Conversation, Conversation.id == Lead.conversation_id)
@@ -222,8 +261,12 @@ async def lead_counts(db: AsyncSession, principal: Principal) -> LeadCounts:
 
 
 def lead_row(row: Any) -> LeadRow:
-    lead, channel, tags, assignee_name = row
-    return LeadRow(**lead_out(lead, assignee_name).model_dump(), channel=channel, tags=tags or [])
+    lead, channel, tags, assignee_name, customer_id, visit_id = row
+    return LeadRow(
+        **lead_out(lead, assignee_name, (customer_id, visit_id)).model_dump(),
+        channel=channel,
+        tags=tags or [],
+    )
 
 
 @router.get("")
@@ -300,7 +343,7 @@ async def export_leads(
             "Заметка",
         ]
     )
-    for lead, channel_type, _tags, assignee_name in rows:
+    for lead, channel_type, _tags, assignee_name, _customer, _visit in rows:
         cells = [
             lead_number(lead.id),
             when(lead.created_at),
@@ -392,6 +435,15 @@ async def bulk_update(
     return BulkOut(updated=int(getattr(result, "rowcount", 0) or 0))
 
 
+@router.get("/{lead_id}")
+async def get_lead(lead_id: uuid.UUID, principal: Member, db: TenantDb) -> LeadRow:
+    query = filtered(principal, None, None, None, None, due=False).where(Lead.id == lead_id)
+    row = (await db.execute(query)).first()
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "lead_not_found")
+    return lead_row(row)
+
+
 @router.patch("/{lead_id}")
 async def update_lead(
     lead_id: uuid.UUID,
@@ -432,4 +484,9 @@ async def update_lead(
         background.add_task(
             enqueue_leads, queue, principal.tenant_id, "lead.status_changed", [lead.id]
         )
-    return lead_out(lead, names.get(lead.assignee_id) if lead.assignee_id else None)
+    links = await lead_links(db, [lead.id])
+    return lead_out(
+        lead,
+        names.get(lead.assignee_id) if lead.assignee_id else None,
+        links.get(lead.id, (None, None)),
+    )

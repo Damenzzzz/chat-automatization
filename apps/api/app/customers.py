@@ -4,9 +4,11 @@ from typing import Annotated
 
 from fastapi import HTTPException, status
 from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.identity import normalize_phone
-from app.models import Customer
+from app.models import Conversation, Customer
 
 MAX_TAGS = 10
 TAG_LENGTH = 30
@@ -66,3 +68,15 @@ def apply_customer_patch(customer: Customer, body: CustomerIn) -> None:
     ):
         customer.marketing_opt_out = body.marketing_opt_out
         customer.marketing_opt_out_at = datetime.now(UTC) if body.marketing_opt_out else None
+
+
+async def load_customer(db: AsyncSession, customer_id: uuid.UUID) -> Customer:
+    non_sandbox = (
+        select(Conversation.id)
+        .where(Conversation.customer_id == Customer.id, Conversation.sandbox.is_(False))
+        .exists()
+    )
+    customer = await db.scalar(select(Customer).where(Customer.id == customer_id, non_sandbox))
+    if customer is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "customer_not_found")
+    return customer

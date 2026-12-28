@@ -352,4 +352,17 @@ describe("MarketingView", () => {
     await user.click(screen.getByRole("tab", { name: "Шаблоны WhatsApp" }));
     expect(replaceMock).toHaveBeenCalledWith("/marketing?tab=templates", { scroll: false });
   });
+
+  it("говорит, что рассылки нет, если ссылка устарела", async () => {
+    const user = userEvent.setup();
+    currentSearch = "id=cmp-404";
+    getMock.mockResolvedValue({
+      error: { detail: "campaign_not_found" },
+      response: new Response(null, { status: 404 }),
+    } as never);
+    renderMarketing();
+    expect(await screen.findByText("Такой рассылки нет")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Все рассылки" }));
+    expect(pushMock).toHaveBeenCalledWith("/marketing");
+  });
 });

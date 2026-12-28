@@ -4,13 +4,14 @@ import { SWRConfig } from "swr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "@/lib/api/client";
+import { nav } from "@/test/navigation";
 
 import { CustomersView } from "./view";
 
-const pushMock = vi.fn();
-const replaceMock = vi.fn();
-let currentSearch = "";
 const { session } = vi.hoisted(() => ({ session: { isOwner: true } }));
+const pushMock = nav.push;
+const replaceMock = nav.replace;
+const CUSTOMER = "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed";
 
 vi.mock("@/lib/api/client", () => ({
   api: {
@@ -19,10 +20,9 @@ vi.mock("@/lib/api/client", () => ({
   },
 }));
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: pushMock, replace: replaceMock }),
-  useSearchParams: () => new URLSearchParams(currentSearch),
-}));
+vi.mock("next/navigation", async () =>
+  (await import("@/test/navigation")).navigationModule("/customers"),
+);
 
 vi.mock("@/components/shell/session", () => ({
   useSession: () => session,
@@ -41,12 +41,10 @@ describe("CustomersView", () => {
   const patchMock = vi.mocked(api.PATCH);
 
   beforeEach(() => {
-    currentSearch = "";
+    nav.reset();
     session.isOwner = true;
     getMock.mockReset();
     patchMock.mockReset();
-    pushMock.mockReset();
-    replaceMock.mockReset();
     HTMLDialogElement.prototype.showModal = function () {
       this.open = true;
     };
@@ -58,7 +56,7 @@ describe("CustomersView", () => {
 
   it("показывает ошибку запроса с кнопкой повтора и сбрасывает фильтры при пустом списке", async () => {
     const user = userEvent.setup();
-    currentSearch = "tag=%D0%9E%D0%BF%D1%82";
+    nav.set("tag=%D0%9E%D0%BF%D1%82");
     getMock.mockImplementation((path) => {
       if (path === "/conversations/tags") {
         return Promise.resolve({
@@ -163,7 +161,7 @@ describe("CustomersView", () => {
     const user = userEvent.setup();
     session.isOwner = false;
     const detail = {
-      id: "c-1",
+      id: CUSTOMER,
       name: "Айгерим",
       phone: "+77015550101",
       channel: "whatsapp",
@@ -178,6 +176,14 @@ describe("CustomersView", () => {
       first_seen_at: "2026-12-01T10:00:00Z",
       marketing_opt_out: false,
       marketing_opt_out_at: null,
+      last_visit: null,
+      next_visit: {
+        id: "visit-1",
+        starts_at: "2026-12-28T10:00:00Z",
+        service_name: "Маникюр",
+        staff_name: "Дана",
+        status: "booked",
+      },
       conversations: [
         {
           id: "conv-1",
@@ -210,6 +216,32 @@ describe("CustomersView", () => {
           response: new Response(null, { status: 200 }),
         }) as never;
       }
+      if (path === "/customers/{customer_id}/timeline") {
+        return Promise.resolve({
+          data: {
+            items: [
+              {
+                id: "lead-1",
+                kind: "lead",
+                at: "2026-12-18T10:00:00Z",
+                title: "Заявка №lead0001",
+                detail: "Пионы и ещё 1",
+                status: "done",
+                amount_kzt: 15000,
+                href: "/leads?id=lead-1",
+              },
+            ],
+            next_before: null,
+          },
+          response: new Response(null, { status: 200 }),
+        }) as never;
+      }
+      if (path === "/booking/settings") {
+        return Promise.resolve({
+          data: { enabled: true },
+          response: new Response(null, { status: 200 }),
+        }) as never;
+      }
       return Promise.resolve({
         data: { total: 1, items: [detail] },
         response: new Response(null, { status: 200 }),
@@ -228,18 +260,30 @@ describe("CustomersView", () => {
     const openButton = within(table).getByRole("button", { name: "Айгерим" });
     await user.click(openButton);
 
+    expect(pushMock).toHaveBeenCalledWith(`/customers?id=${CUSTOMER}`, { scroll: false });
     const dialog = await screen.findByRole("dialog", { name: "Карточка покупателя" });
-    expect(await within(dialog).findByRole("link", { name: /WhatsApp/ })).toHaveAttribute(
+    expect(await within(dialog).findByRole("link", { name: "Открыть диалог" })).toHaveAttribute(
       "href",
       "/dialogs?id=conv-1",
     );
-    expect(within(dialog).getByText("15 000 ₸")).toBeInTheDocument();
+    expect(await within(dialog).findByRole("link", { name: "Записать" })).toHaveAttribute(
+      "href",
+      `/schedule?customer=${CUSTOMER}`,
+    );
+    expect(within(dialog).getByRole("link", { name: /Ближайший визит/ })).toHaveAttribute(
+      "href",
+      "/schedule?id=visit-1",
+    );
+    const history = await within(dialog).findByRole("link", { name: /Заявка №lead0001/ });
+    expect(history).toHaveAttribute("href", "/leads?id=lead-1");
+    expect(history).toHaveTextContent("выполнена");
+    expect(within(dialog).getAllByText("15 000 ₸").length).toBeGreaterThan(0);
 
     const tagInput = within(dialog).getByLabelText("Метки покупателя");
     await user.type(tagInput, "Постоянный{Enter}");
 
     expect(patchMock).toHaveBeenCalledWith("/customers/{customer_id}", {
-      params: { path: { customer_id: "c-1" } },
+      params: { path: { customer_id: CUSTOMER } },
       body: { tags: ["Опт", "Постоянный"] },
     });
     expect(await within(dialog).findByText("Постоянный")).toBeInTheDocument();
@@ -256,11 +300,51 @@ describe("CustomersView", () => {
     await user.type(phoneInput, "+77015559988");
     await user.click(within(dialog).getByRole("button", { name: "Сохранить контакты" }));
     expect(patchMock).toHaveBeenCalledWith("/customers/{customer_id}", {
-      params: { path: { customer_id: "c-1" } },
+      params: { path: { customer_id: CUSTOMER } },
       body: { name: "Айгерим К.", phone: "+77015559988" },
     });
 
     await user.click(within(dialog).getByRole("button", { name: "Закрыть карточку" }));
+    expect(replaceMock).toHaveBeenCalledWith("/customers", { scroll: false });
     expect(openButton).toHaveFocus();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("открывает карточку по ссылке и говорит, если покупателя нет", async () => {
+    nav.set(`id=${CUSTOMER}`);
+    getMock.mockImplementation((path) => {
+      if (path === "/customers/{customer_id}") {
+        return Promise.resolve({
+          error: { detail: "customer_not_found" },
+          response: new Response(null, { status: 404 }),
+        }) as never;
+      }
+      return Promise.resolve({
+        data: path === "/customers" ? { total: 0, items: [] } : [],
+        response: new Response(null, { status: 200 }),
+      }) as never;
+    });
+
+    renderCustomers();
+    const dialog = await screen.findByRole("dialog", { name: "Карточка покупателя" });
+    expect(await within(dialog).findByText("Такого покупателя нет")).toBeInTheDocument();
+    await userEvent.setup().click(within(dialog).getByRole("button", { name: "Закрыть" }));
+    expect(replaceMock).toHaveBeenCalledWith("/customers", { scroll: false });
+  });
+
+  it("закрывает окно карточки, когда страницу прячут", async () => {
+    nav.set("id=not-an-id");
+    getMock.mockResolvedValue({
+      data: { total: 0, items: [] },
+      response: new Response(null, { status: 200 }),
+    } as never);
+
+    const view = renderCustomers();
+    const dialog = await screen.findByRole("dialog", { name: "Карточка покупателя" });
+    expect(within(dialog).getByText("Такого покупателя нет")).toBeInTheDocument();
+    const node = dialog as HTMLDialogElement;
+    view.unmount();
+    expect(node.open).toBe(false);
+    expect(replaceMock).not.toHaveBeenCalled();
   });
 });

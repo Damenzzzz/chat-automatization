@@ -26,6 +26,8 @@ const serviceConfig: NextConfig = {
   output: "standalone",
   // Кабинет открыт только на этом компьютере; без этой строки next dev не отдаёт скрипты по 127.0.0.1.
   allowedDevOrigins: ["127.0.0.1"],
+  // Значок разработки закрывал «Выйти» в меню и «Сегодня» на телефоне.
+  devIndicators: false,
   experimental: { proxyTimeout: 300_000 },
   async headers() {
     return [
