@@ -86,7 +86,7 @@ function StepRow({ step, chain, editable }: { step: Step; chain?: string; editab
         {chain && <p className="text-sm text-steel">Цепочка «{chain}»</p>}
         <p className="mt-1 text-sm break-words">{step.summary}</p>
         {step.reason && <p className="mt-0.5 text-sm break-words text-steel">{step.reason}</p>}
-        {step.message && step.status !== "needs_owner" && (
+        {step.message && step.status === "done" && (
           <p className="mt-2 max-w-xl rounded-lg rounded-tl-sm bg-sky-soft p-3 text-sm break-words whitespace-pre-wrap">
             {step.message}
           </p>

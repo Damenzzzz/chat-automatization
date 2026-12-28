@@ -224,7 +224,7 @@ export const STATUS_LABEL: Record<StepStatus, string> = {
   needs_owner: "Ждёт вас",
   scheduled: "Запланирован",
   done: "Сделано",
-  skipped: "Пропущен",
-  dismissed: "Отменён вами",
+  skipped: "Не понадобился",
+  dismissed: "Пропущен вручную",
   failed: "Не получилось",
 };
