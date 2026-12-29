@@ -48,7 +48,7 @@ from app.db.session import tenant_session
 from app.llm import LLM, LLMError, Tool, ToolCall
 from app.mlclient import MLError, Transcript
 from app.models import Channel, Conversation, Message, Product, Tenant, Unanswered
-from app.search.lang import detect_lang
+from app.search.lang import detect_lang, question_lang
 from app.search.types import SearchML
 
 GENERIC_PRODUCT_QUESTION = re.compile(
@@ -484,6 +484,8 @@ class AgentNodes:
                 if not isinstance(response.parsed, Understanding):
                     raise LLMError("understand: нет structured output")
                 result = response.parsed
+                if lang := question_lang(text):
+                    result = result.model_copy(update={"lang": lang})
             except LLMError as exc:
                 log.warning("agent.understand_failed", error=str(exc))
                 result, source = heuristic(text), "heuristic"

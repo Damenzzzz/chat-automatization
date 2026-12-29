@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.core.config import get_settings
 from app.db.session import tenant_session
 from app.search import ProductFilters, search_kb, search_products
-from app.search.lang import detect_lang
+from app.search.lang import detect_lang, question_lang
 from tests.fake_ml import FakeML, make_shop
 
 
@@ -37,6 +37,22 @@ KB = [
 )
 def test_detect_lang(query: str, lang: str | None) -> None:
     assert detect_lang(query) == lang
+
+
+@pytest.mark.parametrize(
+    ("question", "lang"),
+    [
+        ("Розовые пионы (PN-102) қанша тұрады?", "kk"),
+        ("Тюльпаны микс (TL-201) қазір бар ма?", "kk"),
+        ("Ваза стеклянная бар ма", "kk"),
+        ("Сколько стоит Ақ пион букеті?", "ru"),
+        ("Ақ пион букеті есть в наличии?", "ru"),
+        ("Доставка бар ма, сколько стоит?", None),
+        ("Розы", None),
+    ],
+)
+def test_question_lang_ignores_product_names(question: str, lang: str | None) -> None:
+    assert question_lang(question) == lang
 
 
 async def test_search_kb_top3(owner_engine: AsyncEngine) -> None:
