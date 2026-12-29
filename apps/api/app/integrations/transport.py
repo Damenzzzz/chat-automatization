@@ -3,6 +3,7 @@ import hmac
 import ipaddress
 import socket
 import uuid
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -35,15 +36,22 @@ def is_public(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     )
 
 
-async def resolve_target(value: str) -> tuple[httpx.URL, str]:
+async def resolve_target(
+    value: str,
+    *,
+    schemes: Collection[str] | None = None,
+    ports: Collection[int] | None = None,
+) -> tuple[httpx.URL, str]:
     try:
         url = httpx.URL(value)
         parsed = urlsplit(value)
     except (httpx.InvalidURL, ValueError):
         raise UnsafeWebhookUrlError("webhook_url_invalid") from None
-    settings = get_settings()
-    allow_http = settings.env != "prod" and settings.lead_webhook_allow_http
-    if url.scheme != "https" and not (url.scheme == "http" and allow_http):
+    if schemes is None:
+        settings = get_settings()
+        allow_http = settings.env != "prod" and settings.lead_webhook_allow_http
+        schemes = ("https", "http") if allow_http else ("https",)
+    if url.scheme not in schemes:
         raise UnsafeWebhookUrlError("webhook_url_scheme")
     if (
         not url.host
@@ -56,7 +64,8 @@ async def resolve_target(value: str) -> tuple[httpx.URL, str]:
     ):
         raise UnsafeWebhookUrlError("webhook_url_invalid")
     port = url.port if url.port is not None else (443 if url.scheme == "https" else 80)
-    if port != 443 and not 1024 <= port <= 65535:
+    allowed = port in ports if ports is not None else port == 443 or 1024 <= port <= 65535
+    if not allowed:
         raise UnsafeWebhookUrlError("webhook_url_port")
 
     try:
@@ -77,6 +86,27 @@ async def resolve_target(value: str) -> tuple[httpx.URL, str]:
     if any(not is_public(address) for address in addresses):
         raise UnsafeWebhookUrlError("webhook_url_private")
     return url, str(addresses[0])
+
+
+def pinned_request(
+    method: str,
+    original: httpx.URL,
+    ip: str,
+    *,
+    timeout: float,
+    headers: Mapping[str, str] | None = None,
+    content: bytes | None = None,
+) -> httpx.Request:
+    return httpx.Request(
+        method,
+        original.copy_with(host=ip),
+        headers={"Host": original.netloc.decode("ascii"), **(headers or {})},
+        content=content,
+        extensions={
+            "sni_hostname": original.raw_host.decode("ascii").removesuffix("."),
+            "timeout": httpx.Timeout(timeout).as_dict(),
+        },
+    )
 
 
 def signature(secret: str, timestamp: str, body: bytes) -> str:
@@ -107,11 +137,12 @@ async def post_webhook(
     try:
         async with asyncio.timeout(TIMEOUT):
             original, ip = await resolve_target(url)
-            request = httpx.Request(
+            request = pinned_request(
                 "POST",
-                original.copy_with(host=ip),
+                original,
+                ip,
+                timeout=TIMEOUT,
                 headers={
-                    "Host": original.netloc.decode("ascii"),
                     "Content-Type": "application/json",
                     "X-Satushy-Event": event,
                     "X-Satushy-Delivery": str(delivery_id),
@@ -119,10 +150,6 @@ async def post_webhook(
                     "X-Satushy-Signature": signature(secret, timestamp, body),
                 },
                 content=body,
-                extensions={
-                    "sni_hostname": original.raw_host.decode("ascii").removesuffix("."),
-                    "timeout": httpx.Timeout(TIMEOUT).as_dict(),
-                },
             )
             async with transport or httpx.AsyncHTTPTransport(trust_env=False) as connection:
                 response = await connection.handle_async_request(request)
