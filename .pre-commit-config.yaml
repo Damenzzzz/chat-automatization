@@ -7,6 +7,8 @@ repos:
       - id: trailing-whitespace
       - id: end-of-file-fixer
       - id: check-yaml
+        # Теги compose (`!reset`) обычный разбор не знает.
+        args: [--unsafe]
         # шаблон CloudFormation с тегами !Sub/!Ref проверяет aws cloudformation validate-template
         exclude: ^infra/landing/stack\.yaml$
       - id: check-toml

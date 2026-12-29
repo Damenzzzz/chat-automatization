@@ -1,0 +1,8 @@
+# Кабинет в собранном виде, как на сервере: для показа и работы, а не для правок кода.
+# Поверх docker-compose.yml: `make up-fast`. Обратно в режим разработки — `make up`.
+services:
+  web:
+    image: satushy-web-fast
+    build:
+      target: runner
+    volumes: !reset []
