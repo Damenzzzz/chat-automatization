@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 import httpx
 import pytest
@@ -38,10 +39,14 @@ class FakeSite:
 
 def fake_dns(monkeypatch: pytest.MonkeyPatch) -> None:
     table = {**PUBLIC, **PRIVATE}
+    loop = asyncio.get_running_loop()
+    original = loop.getaddrinfo
 
-    async def lookup(host: str, port: int, **kwargs: object) -> list[tuple[object, ...]]:
+    async def lookup(host: str, port: int, **kwargs: Any) -> Any:
+        if host in ("localhost", "127.0.0.1"):
+            return await original(host, port, **kwargs)
         if host not in table:
             raise OSError("no such host")
         return [(2, 1, 6, "", (table[host], port))]
 
-    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", lookup)
+    monkeypatch.setattr(loop, "getaddrinfo", lookup)

@@ -8,6 +8,8 @@ from arq.connections import RedisSettings
 from app.agent.checkpoint import close_checkpointer, get_checkpointer
 from app.agent.nodes import AgentDeps
 from app.agent.runtime import Agent
+from app.assemble.service import ASSEMBLE
+from app.assemble.service import run as run_assemble
 from app.automations.base import Deps
 from app.automations.runner import purge_runs, run_due
 from app.billing.alerts import NOTIFY_OWNER, send_owner_message
@@ -220,6 +222,11 @@ async def sweep_inbox(ctx: dict[str, Any], stale_seconds: int = STALE_BUFFER_SEC
     return swept
 
 
+async def assemble_site(ctx: dict[str, Any], tenant_id: str) -> str:
+    state = await run_assemble(uuid.UUID(tenant_id), get_redis(), get_llm())
+    return state.status if state else "skipped"
+
+
 async def publish_post(ctx: dict[str, Any], tenant_id: str, post_id: str) -> str:
     deps = PublishDeps(poster=TelegramAdapter(), storage=get_storage())
     return await process_post(uuid.UUID(tenant_id), uuid.UUID(post_id), deps)
@@ -247,6 +254,7 @@ class WorkerSettings:
         func(reindex_embeddings, name=REINDEX, keep_result=0),
         func(send_campaign, name=SEND_CAMPAIGN, keep_result=0),
         func(publish_post, name=PUBLISH_POST, keep_result=0),
+        func(assemble_site, name=ASSEMBLE, keep_result=0, max_tries=1),
         func(process_chains, name=PROCESS_CHAINS, keep_result=0),
     ]
     cron_jobs: ClassVar[list[Any]] = [

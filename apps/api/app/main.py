@@ -12,6 +12,7 @@ from app.db.session import get_engine
 from app.routers import (
     admin,
     analytics,
+    assemble,
     auth,
     automations,
     billing,
@@ -94,6 +95,7 @@ def create_app() -> FastAPI:
     app.include_router(debug.router)
     app.include_router(sandbox.router)
     app.include_router(bot_profile.router)
+    app.include_router(assemble.router)
     app.include_router(bot_profile.niches_router)
     app.include_router(analytics.router)
     app.include_router(unanswered.router)
