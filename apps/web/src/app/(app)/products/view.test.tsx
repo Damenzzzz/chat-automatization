@@ -13,6 +13,7 @@ vi.mock("@/lib/api/client", () => ({
     GET: vi.fn(),
     PATCH: vi.fn(),
     POST: vi.fn(),
+    DELETE: vi.fn(),
   },
   apiFetch: vi.fn(),
 }));
@@ -50,11 +51,15 @@ const product: Schemas["CatalogProduct"] = {
   updated_at: "2026-05-01T10:00:00Z",
 };
 
-function catalog(items: Schemas["CatalogProduct"][]) {
+function catalog(items: Schemas["CatalogProduct"][], waiting: Record<string, number> = {}) {
   return {
-    data: { total: items.length, items },
+    data: { total: items.length, items, waiting },
     response: new Response(null, { status: 200 }),
   } as never;
+}
+
+function waits(items: Schemas["WaitOut"][]) {
+  return { data: items, response: new Response(null, { status: 200 }) } as never;
 }
 
 function renderProducts() {
@@ -159,7 +164,8 @@ describe("ProductsView", () => {
 
   it("открывает полную правку товара и возвращает фокус после закрытия", async () => {
     const user = userEvent.setup();
-    getMock.mockResolvedValue(catalog([product]));
+    getMock.mockImplementation(((path: string) =>
+      Promise.resolve(path === "/products" ? catalog([product]) : waits([]))) as never);
     renderProducts();
 
     const edit = await screen.findByRole("button", { name: `Изменить товар: ${product.name}` });
@@ -170,6 +176,45 @@ describe("ProductsView", () => {
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(edit).toHaveFocus();
+  });
+
+  it("показывает, сколько покупателей ждут товар, и убирает ждущего в правке", async () => {
+    const user = userEvent.setup();
+    const empty = { ...product, stock: 0 };
+    const wait: Schemas["WaitOut"] = {
+      id: "w-1",
+      product_id: product.id,
+      customer: { id: "c-1", name: "Айгерим", channel: "whatsapp" },
+      status: "active",
+      created_at: "2026-12-20T10:00:00Z",
+      notified_at: null,
+    };
+    let list = [wait, { ...wait, id: "w-2", status: "cancelled" }];
+    getMock.mockImplementation(((path: string) =>
+      Promise.resolve(
+        path === "/products" ? catalog([empty], { [product.id]: 3 }) : waits(list),
+      )) as never);
+    vi.mocked(api.DELETE).mockImplementation((() => {
+      list = [];
+      return Promise.resolve({ data: undefined, response: new Response(null, { status: 204 }) });
+    }) as never);
+    renderProducts();
+
+    expect(await screen.findByText("Ждут поступления: 3")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: `Изменить товар: ${product.name}` }));
+    const dialog = await screen.findByRole("dialog", { name: "Изменить товар" });
+    const section = await within(dialog).findByRole("region", { name: "Ждут поступления" });
+    expect(within(section).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(section).getByRole("link", { name: "Айгерим" })).toHaveAttribute(
+      "href",
+      "/customers?id=c-1",
+    );
+    await user.click(within(section).getByRole("button", { name: "Убрать из ожидающих: Айгерим" }));
+
+    expect(api.DELETE).toHaveBeenCalledWith("/products/waits/{wait_id}", {
+      params: { path: { wait_id: "w-1" } },
+    });
+    expect(await within(section).findByText(/Никто не ждёт/)).toBeInTheDocument();
   });
 
   it("показывает товары без цены и остатка и фильтрует по ним", async () => {

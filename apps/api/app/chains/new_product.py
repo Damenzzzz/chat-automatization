@@ -30,10 +30,7 @@ class NewProduct(Chain[NewProductSettings]):
     kind = "new_product"
     title = "Новый товар"
     when = "В каталоге появился новый товар"
-    then = (
-        "Черновик поста о новинке",
-        "Если импорт добавил сразу много товаров — одна задача вместо десятков черновиков",
-    )
+    then = ("Черновик поста о новинке, а после большого импорта — одна задача на всех",)
     events = frozenset({"product.created"})
     steps: ClassVar[dict[str, str]] = {"post": "Пост о новинке", "batch": "Новые товары"}
     marketing = False

@@ -3,6 +3,7 @@
 import { useMemo, type ReactNode } from "react";
 import useSWR from "swr";
 
+import { useNeedsOwner } from "@/components/chains/use-steps";
 import { isDark } from "@/components/scene/daylight";
 import { gather, lastMessage } from "@/components/scene/guests";
 import { displayFor, type GuestTone } from "@/components/scene/layout";
@@ -23,9 +24,12 @@ const LEGEND: { tone: GuestTone; label: string }[] = [
   { tone: "done", label: "Заказ выполнен" },
 ];
 
-function headline(waiting: number, total: number): string {
+function headline(waiting: number, decisions: number, total: number): string {
   if (waiting > 0) {
     return `${count(waiting)} ${plural(waiting, "покупатель ждёт", "покупателя ждут", "покупателей ждут")} вас`;
+  }
+  if (decisions > 0) {
+    return `${count(decisions)} ${plural(decisions, "решение", "решения", "решений")} за вами`;
   }
   return total > 0 ? "Бот справляется сам" : "Пока тихо";
 }
@@ -39,6 +43,7 @@ export function Now({ children }: { children?: ReactNode }) {
     () => unwrap(api.GET("/conversations", { params: { query: { limit: 100 } } })),
     { refreshInterval: 60_000 },
   );
+  const decisions = useNeedsOwner().data?.total ?? 0;
   const demo = me?.demo ?? false;
   const crowd = useMemo(() => {
     const rows = data?.items ?? [];
@@ -86,7 +91,7 @@ export function Now({ children }: { children?: ReactNode }) {
           className="max-w-[11ch] text-[2.25rem] leading-[1.02] font-extrabold sm:text-[3.25rem]"
         >
           {data
-            ? headline(crowd.totals.waiting, total)
+            ? headline(crowd.totals.waiting, decisions, total)
             : error
               ? "Не видно, кто пишет"
               : "Смотрим, кто пишет"}
@@ -96,7 +101,9 @@ export function Now({ children }: { children?: ReactNode }) {
             ? "Бот на паузе: новые сообщения ждут менеджера."
             : total > 0
               ? "Нажмите на покупателя, чтобы открыть разговор."
-              : "Когда покупатель напишет, он подойдёт к прилавку."}
+              : decisions > 0
+                ? "Магазин всё подготовил, осталось подтвердить."
+                : "Когда покупатель напишет, он подойдёт к прилавку."}
         </p>
         {children && <div className="pointer-events-auto mt-1 text-sm">{children}</div>}
       </div>

@@ -68,11 +68,14 @@ const cell =
 
 export function ProductRow({
   product,
+  waiting = 0,
   editable,
   onEdit,
   onChanged,
 }: {
   product: Product;
+  /** Сколько покупателей просили сообщить о поступлении. */
+  waiting?: number;
   editable: boolean;
   onEdit: (trigger: HTMLButtonElement) => void;
   onChanged: () => void;
@@ -111,7 +114,7 @@ export function ProductRow({
       <Thumb product={product} />
       <div className="min-w-0 max-md:col-start-2 max-md:row-start-1">
         <p className="font-medium break-words">{product.name}</p>
-        {(meta.length > 0 || !product.indexed) && (
+        {(meta.length > 0 || !product.indexed || waiting > 0) && (
           <p className="flex flex-wrap gap-x-3 text-sm text-steel">
             {meta.map((item) => (
               <span key={item} className="break-words">
@@ -119,6 +122,12 @@ export function ProductRow({
               </span>
             ))}
             {!product.indexed && <span>Бот скоро начнёт его находить</span>}
+            {waiting > 0 && (
+              <span className="inline-flex items-center gap-1.5 font-medium text-ink tnum">
+                <span aria-hidden className="size-1.5 rounded-full bg-sun" />
+                Ждут поступления: {count(waiting)}
+              </span>
+            )}
           </p>
         )}
       </div>

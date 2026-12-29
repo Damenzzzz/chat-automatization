@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "@/lib/api/client";
 
-import { ServicesView } from "./view";
+import { ServicesView, tabOf } from "./view";
 
 const nav = vi.hoisted(() => ({ params: new URLSearchParams(), replace: vi.fn() }));
 
@@ -16,7 +16,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/api/client", () => ({ api: { GET: vi.fn(), PUT: vi.fn(), POST: vi.fn() } }));
 vi.mock("@/components/shell/session", () => ({
-  useSession: () => ({ isOwner: true, shop: { bot_paused: false } }),
+  useSession: () => ({ isOwner: true, me: { demo: false }, shop: { bot_paused: false } }),
 }));
 
 const automations = [
@@ -68,6 +68,7 @@ describe("ServicesView", () => {
   });
 
   it("делит автоматизации на группы и показывает переключатель в строке", async () => {
+    nav.params = new URLSearchParams("tab=services");
     const user = userEvent.setup();
     renderView();
 
@@ -81,7 +82,9 @@ describe("ServicesView", () => {
     expect(toggle).toHaveAttribute("aria-checked", "false");
 
     await user.click(within(mine).getByRole("button", { name: "Настроить" }));
-    expect(nav.replace).toHaveBeenCalledWith("/services?service=digest", { scroll: false });
+    expect(nav.replace).toHaveBeenCalledWith("/services?tab=services&service=digest", {
+      scroll: false,
+    });
   });
 
   it("раскрывает настройки автоматизации из адреса", async () => {
@@ -93,5 +96,16 @@ describe("ServicesView", () => {
       "true",
     );
     expect(screen.getByRole("button", { name: "Проверить без отправки" })).toBeInTheDocument();
+  });
+
+  it("по умолчанию открывает цепочки, а старая ссылка на сервис — вкладку сервисов", async () => {
+    renderView();
+    expect(screen.getByRole("link", { name: "Цепочки" })).toHaveAttribute("aria-current", "page");
+    expect(await screen.findByText("Цепочек пока нет")).toBeInTheDocument();
+
+    expect(tabOf(new URLSearchParams("service=followup"))).toBe("services");
+    expect(tabOf(new URLSearchParams("tab=services"))).toBe("services");
+    expect(tabOf(new URLSearchParams("tab=chains&service=followup"))).toBe("chains");
+    expect(tabOf(new URLSearchParams("tab=unknown"))).toBe("chains");
   });
 });
