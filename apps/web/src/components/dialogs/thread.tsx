@@ -472,7 +472,7 @@ export function Thread({ id }: { id: string }) {
     );
   }
   if (isLoading) return <Loading className="px-6" />;
-  if (error || !data) {
+  if (!data) {
     return (
       <div className="px-6">
         <LoadError error={error} retry={() => void mutate()} />

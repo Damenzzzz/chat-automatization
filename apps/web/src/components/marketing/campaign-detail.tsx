@@ -118,7 +118,7 @@ export function CampaignDetail({
     );
   }
   if (isLoading && !data) return <Loading />;
-  if (error) return <LoadError error={error} retry={() => void mutate()} />;
+  if (error && !data) return <LoadError error={error} retry={() => void mutate()} />;
   if (!data) return null;
 
   const stats = data.stats;

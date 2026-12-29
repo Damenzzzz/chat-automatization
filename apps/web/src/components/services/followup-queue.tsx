@@ -107,7 +107,7 @@ export function FollowupQueue() {
   );
   const [result, setResult] = useState<string | null>(null);
 
-  if (error) return <LoadError error={error} retry={() => void mutate()} />;
+  if (error && !data) return <LoadError error={error} retry={() => void mutate()} />;
   if (!data) return <Loading label="Загружаем очередь…" />;
   return (
     <>

@@ -1,5 +1,6 @@
-import { render, screen, within } from "@testing-library/react";
-import { SWRConfig } from "swr";
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { SWRConfig, useSWRConfig } from "swr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "@/lib/api/client";
@@ -137,5 +138,36 @@ describe("Thread", () => {
 
     expect(await screen.findByText("Такого диалога нет")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Все диалоги" })).toHaveAttribute("href", "/dialogs");
+  });
+
+  it("не теряет начатый ответ, когда фоновое обновление не удалось", async () => {
+    let broken = false;
+    vi.mocked(api.GET).mockImplementation(((path: string) =>
+      Promise.resolve(
+        path !== "/conversations/{conversation_id}"
+          ? { data: [], response: new Response(null, { status: 200 }) }
+          : broken
+            ? { response: new Response(null, { status: 500 }) }
+            : { data: DETAIL, response: new Response(null, { status: 200 }) },
+      )) as never);
+    let refresh: () => Promise<unknown> = async () => {};
+    function Refresh() {
+      const { mutate } = useSWRConfig();
+      refresh = () => mutate("/conversations/conv-1");
+      return null;
+    }
+    render(
+      <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
+        <Refresh />
+        <Thread id="conv-1" />
+      </SWRConfig>,
+    );
+    const field = await screen.findByLabelText("Ваш ответ покупателю");
+    await userEvent.type(field, "Пионы привезём к шести");
+
+    broken = true;
+    await act(async () => void (await refresh().catch(() => {})));
+
+    expect(screen.getByLabelText("Ваш ответ покупателю")).toHaveValue("Пионы привезём к шести");
   });
 });

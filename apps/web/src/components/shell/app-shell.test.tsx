@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SWRConfig } from "swr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -186,4 +186,22 @@ describe("AppShell", () => {
       expect(options.includes("Пополнить баланс")).toBe(current !== "manager");
     },
   );
+
+  it("сбой фонового обновления не убирает открытую страницу", async () => {
+    renderShell();
+    await screen.findAllByText("Мой магазин");
+    vi.mocked(api.GET).mockResolvedValue({
+      response: new Response(null, { status: 500 }),
+    } as never);
+
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 60_000 });
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    vi.useRealTimers();
+
+    expect(screen.getByText("Содержимое страницы")).toBeInTheDocument();
+    expect(screen.queryByText("Попробовать снова")).toBeNull();
+  });
 });

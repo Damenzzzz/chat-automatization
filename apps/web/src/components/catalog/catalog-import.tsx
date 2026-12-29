@@ -284,7 +284,7 @@ function MappingStep({
       </p>
     );
   }
-  if (error || !data) return <LoadError error={error} retry={() => void mutate()} />;
+  if (!data) return <LoadError error={error} retry={() => void mutate()} />;
 
   return (
     <div className="flex flex-col gap-5">
@@ -423,7 +423,7 @@ function ProgressStep({
     }
   }, [finished, onDone]);
 
-  if (error) return <LoadError error={error} retry={() => void mutate()} />;
+  if (error && !data) return <LoadError error={error} retry={() => void mutate()} />;
   const percent = Math.round((data?.progress ?? 0) * 100);
   const stats = (data?.stats ?? {}) as Record<string, number>;
   const errors = data?.errors ?? [];

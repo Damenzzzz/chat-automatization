@@ -185,7 +185,7 @@ export function ScheduleView() {
   let body;
   if (staff.isLoading || rules.isLoading) {
     body = <Loading />;
-  } else if (staff.error || rules.error) {
+  } else if (!staff.data || !rules.data) {
     body = (
       <LoadError
         error={staff.error ?? rules.error}
@@ -198,13 +198,11 @@ export function ScheduleView() {
   } else if (tab === "settings") {
     body = (
       <>
-        {rules.data && (
-          <RulesForm
-            rules={rules.data}
-            editable={isOwner}
-            onSaved={(next) => void rules.mutate(next, { revalidate: false })}
-          />
-        )}
+        <RulesForm
+          rules={rules.data}
+          editable={isOwner}
+          onSaved={(next) => void rules.mutate(next, { revalidate: false })}
+        />
         <StaffSection
           staff={people}
           products={catalog}
@@ -228,7 +226,7 @@ export function ScheduleView() {
   } else {
     body = (
       <>
-        {rules.data && !rules.data.enabled && (
+        {!rules.data.enabled && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[20px] bg-sun-soft px-5 py-4">
             <p className="max-w-xl text-sm">
               <span className="block font-semibold">Бот пока не записывает сам</span>
@@ -350,7 +348,7 @@ export function ScheduleView() {
           <div className="min-w-0">
             {appointments.isLoading ? (
               <Loading label="Загружаем записи" />
-            ) : appointments.error ? (
+            ) : !appointments.data ? (
               <LoadError error={appointments.error} retry={() => void appointments.mutate()} />
             ) : mode === "week" ? (
               <WeekView

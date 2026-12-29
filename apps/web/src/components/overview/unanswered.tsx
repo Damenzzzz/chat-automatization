@@ -143,7 +143,7 @@ export function Unanswered({ range }: { range: Range }) {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
 
   if (isLoading) return <Loading />;
-  if (error || !data) return <LoadError error={error} retry={() => void mutate()} />;
+  if (!data) return <LoadError error={error} retry={() => void mutate()} />;
 
   return (
     <>
