@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 
 import { Wordmark } from "@/components/shell/wordmark";
 
+import { Yurt } from "./yurt";
+
 const STARS = [
   [40, 30, 1.6],
   [96, 64, 1.1],
@@ -25,26 +27,7 @@ export function NightYurt({ className }: { className?: string }) {
       <circle cx="318" cy="58" r="20" fill="#f4eedb" />
       <path d="M-2000 206 H0 Q120 186 230 200 T400 192 H2400 V900 H-2000 Z" fill="#1b2a6b" />
       <path d="M-2000 246 H0 Q140 226 260 238 T400 232 H2400 V900 H-2000 Z" fill="#24356a" />
-      <ellipse cx="200" cy="232" rx="104" ry="12" fill="#121c50" />
-      <rect x="112" y="150" width="176" height="82" rx="6" fill="#cfc8de" />
-      <path d="M104 154 Q200 72 296 154 Z" fill="#e4dfee" />
-      <path d="M104 154 Q200 72 296 154" fill="none" stroke="#b5283c" strokeWidth="3" />
-      <path d="M176 96 Q200 84 224 96" fill="none" stroke="#9a6a3c" strokeWidth="6" />
-      <rect x="110" y="150" width="180" height="14" fill="#b5283c" />
-      {[0, 1, 2, 3, 4, 5, 6, 7].map((index) => (
-        <circle key={index} cx={124 + index * 22} cy="157" r="3" fill="#ffc629" />
-      ))}
-      <rect x="182" y="176" width="36" height="56" rx="4" fill="#ffc629" />
-      <rect
-        x="182"
-        y="176"
-        width="36"
-        height="56"
-        rx="4"
-        fill="none"
-        stroke="#9a6a3c"
-        strokeWidth="3"
-      />
+      <Yurt night />
       <path d="M187 232 L170 252 H230 L213 232 Z" fill="#ffc629" opacity="0.28" />
     </svg>
   );
