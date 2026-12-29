@@ -1,12 +1,15 @@
 "use client";
 
 import { ChevronDown, SlidersHorizontal } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import dynamic from "next/dynamic";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import useSWR, { useSWRConfig } from "swr";
 
+import { BotBoard, type BoardPlace } from "@/components/bot/bot-board";
 import { NichePreset } from "@/components/bot/niche-preset";
 import { PROFILE_KEY, ProfileForm } from "@/components/bot/profile-form";
 import { Autotest, SandboxChat } from "@/components/bot/sandbox";
+import { BOT_STATE_KEY } from "@/components/shell/bot-state";
 import { useSession } from "@/components/shell/session";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -15,9 +18,18 @@ import { api } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { fullDate } from "@/lib/format";
 
+const SiteImport = dynamic(
+  () => import("@/components/bot/site-import").then((module) => module.SiteImport),
+  { loading: () => <Loading /> },
+);
+
+type SettingsPart = Exclude<BoardPlace, "site">;
+
+const VERSIONS_KEY = "/bot-profile/versions";
+
 function Versions() {
   const { mutate: mutateGlobal } = useSWRConfig();
-  const { data, error, isLoading, mutate } = useSWR("/bot-profile/versions", () =>
+  const { data, error, isLoading, mutate } = useSWR(VERSIONS_KEY, () =>
     unwrap(api.GET("/bot-profile/versions")),
   );
   const [busy, setBusy] = useState<number | null>(null);
@@ -30,6 +42,7 @@ function Versions() {
       await unwrap(api.POST("/bot-profile/rollback", { body: { version } }));
       void mutate();
       void mutateGlobal(PROFILE_KEY);
+      void mutateGlobal(BOT_STATE_KEY);
     } catch (failure) {
       setRollbackError(failure);
     } finally {
@@ -87,18 +100,47 @@ function Fold({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function BotSettings({ sheet = false }: { sheet?: boolean }) {
+function BotSettings({
+  sheet = false,
+  focus,
+}: {
+  sheet?: boolean;
+  /** Куда перейти: `at` меняется при каждом нажатии, чтобы сработало и повторное. */
+  focus: { part: SettingsPart; at: number } | null;
+}) {
   const { mutate } = useSWRConfig();
-  const refresh = () => void mutate("/bot-profile/versions");
+  const profile = useRef<HTMLHeadingElement>(null);
+  const check = useRef<HTMLHeadingElement>(null);
+  const refresh = () => {
+    void mutate(VERSIONS_KEY);
+    void mutate(BOT_STATE_KEY);
+  };
+
+  useEffect(() => {
+    if (!focus) return;
+    const heading = (focus.part === "check" ? check : profile).current;
+    if (!heading?.checkVisibility?.()) return;
+    heading.scrollIntoView({ block: "start" });
+    heading.focus({ preventScroll: true });
+  }, [focus]);
+
   return (
     <div className="flex flex-col">
-      {!sheet && <h2 className="mb-1 text-xl">Характер</h2>}
+      <h2
+        ref={profile}
+        tabIndex={-1}
+        className={sheet ? "sr-only" : "mb-1 scroll-mt-6 text-xl outline-none"}
+      >
+        Характер
+      </h2>
       <p className="mb-5 text-sm text-steel">
         Тон, приветствие и правила. После сохранения бот сразу отвечает по-новому.
       </p>
       <ProfileForm onSaved={refresh} />
       <div className="mt-8 border-t border-line pt-5 pb-5">
-        <h2 className="text-lg">Автопроверка</h2>
+        <h2 ref={check} tabIndex={-1} className="scroll-mt-6 text-lg outline-none">
+          Проверка
+        </h2>
         <p className="mt-1 mb-4 text-sm text-steel">
           Мы зададим боту вопросы по вашему каталогу и проверим ответы.
         </p>
@@ -116,19 +158,33 @@ function BotSettings({ sheet = false }: { sheet?: boolean }) {
 
 export function BotView() {
   const { shop } = useSession();
+  const { mutate } = useSWRConfig();
   const [sheet, setSheet] = useState(false);
+  const [site, setSite] = useState(false);
+  const [focus, setFocus] = useState<{ part: SettingsPart; at: number } | null>(null);
   const opener = useRef<HTMLButtonElement>(null);
+  const aside = useRef<HTMLElement>(null);
+
+  function open(place: BoardPlace) {
+    if (place === "site") return setSite(true);
+    setFocus((current) => ({ part: place, at: (current?.at ?? 0) + 1 }));
+    if (!aside.current?.checkVisibility?.()) setSheet(true);
+  }
+
   return (
     <Page className="max-w-7xl">
-      <PageHeader title="Бот и песочница">
+      <PageHeader title="Сборка бота">
         <span className="max-lg:hidden">
-          Проверьте, как бот отвечает покупателям, и поправьте его характер.
+          Из чего он собран, как отвечает и что поправить, чтобы работал без вас.
         </span>
       </PageHeader>
+      <div className="mb-6">
+        <BotBoard onOpen={open} />
+      </div>
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_24rem] xl:grid-cols-[minmax(0,1fr)_27rem] xl:gap-8">
         <section
           aria-label="Песочница"
-          className="-mx-2 h-[calc(100dvh-17rem)] min-h-[24rem] overflow-hidden panel sm:mx-0 lg:sticky lg:top-6 lg:h-[calc(100dvh-12rem)] lg:min-h-[34rem]"
+          className="-mx-2 h-[calc(100dvh-17rem)] min-h-[24rem] overflow-hidden panel sm:mx-0 lg:sticky lg:top-6 lg:h-[calc(100dvh-7rem)] lg:min-h-[34rem]"
         >
           <SandboxChat
             stage
@@ -138,7 +194,10 @@ export function BotView() {
                 ref={opener}
                 variant="secondary"
                 className="lg:hidden"
-                onClick={() => setSheet(true)}
+                onClick={() => {
+                  setFocus(null);
+                  setSheet(true);
+                }}
               >
                 <SlidersHorizontal aria-hidden />
                 Настроить бота
@@ -146,8 +205,12 @@ export function BotView() {
             }
           />
         </section>
-        <aside aria-label="Настройки бота" className="hidden min-w-0 panel p-6 lg:block">
-          <BotSettings />
+        <aside
+          ref={aside}
+          aria-label="Настройки бота"
+          className="hidden min-w-0 panel p-6 lg:block"
+        >
+          <BotSettings focus={focus} />
         </aside>
       </div>
       {sheet && (
@@ -158,7 +221,20 @@ export function BotView() {
             opener.current?.focus();
           }}
         >
-          <BotSettings sheet />
+          <BotSettings sheet focus={focus} />
+        </Modal>
+      )}
+      {site && (
+        <Modal title="Собрать бота с сайта" onClose={() => setSite(false)} className="sm:max-w-2xl">
+          <p className="mb-4 text-sm text-steel">
+            Прочитаем сайт магазина и предложим правила, ответы и товары. В бота попадёт только то,
+            что вы отметите.
+          </p>
+          <SiteImport
+            onDone={() => {
+              for (const key of [PROFILE_KEY, VERSIONS_KEY, BOT_STATE_KEY]) void mutate(key);
+            }}
+          />
         </Modal>
       )}
     </Page>
