@@ -142,6 +142,10 @@ async def test_autotest_judges_answers(
     judges = [model for model, schema in llm.calls if schema is Verdict]
     assert judges == ["gemini-3.5-flash-lite"] * 2
 
+    saved = (await client.get("/sandbox/autotest")).json()
+    assert saved["correct"] == 1
+    assert saved["checked_at"]
+
 
 async def test_autotest_needs_llm(client: AsyncClient, shop_owner: uuid.UUID) -> None:
     assert (await client.post("/sandbox/autotest")).status_code == 503

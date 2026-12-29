@@ -106,6 +106,7 @@ describe("Queue", () => {
 
   it("ставит срочное сверху и даёт взять заявку в работу прямо в строке", async () => {
     const user = userEvent.setup();
+    session.me = { demo: false };
     const soon = new Date(Date.now() + 5 * 3_600_000).toISOString();
     const lead = {
       id: "lead-1",
@@ -124,7 +125,7 @@ describe("Queue", () => {
         ?.params?.query;
       const ok = (data: unknown) =>
         Promise.resolve({ data, response: new Response(null, { status: 200 }) }) as never;
-      if (path === "/balance") return ok({ balance_kzt: 0, days_left: 0 });
+      if (path === "/bot-state") return ok({ status: "no_balance", balance_kzt: 0, days_left: 0 });
       if (path === "/leads" && query?.status === "new") return ok({ items: [lead] });
       if (path === "/tenders") {
         return ok({
@@ -264,5 +265,23 @@ describe("Queue", () => {
     });
     const task = screen.getByText("Подготовить поставку").closest("li")!;
     expect(within(task).getByRole("button", { name: "Готово" })).toBeInTheDocument();
+  });
+
+  it("не пишет «Бот отвечает сам», пока нет ни одного канала", async () => {
+    session.me = { demo: false };
+    getMock.mockImplementation((path) => {
+      const data =
+        path === "/bot-state"
+          ? { status: "no_channel", balance_kzt: 5000, days_left: null }
+          : { items: [], groups: [], total: 0 };
+      return Promise.resolve({ data, response: new Response(null, { status: 200 }) }) as never;
+    });
+    renderQueue();
+    expect(await screen.findByText("Бот ещё нигде не отвечает")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Подключить канал" })).toHaveAttribute(
+      "href",
+      "/channels",
+    );
+    expect(screen.queryByText(/Бот отвечает сам/)).toBeNull();
   });
 });

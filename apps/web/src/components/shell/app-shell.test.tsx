@@ -60,8 +60,8 @@ describe("AppShell", () => {
     renderShell();
     const nav = screen.getByRole("navigation", { name: "Разделы кабинета" });
     const daily = within(nav).getByRole("list", { name: "Каждый день" });
-    const knowledge = within(nav).getByRole("list", { name: "Что знает бот" });
-    const shop = within(nav).getByRole("list", { name: "Магазин" });
+    const bot = within(nav).getByRole("list", { name: "Бот" });
+    const shop = screen.getByRole("navigation", { name: "Магазин" });
 
     expect(
       within(daily)
@@ -76,17 +76,17 @@ describe("AppShell", () => {
     expect(
       within(daily).getByRole("link", { name: "Сегодня", current: "page" }),
     ).toBeInTheDocument();
+    await within(bot).findByRole("link", { name: "Каналы" });
     expect(
-      within(knowledge)
+      within(bot)
         .getAllByRole("link")
         .map((link) => link.textContent),
-    ).toEqual(["Товары", "База знаний", "Бот и песочница"]);
-    await within(shop).findByRole("link", { name: "Каналы" });
+    ).toEqual(["Сборка бота", "Товары", "База знаний", "Каналы", "Автоматизации", "Интеграции"]);
     expect(
       within(shop)
         .getAllByRole("link")
         .map((link) => link.textContent),
-    ).toEqual(["Каналы", "Автоматизации", "Интеграции", "Баланс", "Настройки"]);
+    ).toEqual(["Баланс", "Настройки"]);
     expect(within(nav).queryByRole("list", { name: "Команда Satushy" })).toBeNull();
     const tabs = screen.getByRole("navigation", { name: "Быстрые разделы" });
     expect(within(tabs).queryByRole("link", { name: "Покупатели" })).toBeNull();
@@ -100,7 +100,9 @@ describe("AppShell", () => {
 
     expect(within(nav).queryByRole("link", { name: "Каналы" })).toBeNull();
     expect(within(nav).queryByRole("link", { name: "Интеграции" })).toBeNull();
-    expect(within(nav).queryByRole("link", { name: "Баланс" })).toBeNull();
+    const shop = screen.getByRole("navigation", { name: "Магазин" });
+    expect(within(shop).queryByRole("link", { name: /Баланс/ })).toBeNull();
+    expect(within(shop).getByRole("link", { name: "Настройки" })).toBeInTheDocument();
     expect(within(nav).queryByRole("list", { name: "Команда Satushy" })).toBeNull();
     const tabs = screen.getByRole("navigation", { name: "Быстрые разделы" });
     expect(within(tabs).queryByRole("link", { name: "Покупатели" })).toBeNull();
@@ -164,8 +166,9 @@ describe("AppShell", () => {
       await screen.findAllByText("Мой магазин");
 
       const nav = screen.getByRole("navigation", { name: "Разделы кабинета" });
-      const labels = within(nav)
-        .getAllByRole("link")
+      const pinned = screen.queryByRole("navigation", { name: "Магазин" });
+      const labels = [nav, ...(pinned ? [pinned] : [])]
+        .flatMap((part) => within(part).getAllByRole("link"))
         .map((link) => link.textContent);
       await userEvent.setup().keyboard("{Meta>}k{/Meta}");
 
