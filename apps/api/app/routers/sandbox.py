@@ -4,14 +4,18 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from redis.asyncio import Redis
+from sqlalchemy import select
 
+from app.agent.checks import last_check, save_check
 from app.agent.runtime import Agent, get_agent
 from app.agent.sandbox import autotest, sandbox_conversation
 from app.auth.deps import Principal, require_role
 from app.core.config import get_settings
 from app.core.ratelimit import limit
 from app.core.redis import get_redis
+from app.db.session import tenant_session
 from app.llm import LLM, LLMError, get_llm
+from app.models import BotProfile
 
 router = APIRouter(prefix="/sandbox", tags=["sandbox"])
 
@@ -77,6 +81,8 @@ async def run_autotest(
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "llm_unavailable")
     per_hour = get_settings().sandbox_autotests_per_hour
     await limit(redis, f"sandbox:autotest:{principal.tenant_id}", per_hour, 3600)
+    async with tenant_session(principal.tenant_id) as session:
+        version = await session.scalar(select(BotProfile.version).where(BotProfile.is_active))
     try:
         report = await autotest(agent, llm, principal.tenant_id, (body or AutotestIn()).count)
     except LLMError as exc:
@@ -84,4 +90,13 @@ async def run_autotest(
     report["plan_usage"] = _public_usage(report["plan_usage"])
     for item in report["items"]:
         item["usage"] = [_public_usage(entry) for entry in item["usage"]]
+    await save_check(redis, principal.tenant_id, version, report)
     return report
+
+
+@router.get("/autotest")
+async def last_autotest(principal: Member, redis: RedisDep) -> dict[str, Any] | None:
+    saved = await last_check(redis, principal.tenant_id)
+    if saved is None:
+        return None
+    return {**saved.report, "checked_at": saved.checked_at.isoformat()}

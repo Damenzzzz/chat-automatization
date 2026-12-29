@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel
 from sqlalchemy import func, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.deps import Principal, TenantDb, require_role
 from app.billing.invoice import RequisitesNotConfiguredError, render_invoice, seller_from
@@ -66,8 +67,7 @@ def spending_days(first_charge: datetime | None, now: datetime) -> int:
     return min(FORECAST_DAYS, max(1, math.ceil((now - first_charge) / timedelta(days=1))))
 
 
-@router.get("/balance")
-async def balance(principal: Member, db: TenantDb) -> BalanceOut:
+async def balance_summary(db: AsyncSession) -> BalanceOut:
     now = datetime.now(UTC)
     moment = now - timedelta(days=FORECAST_DAYS)
     spent, replies = (
@@ -94,6 +94,11 @@ async def balance(principal: Member, db: TenantDb) -> BalanceOut:
         days_left=days_left(current, int(spent), spending_days(first_charge, now)),
         last_topup_kzt=last_topup,
     )
+
+
+@router.get("/balance")
+async def balance(principal: Member, db: TenantDb) -> BalanceOut:
+    return await balance_summary(db)
 
 
 def local_date(moment: datetime) -> date:
