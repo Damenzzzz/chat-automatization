@@ -52,16 +52,21 @@ from app.search.lang import detect_lang
 from app.search.types import SearchML
 
 GENERIC_PRODUCT_QUESTION = re.compile(
-    r"^(?:а\s*)?(?:сколько стоит|сколько|есть ли в наличии|есть в наличии|"
-    r"есть\s+ли|в наличии|цена|стоимость)\??$",
+    r"(?:а\s+)?(?:(?:это|он|она)\s+)?(?:сколько(?:\s+(?:это\s+)?стоит)?|есть\s+ли\s+в\s+наличии|"
+    r"есть\s+в\s+наличии|в\s+наличии|(?:какая\s+)?цена|стоимость|бағасы\s+қанша|қанша\s+тұрады|бар\s+ма)"
+    r"[\s?!.]*",
     re.IGNORECASE,
 )
 
 
-def page_search_query(query: str, question: str, page: dict[str, str] | None) -> str:
-    title = page.get("title", "").strip() if page else ""
+def page_title(state: ChatState) -> str:
+    return (state.get("page") or {}).get("title", "")
+
+
+def page_search_query(query: str, question: str, title: str) -> str:
+    """Без модели страница помогает только вопросу, в котором товара точно нет."""
     if title and GENERIC_PRODUCT_QUESTION.fullmatch(question.strip()):
-        return f"{query} {title}".strip()
+        return title
     return query
 
 
@@ -471,7 +476,7 @@ class AgentNodes:
                     self.deps.llm,
                     "understand",
                     settings.llm_model_router,
-                    router_messages(state.get("messages", []), text),
+                    router_messages(state.get("messages", []), text, page_title(state)),
                     schema=Understanding,
                     thinking=settings.llm_thinking_router or None,
                 )
@@ -488,7 +493,9 @@ class AgentNodes:
             "intent": result.intent,
             "complexity": result.complexity,
             "slots": slots,
-            "search_query": page_search_query(result.search_query or text, text, state.get("page")),
+            "search_query": (result.search_query or text)
+            if source == "llm"
+            else page_search_query(result.search_query or text, text, page_title(state)),
             "kb_query": result.kb_query if result.intent in ("product", "order") else None,
             "follow_up": result.follow_up,
             "smalltalk_shortcut": source == "shortcut",

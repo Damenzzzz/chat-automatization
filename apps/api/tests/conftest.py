@@ -32,7 +32,7 @@ OWNER_URL = make_url(
 APP_USER = "satushy_app_test"
 APP_URL = OWNER_URL.set(username=APP_USER, password=APP_USER)
 TEST_DB = OWNER_URL.database or ""
-assert TEST_DB.endswith(("_test", "_test_widget")), "тесты пересоздают только тестовую базу"
+assert TEST_DB.endswith("_test"), "тесты пересоздают базу, имя должно оканчиваться на _test"
 
 os.environ.update(
     ENV="test",

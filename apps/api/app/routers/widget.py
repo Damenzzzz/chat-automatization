@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from redis.asyncio import Redis
 
-from app.billing.ledger import get_balance
+from app.agent.understand import is_injection
 from app.channels.http import read_body
 from app.channels.registry import get_adapters
 from app.channels.store import load_channel_by_key
@@ -21,12 +21,12 @@ from app.channels.web import (
     session_valid,
     stream_key,
 )
+from app.channels.widget import widget_config as build_config
 from app.core.config import get_settings
 from app.core.net import client_ip
 from app.core.ratelimit import limit
 from app.core.redis import get_redis
 from app.db.session import tenant_session
-from app.models import Tenant
 from app.routers.webhooks import GatewayDep
 
 router = APIRouter(prefix="/widget", tags=["widget"])
@@ -111,7 +111,7 @@ async def open_session(
 
 
 @router.get("/{public_key}/config")
-async def widget_config(
+async def get_config(
     request: Request, channel: ChannelDep, redis: RedisDep, origin: OriginHeader = None
 ) -> JSONResponse:
     origin = origin or ""
@@ -119,21 +119,10 @@ async def widget_config(
         redis, f"widget-config:{channel.id}:{client_ip(request)}", IP_PER_MINUTE, origin
     )
     async with tenant_session(channel.tenant_id) as db:
-        tenant = await db.get(Tenant, channel.tenant_id)
-        balance = await get_balance(db)
-    settings = channel.widget or {}
-    body = {
-        "title": settings.get("title") or (tenant.name if tenant else "Магазин"),
-        "greeting": settings.get("greeting") or "Здравствуйте! Чем можем помочь?",
-        "color": settings.get("color") or "#006c82",
-        "side": settings.get("side") or "right",
-        "starters": settings.get("starters") or [],
-        "invite": settings.get("invite") or "",
-        "language": settings.get("language") or "auto",
-        "online": bool(tenant and not tenant.bot_paused and not channel.paused and balance > 0),
-    }
+        config = await build_config(db, channel.tenant_id, channel.widget, paused=channel.paused)
     return JSONResponse(
-        body, headers={**cors_headers(origin), "Cache-Control": "private, max-age=300"}
+        config.model_dump(),
+        headers={**cors_headers(origin), "Cache-Control": "private, max-age=300"},
     )
 
 
@@ -189,7 +178,8 @@ def clean_page(page: dict[str, str] | None, domain: str | None) -> dict[str, str
         return None
     path = parts.path[:500]
     safe_url = urlunsplit((parts.scheme, host, path, "", ""))[:500]
-    return {"url": safe_url, "title": page.get("title", "")[:200]}
+    title = " ".join(page.get("title", "").split())[:200]
+    return {"url": safe_url, "title": "" if is_injection(title) else title}
 
 
 async def event_stream(redis: Any, key: str, last_id: str, request: Request) -> AsyncIterator[str]:

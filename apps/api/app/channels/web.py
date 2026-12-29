@@ -19,7 +19,7 @@ from app.core.config import get_settings
 from app.core.redis import get_redis
 
 STREAM_MAX_EVENTS = 100
-STREAM_TTL = 3600
+STREAM_TTL = 3 * 24 * 3600
 
 
 def _signature(session_id: str) -> str:
