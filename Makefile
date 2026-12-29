@@ -10,7 +10,7 @@ ML := cd apps/ml &&
 WEB := cd apps/web &&
 LANDING_PY := uv run --no-project --python 3.13 --with pytest --with ruff
 
-.PHONY: help up down logs ps migrate seed admin eval test lint fmt install api-types backup landing-test landing-build landing-deploy prod-config prod-up prod-logs
+.PHONY: help up up-fast down logs ps migrate seed admin eval test lint fmt install api-types backup landing-test landing-build landing-deploy prod-config prod-up prod-logs
 
 help: ## Список команд
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk -F':.*?## ' '{printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
@@ -23,6 +23,9 @@ install: ## Поставить зависимости локально (uv, npm)
 
 up: ## Поднять все сервисы и дождаться healthcheck
 	$(COMPOSE) up -d --build --wait --renew-anon-volumes
+
+up-fast: ## Поднять сервисы с собранным кабинетом: быстрее, но правки видны после повтора команды
+	$(COMPOSE) -f infra/docker-compose.fast.yml up -d --build --wait --renew-anon-volumes
 
 down: ## Остановить сервисы (данные в volumes сохраняются)
 	$(COMPOSE) down

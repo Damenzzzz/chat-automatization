@@ -29,6 +29,7 @@ docs/design-tokens.md
 cp .env.example .env    # затем вписать GEMINI_API_KEY и т. п.
 make install            # uv sync, npm ci, pre-commit install
 make up                 # все сервисы, ждёт healthcheck
+make up-fast            # то же, но кабинет собран как на сервере: открывается быстрее, правки кода не подхватывает
 make migrate            # alembic upgrade head внутри контейнера api
 make seed               # демо-магазин «Цветы Пион»: 30 товаров и база знаний
 make admin ARGS="--email you@satushy.kz"   # админ Satushy
