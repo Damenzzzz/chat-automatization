@@ -62,6 +62,8 @@ class ChannelConfig:
     status: str
     webhook_secret: str | None = None
     domain: str | None = None
+    widget: dict[str, Any] = field(default_factory=dict)
+    paused: bool = False
     credentials: dict[str, str] = field(default_factory=dict)
 
 

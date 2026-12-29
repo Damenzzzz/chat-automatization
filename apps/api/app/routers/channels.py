@@ -42,6 +42,26 @@ class ChannelOut(BaseModel):
     public_key: str | None = None
     domain: str | None = None
     snippet: str | None = None
+    widget: dict[str, Any] = Field(default_factory=dict)
+
+
+class WidgetSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str | None = Field(default=None, max_length=80)
+    greeting: str | None = Field(default=None, max_length=500)
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    side: str | None = Field(default=None, pattern=r"^(left|right)$")
+    starters: list[str] | None = Field(default=None, max_length=4)
+    invite: str | None = Field(default=None, max_length=80)
+    invite_delay: int | None = Field(default=None, ge=5, le=120)
+    language: str | None = Field(default=None, pattern=r"^(auto|ru|kk)$")
+
+    @field_validator("starters")
+    @classmethod
+    def valid_starters(cls, value: list[str] | None) -> list[str] | None:
+        if value is not None and any(not item.strip() or len(item) > 80 for item in value):
+            raise ValueError("вопросы должны содержать до 80 символов")
+        return [item.strip() for item in value] if value else value
 
 
 class ChannelUpdateIn(BaseModel):
@@ -49,6 +69,7 @@ class ChannelUpdateIn(BaseModel):
 
     name: str | None = Field(default=None, max_length=200)
     paused: bool | None = None
+    widget: WidgetSettings | None = None
 
     @field_validator("name")
     @classmethod
@@ -123,6 +144,7 @@ def channel_out(channel: Channel) -> ChannelOut:
         public_key=channel.public_key,
         domain=channel.domain,
         snippet=widget_snippet(channel),
+        widget=channel.widget or {},
     )
 
 
@@ -248,6 +270,10 @@ async def update_channel(
         row.name = body.name
     if body.paused is not None:
         row.paused = body.paused
+    if body.widget is not None:
+        if row.type != "web":
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "widget_web_only")
+        row.widget = {**(row.widget or {}), **body.widget.model_dump(exclude_unset=True)}
     await db.flush()
     return channel_out(row)
 

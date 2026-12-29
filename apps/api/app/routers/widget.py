@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, ValidationError
 from redis.asyncio import Redis
 
+from app.billing.ledger import get_balance
 from app.channels.http import read_body
 from app.channels.registry import get_adapters
 from app.channels.store import load_channel_by_key
@@ -23,6 +24,8 @@ from app.core.config import get_settings
 from app.core.net import client_ip
 from app.core.ratelimit import limit
 from app.core.redis import get_redis
+from app.db.session import tenant_session
+from app.models import Tenant
 from app.routers.webhooks import GatewayDep
 
 router = APIRouter(prefix="/widget", tags=["widget"])
@@ -97,6 +100,33 @@ async def open_session(
     key = f"widget-new:{channel.id}:{client_ip(request)}"
     await enforce_limit(redis, key, per_hour, origin, 3600)
     return JSONResponse({"session": new_session()}, headers=cors_headers(origin))
+
+
+@router.get("/{public_key}/config")
+async def widget_config(
+    request: Request, channel: ChannelDep, redis: RedisDep, origin: OriginHeader = None
+) -> JSONResponse:
+    origin = origin or ""
+    await enforce_limit(
+        redis, f"widget-config:{channel.id}:{client_ip(request)}", IP_PER_MINUTE, origin
+    )
+    async with tenant_session(channel.tenant_id) as db:
+        tenant = await db.get(Tenant, channel.tenant_id)
+        balance = await get_balance(db)
+    settings = channel.widget or {}
+    body = {
+        "title": settings.get("title") or (tenant.name if tenant else "Магазин"),
+        "greeting": settings.get("greeting") or "Здравствуйте! Чем можем помочь?",
+        "color": settings.get("color") or "#006c82",
+        "side": settings.get("side") or "right",
+        "starters": settings.get("starters") or [],
+        "invite": settings.get("invite") or "",
+        "language": settings.get("language") or "auto",
+        "online": bool(tenant and not tenant.bot_paused and not channel.paused and balance > 0),
+    }
+    return JSONResponse(
+        body, headers={**cors_headers(origin), "Cache-Control": "private, max-age=300"}
+    )
 
 
 @router.post("/{public_key}/messages")

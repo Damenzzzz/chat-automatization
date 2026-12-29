@@ -116,6 +116,27 @@ async def test_preflight_allows_only_shop_domain(client: AsyncClient, key: str) 
     assert "access-control-allow-origin" not in bad.headers
 
 
+async def test_public_config_is_limited_and_cors_checked(client: AsyncClient, key: str) -> None:
+    response = await client.get(f"/widget/{key}/config", headers={"Origin": ORIGIN})
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == ORIGIN
+    assert response.headers["cache-control"] == "private, max-age=300"
+    assert set(response.json()) == {
+        "title",
+        "greeting",
+        "color",
+        "side",
+        "starters",
+        "invite",
+        "language",
+        "online",
+    }
+    denied = await client.get(f"/widget/{key}/config", headers={"Origin": "https://evil.kz"})
+    assert denied.status_code == 403
+    missing = await client.get("/widget/missing/config", headers={"Origin": ORIGIN})
+    assert missing.status_code == 404
+
+
 async def test_post_message_queues_and_returns_cors(
     client: AsyncClient, key: str, queue: RecordingQueue
 ) -> None:

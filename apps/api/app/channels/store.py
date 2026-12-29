@@ -16,6 +16,8 @@ def _config(row: Any) -> ChannelConfig:
         status=row.status,
         webhook_secret=row.webhook_secret,
         domain=row.domain,
+        widget=row.widget or {},
+        paused=row.paused,
         credentials=decrypt_json(row.credentials_enc) if row.credentials_enc else {},
     )
 
