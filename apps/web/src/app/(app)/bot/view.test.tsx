@@ -17,7 +17,9 @@ vi.mock("@/lib/api/client", () => ({
 
 vi.mock("@/components/shell/session", () => ({
   useSession: () => ({
+    me: { id: "1" },
     shop: { niche: null },
+    isOwner: true,
   }),
 }));
 
@@ -46,6 +48,12 @@ describe("BotView", () => {
       if (path === "/bot-profile/versions") {
         return Promise.resolve({
           data: [],
+          response: new Response(null, { status: 200 }),
+        }) as never;
+      }
+      if (path !== "/bot-profile") {
+        return Promise.resolve({
+          data: null,
           response: new Response(null, { status: 200 }),
         }) as never;
       }

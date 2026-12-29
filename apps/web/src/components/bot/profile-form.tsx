@@ -32,6 +32,12 @@ const PRESETS = [
 
 const RULES = [
   {
+    key: "about",
+    prefix: "О магазине",
+    label: "О магазине",
+    placeholder: "Цветочная мастерская в Алматы, работаем каждый день с 9 до 21",
+  },
+  {
     key: "delivery",
     prefix: "Доставка",
     label: "Доставка",

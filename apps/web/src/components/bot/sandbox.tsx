@@ -2,14 +2,18 @@
 
 import { CircleCheck, CircleX, RotateCcw, SendHorizontal } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import useSWR, { useSWRConfig } from "swr";
 
 import { HowBotFound } from "@/components/dialogs/trace";
 import type { TraceStep } from "@/components/dialogs/trace-summary";
+import { BOT_STATE_KEY } from "@/components/shell/bot-state";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
+import { TextArea } from "@/components/ui/field";
 import { FormError } from "@/components/ui/page";
 import { api } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
+import { fullDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { tryQuestions } from "./try-questions";
@@ -121,7 +125,7 @@ export function SandboxChat({
       >
         {lines.length === 0 &&
           (stage ? (
-            <div className="my-auto flex max-w-lg flex-col items-start gap-5 py-2 sm:py-6">
+            <div className="my-auto flex max-w-lg flex-col items-start gap-5 py-2 sm:py-6 lg:mt-0">
               <div>
                 <h2 className="text-2xl sm:text-[2rem] sm:leading-tight">
                   Спросите бота, как покупатель
@@ -249,10 +253,67 @@ type Item = {
   reason: string;
   kind?: string;
 };
-type Report = { total: number; correct: number; items: Item[] };
+type Report = { total: number; correct: number; items: Item[]; checked_at?: string };
+
+const CHECK_KEY = "/sandbox/autotest";
+
+/** Ответ владельца на вопрос, где бот ошибся, становится статьёй базы знаний. */
+function Teach({ question }: { question: string }) {
+  const { mutate } = useSWRConfig();
+  const [answer, setAnswer] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [learned, setLearned] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await unwrap(
+        api.POST("/kb", { body: { title: question.slice(0, 200), text: answer.trim() } }),
+      );
+      setLearned(true);
+      void mutate(BOT_STATE_KEY);
+      void mutate((key) => typeof key === "string" && key.startsWith("/kb"));
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (learned)
+    return (
+      <p role="status" className="mt-3 font-medium">
+        Ответ в базе знаний. Проверьте бота ещё раз через минуту.
+      </p>
+    );
+  return (
+    <form onSubmit={submit} className="mt-3 flex flex-col items-start gap-2">
+      <TextArea
+        label="Как правильно ответить"
+        className="w-full"
+        rows={2}
+        maxLength={4000}
+        value={answer}
+        onChange={(event) => setAnswer(event.target.value)}
+      />
+      <FormError error={error} />
+      <Button type="submit" variant="secondary" loading={busy} disabled={!answer.trim()}>
+        Научить бота
+      </Button>
+    </form>
+  );
+}
 
 export function Autotest({ count = 20 }: { count?: number }) {
-  const [report, setReport] = useState<Report | null>(null);
+  const { mutate: mutateGlobal } = useSWRConfig();
+  const { data: report, mutate } = useSWR(
+    CHECK_KEY,
+    async () => (await unwrap(api.GET("/sandbox/autotest"))) as unknown as Report | null,
+    { revalidateOnFocus: false },
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -261,7 +322,8 @@ export function Autotest({ count = 20 }: { count?: number }) {
     setError(null);
     try {
       const result = await unwrap(api.POST("/sandbox/autotest", { body: { count } }));
-      setReport(result as unknown as Report);
+      await mutate(result as unknown as Report, { revalidate: false });
+      void mutateGlobal(BOT_STATE_KEY);
     } catch (failure) {
       setError(failure);
     } finally {
@@ -292,13 +354,16 @@ export function Autotest({ count = 20 }: { count?: number }) {
             </span>{" "}
             ответов верны
           </p>
+          {report.checked_at && (
+            <p className="text-sm text-steel">Проверка {fullDate(report.checked_at)}</p>
+          )}
           {failed.length === 0 ? (
             <Notice kind="success" className="mt-3">
-              Ошибок нет. Можно подключать каналы.
+              Ошибок нет.
             </Notice>
           ) : (
             <p className="mt-1 text-sm text-steel">
-              Добавьте недостающее в правила бота или каталог и проверьте ещё раз.
+              Откройте вопрос и напишите верный ответ. Цены и наличие правьте в каталоге.
             </p>
           )}
           <ul className="mt-4 divide-y divide-line border-y border-line">
@@ -317,6 +382,7 @@ export function Autotest({ count = 20 }: { count?: number }) {
                   <div className="pb-3 pl-6 text-sm break-words">
                     <p className="whitespace-pre-wrap">{item.answer || "Бот не ответил."}</p>
                     <p className="mt-1 text-steel">{item.reason}</p>
+                    {!item.correct && <Teach question={item.question} />}
                   </div>
                 </details>
               </li>

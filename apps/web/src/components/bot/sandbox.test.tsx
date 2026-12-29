@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { SWRConfig } from "swr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "@/lib/api/client";
@@ -8,6 +9,7 @@ import { Autotest, SandboxChat } from "./sandbox";
 
 vi.mock("@/lib/api/client", () => ({
   api: {
+    GET: vi.fn(),
     POST: vi.fn(),
   },
 }));
@@ -62,31 +64,57 @@ describe("SandboxChat", () => {
 });
 
 describe("Autotest", () => {
+  const getMock = vi.mocked(api.GET);
   const postMock = vi.mocked(api.POST);
+  const report = {
+    total: 2,
+    correct: 1,
+    items: [
+      { question: "Есть ли доставка?", answer: "Да", correct: true, reason: "Верно" },
+      { question: "Какой график?", answer: "", correct: false, reason: "Не ответил" },
+    ],
+  };
+  const ok = (data: unknown) => ({ data, response: new Response(null, { status: 200 }) }) as never;
 
   beforeEach(() => {
+    getMock.mockReset();
     postMock.mockReset();
   });
 
+  function show() {
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <Autotest count={2} />
+      </SWRConfig>,
+    );
+  }
+
   it("показывает отчёт с доступным статусом каждого вопроса", async () => {
     const user = userEvent.setup();
-    postMock.mockResolvedValue({
-      data: {
-        total: 2,
-        correct: 1,
-        items: [
-          { question: "Есть ли доставка?", answer: "Да", correct: true, reason: "Верно" },
-          { question: "Какой график?", answer: "", correct: false, reason: "Не ответил" },
-        ],
-      },
-      response: new Response(null, { status: 200 }),
-    } as never);
+    getMock.mockResolvedValue(ok(null));
+    postMock.mockResolvedValue(ok(report));
 
-    render(<Autotest count={2} />);
+    show();
     await user.click(screen.getByRole("button", { name: "Задать боту 2 вопросов" }));
 
     expect(await screen.findByText(/ответов верны/)).toBeInTheDocument();
     expect(screen.getByText(/Неверно:/)).toBeInTheDocument();
     expect(screen.getByText(/Верно:/)).toBeInTheDocument();
+  });
+
+  it("поднимает прошлый отчёт и учит бота ответу на его ошибку", async () => {
+    const user = userEvent.setup();
+    getMock.mockResolvedValue(ok({ ...report, checked_at: "2026-12-28T10:00:00Z" }));
+    postMock.mockResolvedValue(ok({ id: "1" }));
+
+    show();
+    expect(await screen.findByText(/^Проверка 28 декабря/)).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Как правильно ответить"), "С 9 до 21");
+    await user.click(screen.getByRole("button", { name: "Научить бота", hidden: true }));
+
+    expect(postMock).toHaveBeenCalledWith("/kb", {
+      body: { title: "Какой график?", text: "С 9 до 21" },
+    });
+    expect(await screen.findByText(/Ответ в базе знаний/)).toBeInTheDocument();
   });
 });
