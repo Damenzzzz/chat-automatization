@@ -45,7 +45,7 @@ function knows({ products, knowledge }: BotState): Part {
       target: { href: "/knowledge" },
       step: {
         label: "Ответить на вопросы",
-        why: `${amount(knowledge.unanswered, "вопрос", "вопроса", "вопросов")} покупателей бот передал вам. Ответьте один раз, дальше он справится сам.`,
+        why: `Покупатели спросили то, чего бот не знает: ${amount(knowledge.unanswered, "вопрос", "вопроса", "вопросов")}. Ответьте один раз, дальше он справится сам.`,
       },
     };
   if (products.without_price > 0)
