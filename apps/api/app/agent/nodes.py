@@ -1,4 +1,5 @@
 import asyncio
+import re
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -49,6 +50,20 @@ from app.mlclient import MLError, Transcript
 from app.models import Channel, Conversation, Message, Product, Tenant, Unanswered
 from app.search.lang import detect_lang
 from app.search.types import SearchML
+
+GENERIC_PRODUCT_QUESTION = re.compile(
+    r"^(?:а\s*)?(?:сколько стоит|сколько|есть ли в наличии|есть в наличии|"
+    r"есть\s+ли|в наличии|цена|стоимость)\??$",
+    re.IGNORECASE,
+)
+
+
+def page_search_query(query: str, question: str, page: dict[str, str] | None) -> str:
+    title = page.get("title", "").strip() if page else ""
+    if title and GENERIC_PRODUCT_QUESTION.fullmatch(question.strip()):
+        return f"{query} {title}".strip()
+    return query
+
 
 log = structlog.get_logger()
 
@@ -192,6 +207,7 @@ class AgentNodes:
                     content=text or None,
                     media={"items": state["media"]} if state.get("media") else None,
                     external_id=external_id,
+                    trace={"page": state["page"]} if state.get("page") else None,
                 )
                 session.add(message)
                 await session.flush()
@@ -472,7 +488,7 @@ class AgentNodes:
             "intent": result.intent,
             "complexity": result.complexity,
             "slots": slots,
-            "search_query": result.search_query or text,
+            "search_query": page_search_query(result.search_query or text, text, state.get("page")),
             "kb_query": result.kb_query if result.intent in ("product", "order") else None,
             "follow_up": result.follow_up,
             "smalltalk_shortcut": source == "shortcut",

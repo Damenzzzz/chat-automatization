@@ -2,10 +2,11 @@ import re
 import time
 from collections.abc import AsyncIterator
 from typing import Annotated, Any
+from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from redis.asyncio import Redis
 
 from app.billing.ledger import get_balance
@@ -48,6 +49,13 @@ class WidgetMessageIn(BaseModel):
     id: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")
     text: str | None = Field(default=None, max_length=2000)
     payload: str | None = Field(default=None, max_length=64)
+    page: "WidgetPage | None" = None
+
+
+class WidgetPage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    url: str = Field(max_length=500)
+    title: str = Field(max_length=200)
 
 
 def cors_headers(origin: str) -> dict[str, str]:
@@ -157,12 +165,31 @@ async def post_message(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "message_empty", headers=cors_headers(origin)
         )
+    page = clean_page(body.page.model_dump(), channel.domain) if body.page else None
+    if page:
+        messages[0].page = page
     accepted = await gateway.accept(channel, messages[0])
     return JSONResponse(
         {"accepted": accepted},
         status_code=status.HTTP_202_ACCEPTED,
         headers=cors_headers(origin),
     )
+
+
+def clean_page(page: dict[str, str] | None, domain: str | None) -> dict[str, str] | None:
+    if not page or not domain:
+        return None
+    try:
+        parts = urlsplit(page.get("url", ""))
+        host = (parts.hostname or "").lower()
+    except ValueError:
+        return None
+    bare = domain.removeprefix("www.").lower()
+    if parts.scheme not in ("http", "https") or host not in (bare, f"www.{bare}"):
+        return None
+    path = parts.path[:500]
+    safe_url = urlunsplit((parts.scheme, host, path, "", ""))[:500]
+    return {"url": safe_url, "title": page.get("title", "")[:200]}
 
 
 async def event_stream(redis: Any, key: str, last_id: str, request: Request) -> AsyncIterator[str]:
