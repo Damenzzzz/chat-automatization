@@ -74,11 +74,11 @@ def _out(profile: BotProfile) -> ProfileOut:
     )
 
 
-async def _active(session: AsyncSession) -> BotProfile | None:
+async def active_profile(session: AsyncSession) -> BotProfile | None:
     return await session.scalar(select(BotProfile).where(BotProfile.is_active))
 
 
-async def _new_version(
+async def new_profile_version(
     session: AsyncSession,
     principal: Principal,
     values: dict[str, Any],
@@ -102,7 +102,7 @@ async def _new_version(
 
 @router.get("")
 async def get_profile(principal: Member, session: TenantDb) -> ProfileOut:
-    profile = await _active(session)
+    profile = await active_profile(session)
     if profile is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "bot_profile_not_found")
     return _out(profile)
@@ -116,8 +116,8 @@ async def list_versions(principal: Member, session: TenantDb) -> list[ProfileOut
 
 @router.put("")
 async def save_profile(body: ProfileIn, principal: Member, session: TenantDb) -> ProfileOut:
-    current = await _active(session)
-    profile = await _new_version(
+    current = await active_profile(session)
+    profile = await new_profile_version(
         session, principal, body.model_dump(), current.version if current else None
     )
     return _out(profile)
@@ -128,13 +128,15 @@ async def apply_preset(body: PresetIn, principal: Member, session: TenantDb) -> 
     niche = find_niche(body.niche)
     if niche is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "niche_not_found")
-    current = await _active(session)
+    current = await active_profile(session)
     values = {
         "languages": current.languages if current else ["ru", "kk"],
         "model_policy": current.model_policy if current else {},
         **preset_values(niche, current.rules if current else None),
     }
-    profile = await _new_version(session, principal, values, current.version if current else None)
+    profile = await new_profile_version(
+        session, principal, values, current.version if current else None
+    )
     return _out(profile)
 
 
@@ -142,7 +144,7 @@ async def apply_preset(body: PresetIn, principal: Member, session: TenantDb) -> 
 async def rollback(
     principal: Member, session: TenantDb, body: RollbackIn | None = None
 ) -> ProfileOut:
-    current = await _active(session)
+    current = await active_profile(session)
     target_version = body.version if body and body.version else None
     if target_version is None:
         if current is None:
@@ -158,7 +160,7 @@ async def rollback(
     if target is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "no_previous_version")
     values = {name: getattr(target, name) for name in EDITABLE}
-    return _out(await _new_version(session, principal, values, target.version))
+    return _out(await new_profile_version(session, principal, values, target.version))
 
 
 niches_router = APIRouter(tags=["bot-profile"])

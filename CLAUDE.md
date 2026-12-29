@@ -15,6 +15,7 @@ apps/api/        FastAPI: кабинет, вебхуки каналов, ARQ-в�
   app/analytics/ периоды, метрики, группировка неотвеченных
   app/automations/ сервисы рядом с ботом: сводка, остатки, напоминания
   app/chains/    цепочки «когда случилось — сделай» между разделами
+  app/assemble/  бот по сайту: чтение страниц, черновик, применение
   migrations/    Alembic (async)
 apps/ml/         FastAPI для локальных моделей: эмбеддинги, реранкер, whisper
 apps/web/        Next.js (App Router, TS, Tailwind 4): кабинет магазина
@@ -69,6 +70,7 @@ make prod-up            # сервер: infra/docker-compose.prod.yml, пере�
 | Каналы: Telegram, WhatsApp, виджет, очередь, голос | [apps/api/app/channels/CLAUDE.md](apps/api/app/channels/CLAUDE.md) |
 | Поиск по товарам и базе знаний | [apps/api/app/search/CLAUDE.md](apps/api/app/search/CLAUDE.md) |
 | Импорт каталога и эмбеддинги | [apps/api/app/catalog/CLAUDE.md](apps/api/app/catalog/CLAUDE.md) |
+| Бот по сайту магазина: чтение, черновик, применение | [apps/api/app/assemble/CLAUDE.md](apps/api/app/assemble/CLAUDE.md) |
 | Биллинг и лимиты | [apps/api/app/billing/CLAUDE.md](apps/api/app/billing/CLAUDE.md) |
 | Аналитика | [apps/api/app/analytics/CLAUDE.md](apps/api/app/analytics/CLAUDE.md) |
 | Автоматизации и заявки | [apps/api/app/automations/CLAUDE.md](apps/api/app/automations/CLAUDE.md) |

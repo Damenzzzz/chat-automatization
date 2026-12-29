@@ -80,6 +80,18 @@ async def test_http_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
         await resolve_target(url)
 
 
+async def test_custom_schemes_and_ports() -> None:
+    async def site(url: str) -> str:
+        return (await resolve_target(url, schemes=("http", "https"), ports=(80, 443)))[1]
+
+    assert await site("http://1.1.1.1") == "1.1.1.1"
+    assert await site("https://1.1.1.1/") == "1.1.1.1"
+    with pytest.raises(UnsafeWebhookUrlError, match="webhook_url_port"):
+        await site("http://1.1.1.1:8080")
+    with pytest.raises(UnsafeWebhookUrlError, match="webhook_url_private"):
+        await site("http://10.0.0.1")
+
+
 async def test_reject_mixed_dns_answers(monkeypatch: pytest.MonkeyPatch) -> None:
     async def lookup(*args: object, **kwargs: object) -> list[tuple[object, ...]]:
         return [(2, 1, 6, "", ("1.1.1.1", 443)), (30, 1, 6, "", ("::1", 443, 0, 0))]

@@ -21,6 +21,10 @@ const CatalogImport = dynamic(
   () => import("@/components/catalog/catalog-import").then((mod) => mod.CatalogImport),
   { loading: () => <Loading label="Загружаем импорт каталога" /> },
 );
+const SiteImport = dynamic(
+  () => import("@/components/bot/site-import").then((mod) => mod.SiteImport),
+  { loading: () => <Loading label="Загружаем чтение сайта" /> },
+);
 const ProfileForm = dynamic(
   () => import("@/components/bot/profile-form").then((mod) => mod.ProfileForm),
   { loading: () => <Loading label="Загружаем настройки бота" /> },
@@ -188,14 +192,26 @@ export function SetupWizard() {
           <h1 className="text-[2rem] leading-tight sm:text-[2.5rem]">{TITLES[step - 1].title}</h1>
           <p className="mt-2 mb-7 max-w-2xl text-steel">{TITLES[step - 1].text}</p>
           {step === 1 && (
-            <BusinessForm
-              shop={shop}
-              saveLabel="Сохранить и продолжить"
-              onDone={(saved) => {
-                void mutate("/shop", saved, { revalidate: false });
-                void go(2);
-              }}
-            />
+            <>
+              <BusinessForm
+                shop={shop}
+                saveLabel="Сохранить и продолжить"
+                onDone={(saved) => {
+                  void mutate("/shop", saved, { revalidate: false });
+                  void go(2);
+                }}
+              />
+              {isOwner && (
+                <section className="mt-10 max-w-2xl border-t border-line pt-6">
+                  <h2 className="text-xl">Есть сайт? Бот прочитает его сам</h2>
+                  <p className="mt-1 mb-4 text-sm text-steel">
+                    Возьмём с сайта доставку, оплату, адрес, часы работы и товары с ценами. Вы
+                    посмотрите черновик и добавите в бота только нужное.
+                  </p>
+                  <SiteImport />
+                </section>
+              )}
+            </>
           )}
           {step === 2 && (
             <>

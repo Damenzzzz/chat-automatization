@@ -7,7 +7,7 @@ import httpx
 from PIL import Image, ImageDraw, ImageFont, ImageOps, UnidentifiedImageError
 
 from app.agent.prompt import money
-from app.integrations.transport import UnsafeWebhookUrlError, resolve_target
+from app.integrations.transport import UnsafeWebhookUrlError, pinned_request, resolve_target
 
 FONTS = Path(__file__).resolve().parent / "fonts"
 CARD_SIZE = (1080, 1350)
@@ -311,14 +311,8 @@ async def fetch_public_image(
     try:
         async with asyncio.timeout(FETCH_TIMEOUT):
             original, ip = await resolve_target(url)
-            request = httpx.Request(
-                "GET",
-                original.copy_with(host=ip),
-                headers={"Host": original.netloc.decode("ascii"), "Accept": "image/*"},
-                extensions={
-                    "sni_hostname": original.raw_host.decode("ascii").removesuffix("."),
-                    "timeout": httpx.Timeout(FETCH_TIMEOUT).as_dict(),
-                },
+            request = pinned_request(
+                "GET", original, ip, timeout=FETCH_TIMEOUT, headers={"Accept": "image/*"}
             )
             async with transport or httpx.AsyncHTTPTransport(trust_env=False) as connection:
                 response = await connection.handle_async_request(request)
