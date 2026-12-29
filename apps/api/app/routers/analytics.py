@@ -10,10 +10,11 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.analytics.grouping import Question, group_questions
 from app.analytics.overview import Metrics, collect_metrics, compare, dialogs_by_day
 from app.analytics.period import Period, PeriodError, resolve_period
+from app.analytics.questions import open_questions
 from app.auth.deps import Principal, TenantDb, require_role
 from app.core.config import get_settings
 from app.mlclient import MLClient, get_ml_client
-from app.models import Conversation, SearchLog, Unanswered
+from app.models import SearchLog, Unanswered
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
 
@@ -176,13 +177,7 @@ async def unanswered(
 ) -> UnansweredOut:
     rows = await db.execute(
         select(Unanswered.id, Unanswered.question, Unanswered.created_at)
-        .outerjoin(Conversation, Conversation.id == Unanswered.conversation_id)
-        .where(
-            Unanswered.resolved_at.is_(None),
-            Unanswered.created_at >= period.start,
-            Unanswered.created_at < period.end,
-            Conversation.sandbox.isnot(True),
-        )
+        .where(*open_questions(period.start), Unanswered.created_at < period.end)
         .order_by(Unanswered.created_at.desc())
         .limit(MAX_UNANSWERED)
     )
