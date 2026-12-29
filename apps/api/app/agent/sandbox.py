@@ -14,6 +14,7 @@ from app.db.session import tenant_session
 from app.llm import LLM, LLMError, Message
 from app.models import Conversation, Customer, KbChunk, Product
 
+DESCRIPTION_LIMIT = 200
 AUTOTEST_CONCURRENCY = 4
 
 
@@ -75,8 +76,10 @@ async def shop_facts(tenant_id: uuid.UUID, limit: int = 60) -> str:
     for p in products:
         price = money(p.price) if p.price is not None else "без цены"
         stock = "наличие не указано" if p.stock is None else f"остаток {p.stock}"
+        about = " ".join((p.description or "").split())[:DESCRIPTION_LIMIT]
         lines.append(
             f"- {p.sku or '—'} {p.name} ({p.category or 'без категории'}): {price}, {stock}"
+            + (f". {about}" if about else "")
         )
     lines.append("База знаний:")
     lines += [f"- {c.title or c.source}: {c.text}" for c in chunks]

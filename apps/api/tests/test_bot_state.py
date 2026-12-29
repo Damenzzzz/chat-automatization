@@ -73,6 +73,22 @@ async def test_state_follows_the_shop(
         "INSERT INTO unanswered (tenant_id, question) VALUES (:t, 'Есть доставка?')",
         t=owner,
     )
+    await run(
+        owner_engine,
+        "WITH c AS (INSERT INTO customers (tenant_id, channel, external_id)"
+        " VALUES (:t, 'web', 's') RETURNING id),"
+        " d AS (INSERT INTO conversations (tenant_id, customer_id, sandbox)"
+        " SELECT :t, id, true FROM c RETURNING id)"
+        " INSERT INTO unanswered (tenant_id, conversation_id, question)"
+        " SELECT :t, id, 'Вопрос из песочницы' FROM d",
+        t=owner,
+    )
+    await run(
+        owner_engine,
+        "INSERT INTO unanswered (tenant_id, question, created_at)"
+        " VALUES (:t, 'Давний вопрос', now() - interval '40 days')",
+        t=owner,
+    )
     broke = (await client.get("/bot-state")).json()
     assert broke["status"] == "no_balance"
 

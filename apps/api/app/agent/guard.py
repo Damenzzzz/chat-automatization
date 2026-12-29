@@ -33,6 +33,12 @@ BUDGET_WORDS = re.compile(
     r"|дейін|ішінде|аспайтын|қаражат",
     re.IGNORECASE,
 )
+# «Для заказа на 15 000 ₸ Kaspi Red не подойдёт»: сумма из вопроса, а не цена магазина.
+ORDER_BEFORE = re.compile(
+    r"(?:заказ|покупк)\w*\s+(?:на|в|за|стоимостью|суммой)\s+(?:сумму\s+)?$", re.IGNORECASE
+)
+ORDER_AFTER = re.compile(r"\s*(?:₸|тг|тенге|теңге)?\w*\s*(?:тапсырыс|сомаға)", re.IGNORECASE)
+MINIMUM = re.compile(r"миним|кемінде|ең аз", re.IGNORECASE)
 QUANTITY = re.compile(
     r"[x×х]\s*(?P<a>\d+)\b"
     r"|(?P<b>\d+)\s*(?:шт|штук|букет|дана|пачк|упаков|комплект|коробк|единиц|ед\.|[x×]\s)",
@@ -272,11 +278,20 @@ def allowed_amounts(
     return allowed
 
 
-def _is_allowed(amount: Amount, allowed: set[int], budget: set[int]) -> bool:
-    """Число покупателя можно повторить только как бюджет, а не как цену товара."""
-    if amount.value in allowed:
+def _about_order(amount: Amount) -> bool:
+    before, _, after = amount.sentence.partition(amount.text)
+    if MINIMUM.search(amount.sentence):
+        return False
+    return bool(ORDER_BEFORE.search(before) or ORDER_AFTER.match(after))
+
+
+def _is_allowed(amount: Amount, allowed: Allowed, sums: set[int], only_rules: bool) -> bool:
+    """Число покупателя можно повторить как бюджет или, в ответе по правилам, как сумму заказа."""
+    if amount.value in sums:
         return True
-    return amount.value in budget and bool(BUDGET_WORDS.search(amount.sentence))
+    if amount.value not in allowed.budget:
+        return False
+    return bool(BUDGET_WORDS.search(amount.sentence)) or (only_rules and _about_order(amount))
 
 
 def quantities(text: str) -> set[int]:
@@ -373,11 +388,12 @@ def check_reply(
     prices = {int(i["price"]) for i in context if i.get("type") == "product" and i.get("price")}
     counts = {n for n in quantities(reply) | numbers(customer_text) if 1 < n < MAX_COUNT}
     allowed |= {price * count for price in prices for count in counts}
+    only_rules = bool(context) and all(item.get("type") == "kb" for item in context)
     for amount in amounts(reply):
         result.amounts.append(amount.value)
         if amount.foreign:
             result.errors.append(f"сумма «{amount.text}» не в тенге: цены магазина только в ₸")
-        elif not _is_allowed(amount, allowed, sources.budget):
+        elif not _is_allowed(amount, sources, allowed, only_rules):
             result.errors.append(
                 f"сумма «{amount.text}» ({money(amount.value)}) не совпадает с ценами товаров"
                 " и правилами магазина"
