@@ -601,6 +601,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/bot-assemble": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Assemble */
+        get: operations["get_assemble_bot_assemble_get"];
+        put?: never;
+        /** Start Assemble */
+        post: operations["start_assemble_bot_assemble_post"];
+        /** Clear Assemble */
+        delete: operations["clear_assemble_bot_assemble_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bot-assemble/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply Assemble */
+        post: operations["apply_assemble_bot_assemble_apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/niches": {
         parameters: {
             query?: never;
@@ -2890,6 +2926,68 @@ export interface components {
             /** Resolved */
             resolved: number;
         };
+        /** ApplyArticle */
+        ApplyArticle: {
+            /** Title */
+            title: string;
+            /** Text */
+            text: string;
+        };
+        /** ApplyIn */
+        ApplyIn: {
+            /** About */
+            about?: string | null;
+            /** Greeting */
+            greeting?: string | null;
+            /** Rules */
+            rules?: components["schemas"]["ApplyRule"][];
+            /** Articles */
+            articles?: components["schemas"]["ApplyArticle"][];
+            /** Products */
+            products?: components["schemas"]["ApplyProduct"][];
+        };
+        /** ApplyOut */
+        ApplyOut: {
+            /** Profile Version */
+            profile_version?: number | null;
+            /**
+             * Articles Added
+             * @default 0
+             */
+            articles_added: number;
+            /**
+             * Articles Skipped
+             * @default 0
+             */
+            articles_skipped: number;
+            /**
+             * Products Added
+             * @default 0
+             */
+            products_added: number;
+            /**
+             * Products Skipped
+             * @default 0
+             */
+            products_skipped: number;
+        };
+        /** ApplyProduct */
+        ApplyProduct: {
+            /** Id */
+            id: string;
+            /** Name */
+            name?: string | null;
+        };
+        /** ApplyRule */
+        ApplyRule: {
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "delivery" | "payment" | "discounts" | "handoff";
+            /** Text */
+            text: string;
+        };
         /** AppointmentIn */
         AppointmentIn: {
             /**
@@ -3017,6 +3115,30 @@ export interface components {
              * @default false
              */
             worker_alive: boolean;
+        };
+        /** AssembleIn */
+        AssembleIn: {
+            /** Url */
+            url: string;
+        };
+        /** AssembleOut */
+        AssembleOut: {
+            /**
+             * Status
+             * @default idle
+             * @enum {string}
+             */
+            status: "idle" | "reading" | "ready" | "failed";
+            /** Url */
+            url?: string | null;
+            progress?: components["schemas"]["Progress"] | null;
+            /** Error */
+            error?: string | null;
+            draft?: components["schemas"]["Draft"] | null;
+            /** Started At */
+            started_at?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
         };
         /** AssignIn */
         AssignIn: {
@@ -4113,12 +4235,69 @@ export interface components {
             /** Resolved */
             resolved: number;
         };
+        /** Draft */
+        Draft: {
+            /** About */
+            about?: string | null;
+            /** Greeting */
+            greeting?: string | null;
+            /** Rules */
+            rules?: components["schemas"]["DraftRule"][];
+            /** Articles */
+            articles?: components["schemas"]["DraftArticle"][];
+            /** Products */
+            products?: components["schemas"]["DraftProduct"][];
+            /**
+             * Pages
+             * @default 0
+             */
+            pages: number;
+            /**
+             * Dropped
+             * @default 0
+             */
+            dropped: number;
+        };
+        /** DraftArticle */
+        DraftArticle: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Title */
+            title: string;
+            /** Text */
+            text: string;
+        };
         /** DraftOut */
         DraftOut: {
             /** Text */
             text: string;
             /** Verified */
             verified: boolean;
+        };
+        /** DraftProduct */
+        DraftProduct: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Price */
+            price?: number | null;
+            /** Description */
+            description?: string | null;
+            /** Category */
+            category?: string | null;
+        };
+        /** DraftRule */
+        DraftRule: {
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "delivery" | "payment" | "discounts" | "handoff";
+            /** Text */
+            text: string;
         };
         /** ExceptionIn */
         ExceptionIn: {
@@ -5158,6 +5337,25 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** Progress */
+        Progress: {
+            /**
+             * Stage
+             * @default queued
+             * @enum {string}
+             */
+            stage: "queued" | "pages" | "thinking";
+            /**
+             * Pages Read
+             * @default 0
+             */
+            pages_read: number;
+            /**
+             * Pages Limit
+             * @default 0
+             */
+            pages_limit: number;
         };
         /** PublishIn */
         PublishIn: {
@@ -7734,6 +7932,136 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProfileOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_assemble_bot_assemble_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssembleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_assemble_bot_assemble_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssembleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssembleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_assemble_bot_assemble_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_assemble_bot_assemble_apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplyOut"];
                 };
             };
             /** @description Validation Error */
