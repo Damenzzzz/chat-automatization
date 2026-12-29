@@ -24,11 +24,14 @@ import { COLORS, createFelt } from "./felt";
 import { makeGoods } from "./goods";
 import { buildLand } from "./land";
 import { placeOf, type Display, type Framing, type Guest, type GuestTone } from "./layout";
+import { drawsInSoftware } from "./gpu";
 import { createQuality, follow, moving, snap, type Spring } from "./motion";
 import { buildPerson, buildSeller, type Person } from "./people";
 import { buildYurt, COUNTER } from "./yurt";
 
 export type ShopScene = {
+  /** Собирает шейдеры в фоне; до этого кадров нет: первый кадр ждал бы их и замораживал страницу. */
+  prepare: () => Promise<void>;
   setGuests: (guests: Guest[]) => void;
   setHour: (hour: number) => void;
   /** `null` — пустые полки. */
@@ -102,8 +105,22 @@ function hash(id: string): number {
   return value >>> 0;
 }
 
-export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOptions): ShopScene {
+/** Отдаёт поток странице: нажатия и прокрутка проходят между частями сборки. */
+function breathe(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve));
+}
+
+/** Собирает сцену по частям, чтобы страница не замирала. `null` — сборку отменили через `signal`. */
+export async function createShopScene(
+  canvas: HTMLCanvasElement,
+  options: ShopSceneOptions,
+  signal: AbortSignal,
+): Promise<ShopScene | null> {
   const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: "low-power" });
+  if (drawsInSoftware(renderer.getContext())) {
+    renderer.dispose();
+    throw new Error("no gpu");
+  }
   renderer.toneMapping = NeutralToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
@@ -113,10 +130,19 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
   const fog = new Fog(0xffffff, 26, 84);
   scene.fog = fog;
   const camera = new PerspectiveCamera(FOV, 1, 0.5, 200);
+  await breathe();
   const felt = createFelt();
+  const cancel = () => {
+    felt.dispose();
+    renderer.dispose();
+    return null;
+  };
 
+  await breathe();
+  if (signal.aborted) return cancel();
   const land = buildLand(felt);
   scene.add(land.group);
+  await breathe();
   const yurt = buildYurt(felt);
   scene.add(yurt.group);
   const seller = buildSeller(felt);
@@ -168,6 +194,8 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
   let paused = false;
   let strolling = false;
   let visible = false;
+  let prepared = false;
+  let disposed = false;
   let lively = 0;
   let tick = 0;
   let stirring = true;
@@ -592,10 +620,15 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
   }
 
   function onVisibility() {
-    visible = onScreen && !paused && !document.hidden;
+    visible = prepared && !disposed && onScreen && !paused && !document.hidden;
     last = 0;
     invalidate();
   }
+
+  await breathe();
+  put(options.display, true);
+  await breathe();
+  if (signal.aborted) return cancel();
 
   const watcher = new IntersectionObserver(([entry]) => {
     onScreen = entry.isIntersecting;
@@ -614,12 +647,19 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
   document.documentElement.addEventListener("pointerleave", onLeave);
   canvas.style.cursor = "grab";
 
-  put(options.display, true);
   paintHour();
   aim();
   resize();
 
   return {
+    async prepare() {
+      try {
+        await renderer.compileAsync(scene, camera);
+      } finally {
+        prepared = true;
+        onVisibility();
+      }
+    },
     setGuests(guests) {
       const first = actors.size === 0;
       const seen = new Set(guests.map((guest) => guest.id));
@@ -683,6 +723,7 @@ export function createShopScene(canvas: HTMLCanvasElement, options: ShopSceneOpt
     nudge: turnBy,
     dispose() {
       if (handle) cancelAnimationFrame(handle);
+      disposed = true;
       visible = false;
       watcher.disconnect();
       sizer.disconnect();

@@ -92,41 +92,54 @@ export function ShopSceneView({
     const element = canvas.current;
     if (!element || !canDraw()) return;
     if (unpark(scene)) return () => park(scene);
-    let cancelled = false;
+    const build = new AbortController();
     import("./shop-scene")
-      .then(({ createShopScene }) => {
-        if (cancelled) return;
+      .then(async ({ createShopScene }) => {
+        if (build.signal.aborted) return;
         const start = latest.current;
-        const created = createShopScene(element, {
-          hour: start.hour,
-          display: start.display,
-          seller: start.seller,
-          reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-          labels: () => labels.current,
-          onHover: (id, x, y) => setHover(id ? { id, x, y } : null),
-          onSelect: (id) => {
-            const pick = latest.current.onPick;
-            if (!pick) return setSelectedId(id);
-            const guest = latest.current.guests.find((item) => item.id === id);
-            if (guest) pick(guest);
+        const created = await createShopScene(
+          element,
+          {
+            hour: start.hour,
+            display: start.display,
+            seller: start.seller,
+            reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+            labels: () => labels.current,
+            onHover: (id, x, y) => setHover(id ? { id, x, y } : null),
+            onSelect: (id) => {
+              const pick = latest.current.onPick;
+              if (!pick) return setSelectedId(id);
+              const guest = latest.current.guests.find((item) => item.id === id);
+              if (guest) pick(guest);
+            },
+            onLight: (light) => {
+              root.current?.style.setProperty("--zenith", css(light.zenith));
+              root.current?.style.setProperty("--horizon", css(light.horizon));
+            },
           },
-          onLight: (light) => {
-            root.current?.style.setProperty("--zenith", css(light.zenith));
-            root.current?.style.setProperty("--horizon", css(light.horizon));
-          },
-        });
-        if (start.framing) created.setFraming(start.framing);
-        created.setGuests(start.guests);
-        created.setPaused(start.paused);
+          build.signal,
+        );
+        if (!created) return;
+        // Пока сцена собиралась, данные могли прийти новые.
+        const now = latest.current;
+        if (now.framing) created.setFraming(now.framing);
+        if (now.display !== start.display) created.setDisplay(now.display);
+        created.setHour(now.hour);
+        created.setSeller(now.seller);
+        created.setGuests(now.guests);
+        created.setPaused(now.paused);
         scene.current = created;
+        await created.prepare();
+        // Не `build.signal`: ушли и вернулись, пока сцена готовилась, — она та же и её пора показать.
+        if (scene.current !== created) return;
         setReady(true);
-        start.onReady?.();
+        latest.current.onReady?.();
       })
       .catch(() => {
-        if (!cancelled) setBroken(true);
+        if (!build.signal.aborted) setBroken(true);
       });
     return () => {
-      cancelled = true;
+      build.abort();
       park(scene);
     };
   }, []);
