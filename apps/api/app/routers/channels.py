@@ -18,7 +18,7 @@ from app.channels.registry import get_adapters
 from app.channels.store import load_channel
 from app.channels.telegram import TOKEN, TelegramAdapter
 from app.channels.types import ChannelAdapter, ChannelError
-from app.channels.widget import WidgetSettings
+from app.channels.widget import WidgetConfig, WidgetSettings, widget_config
 from app.core.config import get_settings
 from app.core.crypto import CryptoError, decrypt_json, encrypt_json
 from app.models import Channel
@@ -258,6 +258,15 @@ async def update_channel(
         row.widget = {**row.widget, **body.widget.model_dump(exclude_unset=True)}
     await db.flush()
     return channel_out(row)
+
+
+@router.get("/{channel_id}/look")
+async def default_look(channel_id: uuid.UUID, principal: Owner, db: TenantDb) -> WidgetConfig:
+    """Как чат выглядит без настроек: подсказки и предпросмотр в кабинете."""
+    row = await db.get(Channel, channel_id)
+    if row is None or row.type != "web" or row.status == "disabled":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "channel_not_found")
+    return await widget_config(db, principal.tenant_id, {}, paused=row.paused)
 
 
 @router.delete("/{channel_id}", status_code=status.HTTP_204_NO_CONTENT)

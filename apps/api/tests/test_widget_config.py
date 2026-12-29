@@ -140,6 +140,18 @@ async def test_look_is_only_for_own_site(
     assert (await client.patch(f"/channels/{site[0]}", json=body)).status_code == 404
 
 
+async def test_owner_sees_default_look(
+    client: AsyncClient, site: tuple[str, str], owner_engine: AsyncEngine, sender: FakeSender
+) -> None:
+    channel, _ = site
+    await client.patch(f"/channels/{channel}", json={"widget": {"title": "Другое имя"}})
+    look = (await client.get(f"/channels/{channel}/look")).json()
+    assert look["title"] == "Тестовый магазин"
+    _, _, stranger = await create_user(owner_engine)
+    await login(client, sender, stranger)
+    assert (await client.get(f"/channels/{channel}/look")).status_code == 404
+
+
 async def test_paused_shop_is_offline_for_customers(
     client: AsyncClient, site: tuple[str, str], owner: uuid.UUID, owner_engine: AsyncEngine
 ) -> None:
