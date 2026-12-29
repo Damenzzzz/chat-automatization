@@ -4,11 +4,13 @@ import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { FestiveLayer } from "@/components/festive/festive-shell";
+import { isDark } from "@/components/scene/daylight";
 import type { ShopGuest } from "@/components/scene/guests";
 import type { Framing } from "@/components/scene/layout";
 import { ShopSceneView } from "@/components/scene/shop-scene-view";
 import { buttonVariants } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { StillYurt } from "@/components/ui/yurt";
 import { cn } from "@/lib/utils";
 
 import {
@@ -225,7 +227,7 @@ export function DayTrack({ standalone, demo }: { standalone: boolean; demo: Reac
           onPick={(guest: ShopGuest) => setAsking(guest.note)}
           label="Лавка-юрта магазина с покупателями. Стрелки поворачивают юрту, нажатие на покупателя открывает чат с его вопросом."
           className="size-full"
-          fallback={<div className="size-full" style={{ background: skyCss(current.hour) }} />}
+          fallback={<StillYurt night={isDark(current.hour)} sky={skyCss(current.hour)} />}
         />
         <FestiveLayer />
         <i data-flow-scene-dim aria-hidden className="stage-dim" />
