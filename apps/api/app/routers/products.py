@@ -11,10 +11,12 @@ from sqlalchemy.exc import IntegrityError
 
 from app.auth.deps import Principal, TenantDb, require_role
 from app.catalog.normalize import clean_sku, clean_text, content_hash, name_hash, sku_norm
+from app.chains.events import emit
+from app.chains.waits import add_wait
 from app.core.queue import Queue, enqueue_reindex, get_queue
 from app.core.ratelimit import limit
 from app.core.redis import get_redis
-from app.models import Product
+from app.models import Conversation, Customer, Product, ProductWait
 from app.routers.leads import csv_cell
 
 router = APIRouter(prefix="/products", tags=["catalog"])
@@ -46,6 +48,7 @@ class CatalogProduct(BaseModel):
 class ProductList(BaseModel):
     total: int
     items: list[CatalogProduct]
+    waiting: dict[str, int] = Field(default_factory=dict)
 
 
 class ProductCreate(BaseModel):
@@ -91,6 +94,10 @@ COLUMNS = (
     (Product.embedding.is_not(None) & Product.embedding_stale.is_(False)).label("indexed"),
     Product.updated_at,
 )
+
+
+def back_in_stock(old: int | None, new: int | None) -> bool:
+    return old == 0 and new is not None and new > 0
 
 
 def _clean_name(value: str | None) -> str:
@@ -155,9 +162,16 @@ async def list_products(
         .limit(limit)
         .offset(offset)
     )
+    items = [CatalogProduct.model_validate(r, from_attributes=True) for r in rows]
+    counts = await db.execute(
+        select(ProductWait.product_id, func.count())
+        .where(ProductWait.product_id.in_([i.id for i in items]), ProductWait.status == "active")
+        .group_by(ProductWait.product_id)
+    )
     return ProductList(
         total=total or 0,
-        items=[CatalogProduct.model_validate(r, from_attributes=True) for r in rows],
+        items=items,
+        waiting={str(product_id): count for product_id, count in counts},
     )
 
 
@@ -233,6 +247,7 @@ async def create_product(
     _mark_for_reindex(product)
     db.add(product)
     await _flush_product(db)
+    emit(db, "product.created", product)
     background.add_task(enqueue_reindex, queue, principal.tenant_id, deduplicate=False)
     return await _read_product(db, product.id)
 
@@ -265,12 +280,95 @@ async def update_product(
     text_changed = any(
         getattr(product, field) != changes[field] for field in TEXT_FIELDS & changes.keys()
     )
+    old_stock = product.stock
     for field, value in changes.items():
         setattr(product, field, value)
     product.updated_at = datetime.now(UTC)
     if text_changed:
         _mark_for_reindex(product)
     await _flush_product(db)
+    if back_in_stock(old_stock, product.stock):
+        emit(db, "product.back_in_stock", product, {"stock": product.stock})
     if text_changed:
         background.add_task(enqueue_reindex, queue, principal.tenant_id, deduplicate=False)
     return await _read_product(db, product_id)
+
+
+class WaitCustomer(BaseModel):
+    id: uuid.UUID
+    name: str | None
+    channel: str
+
+
+class WaitOut(BaseModel):
+    id: uuid.UUID
+    product_id: uuid.UUID
+    customer: WaitCustomer
+    status: str
+    created_at: datetime
+    notified_at: datetime | None
+
+
+class WaitIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    customer_id: uuid.UUID
+
+
+async def _wait_rows(db: TenantDb, *where: ColumnElement[bool]) -> list[WaitOut]:
+    rows = await db.execute(
+        select(ProductWait, Customer.name, Customer.channel)
+        .join(Customer, Customer.id == ProductWait.customer_id)
+        .where(*where)
+        .order_by(ProductWait.created_at.desc(), ProductWait.id)
+        .limit(200)
+    )
+    return [
+        WaitOut(
+            id=wait.id,
+            product_id=wait.product_id,
+            customer=WaitCustomer(id=wait.customer_id, name=name, channel=channel),
+            status=wait.status,
+            created_at=wait.created_at,
+            notified_at=wait.notified_at,
+        )
+        for wait, name, channel in rows
+    ]
+
+
+@router.get("/{product_id}/waits")
+async def list_waits(product_id: uuid.UUID, principal: Member, db: TenantDb) -> list[WaitOut]:
+    if await db.get(Product, product_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found")
+    return await _wait_rows(db, ProductWait.product_id == product_id)
+
+
+@router.post("/{product_id}/waits", status_code=status.HTTP_201_CREATED)
+async def create_wait(
+    product_id: uuid.UUID, body: WaitIn, principal: Member, db: TenantDb
+) -> WaitOut:
+    if await db.get(Product, product_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found")
+    conversation_id = await db.scalar(
+        select(Conversation.id)
+        .where(Conversation.customer_id == body.customer_id, Conversation.sandbox.is_(False))
+        .order_by(Conversation.last_message_at.desc().nulls_last(), Conversation.created_at.desc())
+        .limit(1)
+    )
+    if conversation_id is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "customer_not_found")
+    wait = await add_wait(db, principal.tenant_id, product_id, body.customer_id, conversation_id)
+    if wait is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "already_waiting")
+    return (await _wait_rows(db, ProductWait.id == wait))[0]
+
+
+@router.delete("/waits/{wait_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def cancel_wait(wait_id: uuid.UUID, principal: Member, db: TenantDb) -> Response:
+    wait = await db.get(ProductWait, wait_id, with_for_update=True)
+    if wait is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "wait_not_found")
+    if wait.status == "active":
+        wait.status = "cancelled"
+        wait.updated_at = datetime.now(UTC)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

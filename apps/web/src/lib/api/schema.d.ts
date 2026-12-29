@@ -1840,6 +1840,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/chains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Chains */
+        get: operations["list_chains_chains_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chains/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Chain */
+        put: operations["update_chain_chains__kind__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chains/steps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Steps */
+        get: operations["list_steps_chains_steps_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chains/steps/{step_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve Step */
+        post: operations["approve_step_chains_steps__step_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chains/steps/{step_id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dismiss Step */
+        post: operations["dismiss_step_chains_steps__step_id__dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenders/profile": {
         parameters: {
             query?: never;
@@ -2332,6 +2417,41 @@ export interface paths {
         head?: never;
         /** Update Product */
         patch: operations["update_product_products__product_id__patch"];
+        trace?: never;
+    };
+    "/products/{product_id}/waits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Waits */
+        get: operations["list_waits_products__product_id__waits_get"];
+        put?: never;
+        /** Create Wait */
+        post: operations["create_wait_products__product_id__waits_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/products/waits/{wait_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Cancel Wait */
+        delete: operations["cancel_wait_products_waits__wait_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/kb": {
@@ -2879,6 +2999,11 @@ export interface components {
             /** Customer Phone */
             customer_phone?: string | null;
         };
+        /** ApproveIn */
+        ApproveIn: {
+            /** Text */
+            text?: string | null;
+        };
         /** ArqStatus */
         ArqStatus: {
             /** Ok */
@@ -3412,6 +3537,49 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** ChainIn */
+        ChainIn: {
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Settings */
+            settings?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ChainOut */
+        ChainOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "back_in_stock" | "freed_slot" | "after_purchase" | "after_visit" | "no_show" | "new_product" | "tender_won" | "slow_lead" | "question_repeat";
+            /** Title */
+            title: string;
+            /** When */
+            when: string;
+            /** Then */
+            then: string[];
+            /** Enabled */
+            enabled: boolean;
+            /** Settings */
+            settings: {
+                [key: string]: unknown;
+            };
+            /** Defaults */
+            defaults: {
+                [key: string]: unknown;
+            };
+            /** Missing */
+            missing: components["schemas"]["Missing"][];
+            stats: components["schemas"]["ChainStats"];
+        };
+        /** ChainStats */
+        ChainStats: {
+            /** Done 30D */
+            done_30d: number;
+            /** Waiting */
+            waiting: number;
         };
         /** ChannelIn */
         ChannelIn: {
@@ -4583,6 +4751,15 @@ export interface components {
             /** Leads Done */
             leads_done: number;
         };
+        /** Missing */
+        Missing: {
+            /** Code */
+            code: string;
+            /** Text */
+            text: string;
+            /** Href */
+            href: string;
+        };
         /** ModelPriceIn */
         "ModelPriceIn-Input": {
             /** Input Per M */
@@ -4883,6 +5060,10 @@ export interface components {
             total: number;
             /** Items */
             items: components["schemas"]["CatalogProduct"][];
+            /** Waiting */
+            waiting?: {
+                [key: string]: number;
+            };
         };
         /** ProductOut */
         ProductOut: {
@@ -5274,6 +5455,67 @@ export interface components {
             hours: components["schemas"]["HoursIn"][];
             /** Exceptions */
             exceptions: components["schemas"]["ExceptionOut"][];
+        };
+        /** StepCustomer */
+        StepCustomer: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string | null;
+        };
+        /** StepLink */
+        StepLink: {
+            /** Type */
+            type: string;
+            /** Id */
+            id: string | null;
+            /** Href */
+            href: string;
+        };
+        /** StepList */
+        StepList: {
+            /** Items */
+            items: components["schemas"]["StepOut"][];
+            /** Total */
+            total: number;
+        };
+        /** StepOut */
+        StepOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Chain
+             * @enum {string}
+             */
+            chain: "back_in_stock" | "freed_slot" | "after_purchase" | "after_visit" | "no_show" | "new_product" | "tender_won" | "slow_lead" | "question_repeat";
+            /** Title */
+            title: string;
+            /** Summary */
+            summary: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "scheduled" | "needs_owner" | "done" | "skipped" | "failed" | "dismissed";
+            /** Reason */
+            reason: string | null;
+            /**
+             * Due At
+             * Format: date-time
+             */
+            due_at: string;
+            /** Done At */
+            done_at: string | null;
+            customer: components["schemas"]["StepCustomer"] | null;
+            link: components["schemas"]["StepLink"] | null;
+            /** Message */
+            message: string | null;
         };
         /** StockSettings */
         StockSettings: {
@@ -6140,6 +6382,49 @@ export interface components {
             status: string;
             /** Lead Id */
             lead_id: string | null;
+        };
+        /** WaitCustomer */
+        WaitCustomer: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string | null;
+            /** Channel */
+            channel: string;
+        };
+        /** WaitIn */
+        WaitIn: {
+            /**
+             * Customer Id
+             * Format: uuid
+             */
+            customer_id: string;
+        };
+        /** WaitOut */
+        WaitOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Product Id
+             * Format: uuid
+             */
+            product_id: string;
+            customer: components["schemas"]["WaitCustomer"];
+            /** Status */
+            status: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Notified At */
+            notified_at: string | null;
         };
         /** WebIn */
         WebIn: {
@@ -10426,6 +10711,180 @@ export interface operations {
             };
         };
     };
+    list_chains_chains_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_chain_chains__kind__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "back_in_stock" | "freed_slot" | "after_purchase" | "after_visit" | "no_show" | "new_product" | "tender_won" | "slow_lead" | "question_repeat";
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChainIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_steps_chains_steps_get: {
+        parameters: {
+            query?: {
+                status?: ("scheduled" | "needs_owner" | "done" | "skipped" | "failed" | "dismissed") | null;
+                chain?: ("back_in_stock" | "freed_slot" | "after_purchase" | "after_visit" | "no_show" | "new_product" | "tender_won" | "slow_lead" | "question_repeat") | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_step_chains_steps__step_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                step_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ApproveIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_step_chains_steps__step_id__dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                step_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_profile_tenders_profile_get: {
         parameters: {
             query?: never;
@@ -11869,6 +12328,107 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CatalogProduct"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_waits_products__product_id__waits_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_wait_products__product_id__waits_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WaitIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_wait_products_waits__wait_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                wait_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

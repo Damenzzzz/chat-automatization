@@ -13,6 +13,9 @@ from app.automations.runner import purge_runs, run_due
 from app.billing.alerts import NOTIFY_OWNER, send_owner_message
 from app.catalog.ingest import run_ingest
 from app.catalog.reindex import reindex_tenant, tenants_needing_reindex
+from app.chains.engine import process_tenant, purge_events
+from app.chains.engine import run_due as run_due_chains
+from app.chains.events import PROCESS_CHAINS
 from app.channels.gateway import FLUSH, seq_key
 from app.channels.idle import (
     purge_search_log,
@@ -49,6 +52,7 @@ log = structlog.get_logger()
 
 FLUSH_MAX_TRIES = 3
 STALE_BUFFER_SECONDS = 90
+EVENTS_KEEP_DAYS = 90
 
 
 async def ping(ctx: dict[str, Any]) -> str:
@@ -151,14 +155,39 @@ async def housekeeping(ctx: dict[str, Any]) -> dict[str, int]:
         await checkpointer.adelete_thread(str(conversation_id))
     purged = await purge_search_log(_settings.search_log_keep_days)
     runs = await purge_runs(_settings.search_log_keep_days)
-    log.info("housekeeping.done", retired=len(retired), search_log=purged, automation_runs=runs)
-    return {"retired": len(retired), "search_log": purged, "automation_runs": runs}
+    events = await purge_events(EVENTS_KEEP_DAYS)
+    log.info(
+        "housekeeping.done",
+        retired=len(retired),
+        search_log=purged,
+        automation_runs=runs,
+        shop_events=events,
+    )
+    return {
+        "retired": len(retired),
+        "search_log": purged,
+        "automation_runs": runs,
+        "shop_events": events,
+    }
 
 
 async def run_automations(ctx: dict[str, Any]) -> int:
     agent: Agent = ctx["agent"]
     deps = Deps(get_redis(), get_adapters(), Outbound(get_adapters()), agent.remember_manager_reply)
     return await run_due(deps)
+
+
+def automation_deps(ctx: dict[str, Any]) -> Deps:
+    agent: Agent = ctx["agent"]
+    return Deps(get_redis(), get_adapters(), Outbound(get_adapters()), agent.remember_manager_reply)
+
+
+async def process_chains(ctx: dict[str, Any], tenant_id: str) -> int:
+    return await process_tenant(uuid.UUID(tenant_id), automation_deps(ctx))
+
+
+async def run_chains(ctx: dict[str, Any]) -> int:
+    return await run_due_chains(automation_deps(ctx))
 
 
 async def send_campaign(ctx: dict[str, Any], tenant_id: str, campaign_id: str) -> str:
@@ -218,6 +247,7 @@ class WorkerSettings:
         func(reindex_embeddings, name=REINDEX, keep_result=0),
         func(send_campaign, name=SEND_CAMPAIGN, keep_result=0),
         func(publish_post, name=PUBLISH_POST, keep_result=0),
+        func(process_chains, name=PROCESS_CHAINS, keep_result=0),
     ]
     cron_jobs: ClassVar[list[Any]] = [
         cron(reindex_all, minute=set(range(0, 60, 10)), run_at_startup=True),
@@ -226,6 +256,7 @@ class WorkerSettings:
         cron(run_automations, minute=set(range(7, 60, 10))),
         cron(resume_campaigns, minute=set(range(3, 60, 10))),
         cron(due_posts, minute=set(range(60))),
+        cron(run_chains, minute=set(range(60))),
         cron(housekeeping, hour={22}, minute={30}),
     ]
     job_timeout = 1800

@@ -14,7 +14,7 @@ from app.agent.booking import BOOKING_TOOLS
 from app.agent.graph import MAX_RETRIES, MAX_TOOL_HOPS
 from app.agent.guard import NO_TERMS, check_reply, promises_manager
 from app.agent.llmcall import call_llm
-from app.agent.prompt import load_profile
+from app.agent.prompt import ShopProfile, load_profile
 from app.agent.respond import (
     FALLBACK,
     ai_message,
@@ -24,7 +24,7 @@ from app.agent.respond import (
 )
 from app.agent.session import new_session
 from app.agent.state import ChatState, step
-from app.agent.tools import TOOLS, ToolBox, merge_context, product_item
+from app.agent.tools import TOOLS, WAIT_TOOL, ToolBox, merge_context, product_item
 from app.agent.understand import (
     MAX_INPUT_CHARS,
     SMALLTALK_SHORTCUT,
@@ -37,13 +37,14 @@ from app.agent.understand import (
 from app.billing.alerts import NOTIFY_OWNER, balance_alert
 from app.billing.ledger import charge_reply, estimated_reply_price, get_balance, reply_cost
 from app.catalog.hotwords import catalog_hotwords
+from app.chains.events import note_unanswered
 from app.channels.outgoing import mentioned_products, product_card
 from app.channels.types import ChannelError, Media, OutgoingMessage, ProductCard
 from app.core.config import get_settings
 from app.core.poke import poke
 from app.core.queue import Queue
 from app.db.session import tenant_session
-from app.llm import LLM, LLMError, ToolCall
+from app.llm import LLM, LLMError, Tool, ToolCall
 from app.mlclient import MLError, Transcript
 from app.models import Channel, Conversation, Message, Product, Tenant, Unanswered
 from app.search.lang import detect_lang
@@ -65,6 +66,11 @@ PAUSE_REASONS = {
     "no_balance": "баланс магазина закончился",
     "rate_limit": "покупатель превысил лимит ответов бота в час",
 }
+
+
+def tools_for(profile: ShopProfile) -> list[Tool]:
+    tools = TOOLS + BOOKING_TOOLS if profile.booking else list(TOOLS)
+    return [*tools, WAIT_TOOL] if profile.waits else tools
 
 
 class AgentML(SearchML, Protocol):
@@ -630,7 +636,7 @@ class AgentNodes:
                 "respond",
                 model,
                 prompt,
-                tools=(TOOLS + BOOKING_TOOLS if profile.booking else TOOLS)
+                tools=tools_for(profile)
                 if hops < MAX_TOOL_HOPS and not state.get("smalltalk_shortcut")
                 else None,
                 thinking=thinking,
@@ -900,14 +906,15 @@ class AgentNodes:
                     .values(trace={"delivery": "done", "answered": not state.get("send_failed")})
                 )
             if unanswered:
-                session.add(
-                    Unanswered(
-                        tenant_id=self.tenant(state),
-                        conversation_id=conversation_id,
-                        question=last_human(state),
-                        answer=reply,
-                    )
+                question = Unanswered(
+                    tenant_id=self.tenant(state),
+                    conversation_id=conversation_id,
+                    question=last_human(state),
+                    answer=reply,
                 )
+                session.add(question)
+                if not state.get("sandbox"):
+                    await note_unanswered(session, question)
         if not state.get("sandbox"):
             await poke(state["tenant_id"])
         if alert:

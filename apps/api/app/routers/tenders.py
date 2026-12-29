@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.deps import Principal, TenantDb, require_role
 from app.automations.registry import SERVICES
 from app.automations.runner import ensure_row
+from app.chains.events import emit
 from app.core.ratelimit import limit
 from app.core.redis import get_redis
 from app.db.session import tenant_session
@@ -549,10 +550,13 @@ async def update_tender(
         changes["checklist"] = [item.model_dump(mode="json") for item in items]
     if "loss_reason" in changes:
         changes["loss_reason"] = " ".join((changes["loss_reason"] or "").split()) or None
+    won = changes.get("stage") == "won" and tender.stage != "won"
     if changes.get("stage") and changes["stage"] != tender.stage:
         changes["decided_at"] = datetime.now(UTC) if changes["stage"] in DECIDED else None
     for key, value in changes.items():
         setattr(tender, key, value)
+    if won:
+        emit(db, "tender.won", tender, {"amount_kzt": tender.result_amount_kzt})
     return await detail(db, tender)
 
 

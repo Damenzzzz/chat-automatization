@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.chains.waits import waits_enabled
 from app.core.config import get_settings
 from app.models import BookingSettings, BotProfile, Tenant
 from app.niches import find_niche
@@ -30,6 +31,7 @@ class ShopProfile:
     languages: tuple[str, ...] = ("ru", "kk")
     version: int | None = None
     booking: bool = False
+    waits: bool = False
 
     @property
     def service(self) -> bool:
@@ -47,6 +49,7 @@ async def load_profile(session: AsyncSession, tenant_id: uuid.UUID) -> ShopProfi
         niche=tenant.niche if tenant else None,
         city=tenant.city if tenant else None,
         booking=bool(await session.scalar(select(BookingSettings.enabled))),
+        waits=await waits_enabled(session),
     )
     if profile is None:
         return base

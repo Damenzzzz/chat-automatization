@@ -9,8 +9,7 @@ from sqlalchemy import func, select
 
 from app.analytics.period import shop_timezone
 from app.automations.base import Context, Outcome, Preview, PreviewItem, Service, plural
-from app.channels.types import ChannelError, OutgoingMessage
-from app.core.poke import poke
+from app.automations.outreach import send_text
 from app.marketing.audience import SkipReason, evaluate_skip_reason
 from app.marketing.sender import is_quiet_hours
 from app.models import Appointment, Channel, Conversation, Customer, Message, Staff, Tenant
@@ -189,40 +188,23 @@ class BookingReminders(Service[BookingReminderSettings]):
 
     async def deliver(self, ctx: Context, due: Due, zone: ZoneInfo) -> str:
         appointment, conversation = due.appointment, due.conversation
-        key = SENT_KEY.format(due.kind, appointment.id)
-        if not await ctx.deps.redis.set(key, "1", nx=True, ex=KEEP_SECONDS):
-            return "skipped"
-        body = reminder_text(due, ctx.now, zone)
-        assert conversation.channel_id is not None  # noqa: S101
-        try:
-            await ctx.deps.outbound.send(
-                conversation.channel_id, due.customer.external_id, OutgoingMessage(text=body)
-            )
-        except ChannelError as exc:
-            await ctx.deps.redis.delete(key)
-            log.warning(
-                "booking.reminder_failed", appointment_id=str(appointment.id), error=str(exc)
-            )
-            return "failed"
-        if due.kind == "soon":
-            appointment.reminded_soon_at = ctx.now
-        else:
-            appointment.reminded_day_at = ctx.now
-        ctx.session.add(
-            Message(
-                tenant_id=ctx.tenant_id,
-                conversation_id=conversation.id,
-                role="bot",
-                content=body,
-                trace={"steps": [{"node": "booking_reminder", "kind": due.kind}]},
-            )
+        sent = await send_text(
+            ctx.session,
+            ctx.deps,
+            conversation,
+            due.customer.external_id,
+            reminder_text(due, ctx.now, zone),
+            key=SENT_KEY.format(due.kind, appointment.id),
+            keep_seconds=KEEP_SECONDS,
+            now=ctx.now,
+            trace_step={"node": "booking_reminder", "kind": due.kind},
+            log_event="booking.reminder_failed",
         )
-        conversation.last_message_at = ctx.now
-        await ctx.session.flush()
-        try:
-            await poke(ctx.tenant_id)
-            if ctx.deps.remember is not None:
-                await ctx.deps.remember(conversation.id, body)
-        except Exception:
-            log.exception("booking.reminder_after_send_failed", appointment_id=str(appointment.id))
-        return "sent"
+        if sent == "duplicate":
+            return "skipped"
+        if sent == "sent":
+            if due.kind == "soon":
+                appointment.reminded_soon_at = ctx.now
+            else:
+                appointment.reminded_day_at = ctx.now
+        return sent

@@ -21,6 +21,7 @@ from app.catalog.normalize import (
     sku_norm,
 )
 from app.catalog.reader import FILE_ERRORS, FileFormatError, Row, is_empty, open_table
+from app.chains.events import emit
 from app.core.config import get_settings
 from app.core.storage import Storage
 from app.db.session import tenant_session
@@ -217,24 +218,29 @@ async def _flush(
         for row in batch:
             product = existing.get(row.key)
             if product is None:
-                session.add(
-                    Product(
-                        tenant_id=tenant_id,
-                        source_id=source_id,
-                        sku=row.sku,
-                        name=row.name,
-                        name_hash=row.name_hash,
-                        description=row.description,
-                        category=row.category,
-                        attributes=row.attributes,
-                        price=row.price,
-                        stock=row.stock,
-                        images=row.images,
-                        content_hash=row.content_hash,
-                    )
+                product = Product(
+                    id=uuid.uuid4(),
+                    tenant_id=tenant_id,
+                    source_id=source_id,
+                    sku=row.sku,
+                    name=row.name,
+                    name_hash=row.name_hash,
+                    description=row.description,
+                    category=row.category,
+                    attributes=row.attributes,
+                    price=row.price,
+                    stock=row.stock,
+                    images=row.images,
+                    content_hash=row.content_hash,
                 )
+                session.add(product)
+                emit(session, "product.created", product, {"job_id": str(job_id)})
                 progress.stats.created += 1
-            elif _apply(product, row, source_id):
+                continue
+            old_stock = product.stock
+            if _apply(product, row, source_id):
+                if old_stock == 0 and (product.stock or 0) > 0:
+                    emit(session, "product.back_in_stock", product, {"stock": product.stock})
                 progress.stats.updated += 1
             else:
                 progress.stats.unchanged += 1

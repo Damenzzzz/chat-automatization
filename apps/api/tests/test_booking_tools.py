@@ -14,6 +14,7 @@ from app.llm import LLMResponse, ToolCall, Usage
 from app.llm.fake import FakeLLM
 from tests.agent_helpers import make_agent, make_conversation
 from tests.booking_helpers import enable_booking, freeze, make_staff, product_id
+from tests.chain_helpers import event_kinds, shop_events
 from tests.conftest import RecordingQueue
 from tests.fake_ml import FakeML, make_shop
 
@@ -133,6 +134,7 @@ async def test_book_creates_appointment_and_lead(
     again = await box.book_appointment("Стрижка женская", TOMORROW, "15:00", "+77011234567")
     assert again.result["note"] == "эта запись уже оформлена"
     assert await count(owner_engine, "appointments", salon) == 1
+    assert await event_kinds(owner_engine, salon) == ["lead.created"]
 
 
 async def test_time_outside_hours_or_too_soon_is_refused(
@@ -236,6 +238,13 @@ async def test_cancel_and_move_own_appointment(salon: uuid.UUID, owner_engine: A
     assert "нет предстоящих" in (await box.cancel_appointment()).result["error"]
     events = [job[1][1] for job in queue.jobs if job[0] == NOTIFY]
     assert events == ["booking.created", "booking.moved", "booking.cancelled"]
+    rows = await shop_events(owner_engine, salon)
+    assert [r.kind for r in rows if r.subject_type == "appointment"] == [
+        "visit.moved",
+        "visit.cancelled",
+    ]
+    moved_from = next(r.data for r in rows if r.kind == "visit.moved")
+    assert moved_from["starts_at"] == "2026-12-23T10:00:00+00:00"
 
 
 async def test_sandbox_shows_booking_without_saving(
@@ -250,6 +259,7 @@ async def test_sandbox_shows_booking_without_saving(
     assert await count(owner_engine, "appointments", salon) == 0
     assert await count(owner_engine, "leads", salon) == 0
     assert queue.jobs == []
+    assert await count(owner_engine, "shop_events", salon) == 0
 
 
 def test_staff_texts_for_booking_events() -> None:
