@@ -10,6 +10,7 @@ import { useNeedsOwner } from "@/components/chains/use-steps";
 import { CHANNEL_NAMES, customerName } from "@/components/dialogs/labels";
 import { NextStepButton } from "@/components/leads/lead-fields";
 import { useLeadEdit, type LeadRow } from "@/components/leads/use-lead";
+import { useBotState } from "@/components/shell/bot-state";
 import { useSession } from "@/components/shell/session";
 import { deadlineDate, timeLeft } from "@/components/tenders/tender-math";
 import { buttonVariants } from "@/components/ui/button";
@@ -187,12 +188,12 @@ export function Queue({ range }: { range: Range }) {
   const unanswered = useSWR(`/analytics/unanswered?${range.date_from}&${range.date_to}`, () =>
     unwrap(api.GET("/analytics/unanswered", { params: { query: range } })),
   );
-  const balance = useSWR(isOwner ? "/balance" : null, () => unwrap(api.GET("/balance")));
+  const bot = useBotState();
   const chainSteps = useNeedsOwner();
 
   if (!waiting.data && waiting.isLoading) return <Loading className="px-4 sm:px-5" />;
 
-  const sources = [waiting, chainSteps, leads, due, tenders, unanswered, balance];
+  const sources = [waiting, chainSteps, leads, due, tenders, unanswered, bot];
   const firstError = sources.find((source) => source.error)?.error;
   function retryAll() {
     for (const source of sources) if (source.error) void source.mutate();
@@ -212,8 +213,9 @@ export function Queue({ range }: { range: Range }) {
   const lots = (tenders.data?.items ?? []).filter((row) => TENDER_WORK.includes(row.stage));
   const questions = unanswered.data?.total ?? 0;
   const top = unanswered.data?.groups[0];
-  const days = balance.data?.days_left;
-  const empty = balance.data !== undefined && balance.data.balance_kzt <= 0;
+  const days = isOwner ? bot.data?.days_left : null;
+  const empty = isOwner && bot.data?.status === "no_balance";
+  const offline = bot.data?.status === "no_channel";
   const low = !empty && days !== null && days !== undefined && days <= LOW_BALANCE_DAYS;
   const nothing =
     !dialogs.length &&
@@ -224,6 +226,7 @@ export function Queue({ range }: { range: Range }) {
     !questions &&
     !low &&
     !empty &&
+    !offline &&
     !shop?.bot_paused;
 
   if (nothing) {
@@ -236,7 +239,8 @@ export function Queue({ range }: { range: Range }) {
     }
     return (
       <p className="px-4 py-5 text-sm text-steel sm:px-5">
-        Всё разобрано: никто не ждёт менеджера, новых заявок нет. Бот отвечает сам.
+        Всё разобрано: никто не ждёт менеджера, новых заявок нет.
+        {bot.data?.status === "answering" && " Бот отвечает сам."}
       </p>
     );
   }
@@ -257,6 +261,17 @@ export function Queue({ range }: { range: Range }) {
           >
             <Go href="/balance" primary>
               Пополнить
+            </Go>
+          </Row>
+        )}
+        {offline && (
+          <Row
+            urgent
+            title="Бот ещё нигде не отвечает"
+            text="Подключите сайт или Telegram, и покупатели начнут получать ответы."
+          >
+            <Go href={isOwner ? "/channels" : "/bot"} primary>
+              {isOwner ? "Подключить канал" : "Проверить бота"}
             </Go>
           </Row>
         )}
@@ -360,7 +375,7 @@ export function Queue({ range }: { range: Range }) {
           <Row
             figure={{ value: String(days), unit: "дн", note: "хватит" }}
             title={`Баланса хватит примерно на ${days} дн.`}
-            text={`На счёте ${money(balance.data?.balance_kzt)}. Пополните заранее, чтобы бот не остановился.`}
+            text={`На счёте ${money(bot.data?.balance_kzt)}. Пополните заранее, чтобы бот не остановился.`}
           >
             <Go href="/balance">Пополнить</Go>
           </Row>

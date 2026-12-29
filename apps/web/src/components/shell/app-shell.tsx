@@ -1,6 +1,6 @@
 "use client";
 
-import { Ellipsis, LogOut, Pause, Play, Search, X } from "lucide-react";
+import { Ellipsis, LogOut, Search, X } from "lucide-react";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -12,13 +12,16 @@ import { useShopHour } from "@/components/scene/use-shop-hour";
 import { LoadError } from "@/components/ui/page";
 import { api } from "@/lib/api/client";
 import { ApiError, errorText, unwrap } from "@/lib/api/errors";
+import { money } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { useAttention } from "./attention";
+import { BotCard } from "./bot-card";
+import { useBotState } from "./bot-state";
 import { CommandPalette, openPalette } from "./command-palette";
 import { useContentScroll } from "./content-scroll";
 import { InboxStream } from "./inbox-stream";
-import { DAILY_TABS, visibleNavGroups } from "./nav";
+import { DAILY_TABS, SHOP_GROUP, visibleNavGroups, type NavItem } from "./nav";
 import { SessionProvider, useSession } from "./session";
 import { useWaitingSummary } from "./waiting-summary";
 import { Wordmark } from "./wordmark";
@@ -67,58 +70,6 @@ function useTitleCounter(waiting: number) {
   }, [waiting]);
 }
 
-function BotSwitch() {
-  const { shop, isOwner, isAdmin, refresh } = useSession();
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<string | null>(null);
-  if (!shop || isAdmin) return null;
-  const paused = shop.bot_paused;
-  const action = paused ? "Включить бота" : "Поставить на паузу";
-
-  async function toggle() {
-    setBusy(true);
-    setFailed(null);
-    try {
-      await unwrap(api.PATCH("/shop", { body: { bot_paused: !paused } }));
-      refresh();
-    } catch (error) {
-      setFailed(errorText(error));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="mx-3 mb-3 rounded-lg bg-frame-hover p-3 text-xs text-frame-muted short:flex short:flex-wrap short:items-center short:justify-between short:gap-x-2 short:py-1.5">
-      <p className="flex items-center gap-2 text-sm font-semibold text-frame-ink">
-        <span aria-hidden className={cn("size-2.5 rounded-full", paused ? "bg-sun" : "bg-paper")} />
-        {paused ? "Бот на паузе" : "Бот отвечает"}
-      </p>
-      <p className="mt-1 short:hidden">
-        {paused ? "Сообщения покупателей ждут менеджера." : "Покупатели получают ответ сразу."}
-      </p>
-      {isOwner && (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void toggle()}
-          aria-label={action}
-          title={action}
-          className="mt-2 flex min-h-9 items-center gap-1.5 rounded-md text-sm font-medium text-frame-ink underline-offset-2 hover:underline disabled:opacity-60 short:mt-0 short:min-w-9 short:justify-center"
-        >
-          {paused ? (
-            <Play className="size-3.5" aria-hidden />
-          ) : (
-            <Pause className="size-3.5" aria-hidden />
-          )}
-          <span className="short:hidden">{action}</span>
-        </button>
-      )}
-      {failed && <p className="mt-1 font-medium text-frame-ink">{failed}</p>}
-    </div>
-  );
-}
-
 async function logout() {
   await fetch("/auth/logout", { method: "POST" });
   // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- нужна полная перезагрузка: сбросить сессию
@@ -137,26 +88,63 @@ function Opening() {
   );
 }
 
-function Navigation({ onNavigate }: { onNavigate?: () => void }) {
+const ITEM =
+  "group relative flex min-h-11 scroll-my-8 items-center gap-3 rounded-md px-3 text-sm transition-colors sm:min-h-10 lg:min-h-8.5 lg:short:min-h-8 lg:shorter:min-h-7.5";
+
+function NavLink({
+  item: { href, label, icon: Icon },
+  onNavigate,
+  children,
+}: {
+  item: NavItem;
+  onNavigate?: () => void;
+  children?: ReactNode;
+}) {
   const pathname = usePathname();
+  const link = useRef<HTMLAnchorElement>(null);
+  const active = pathname === href || pathname.startsWith(`${href}/`);
+
+  useEffect(() => {
+    if (active) link.current?.scrollIntoView({ block: "nearest" });
+  }, [active]);
+
+  return (
+    <Link
+      ref={link}
+      href={href}
+      onClick={onNavigate}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        ITEM,
+        active
+          ? "bg-paper font-semibold text-ink [&>svg]:text-sky-deep"
+          : "text-frame-ink hover:bg-frame-hover",
+      )}
+    >
+      <Opening />
+      <Icon className="size-4 shrink-0" aria-hidden />
+      <span className="flex-1">{label}</span>
+      {children}
+    </Link>
+  );
+}
+
+function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   const waiting = useWaiting();
   const newLeads = useNewLeads();
   const { me, shop, isOwner, isAdmin } = useSession();
+  const { data: bot } = useBotState();
   const groups = visibleNavGroups({ isOwner, isAdmin });
+  const pinned = groups.find((group) => group.id === SHOP_GROUP);
   const navId = useId();
-  const current = useRef<HTMLAnchorElement>(null);
-
-  useEffect(() => {
-    current.current?.scrollIntoView({ block: "nearest" });
-  }, [pathname]);
 
   return (
     <>
-      <div className="relative px-3 pb-3">
+      <div className="relative px-3 pb-3 shorter:pb-2">
         <button
           type="button"
           onClick={openPalette}
-          className="flex min-h-11 w-full items-center gap-3 rounded-md bg-frame-hover px-3 text-sm text-frame-muted hover:text-frame-ink sm:min-h-10"
+          className="flex min-h-11 w-full items-center gap-3 rounded-md bg-frame-hover px-3 text-sm text-frame-muted hover:text-frame-ink sm:min-h-10 lg:short:min-h-9"
         >
           <Search className="size-4 shrink-0" aria-hidden />
           <span className="flex-1 text-left">Поиск</span>
@@ -167,62 +155,68 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
       </div>
       <nav
         aria-label="Разделы кабинета"
-        className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto [mask-image:linear-gradient(to_bottom,black_calc(100%-1.5rem),transparent)] px-3 pb-6 lg:gap-3 short:gap-3"
+        className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto [mask-image:linear-gradient(to_bottom,black_calc(100%-1rem),transparent)] px-3 pb-4 lg:gap-3 lg:short:gap-2"
       >
-        {groups.map(({ id, label, items }) => {
-          const labelId = `${navId}-${id}`;
-          return (
-            <div key={id}>
-              <p id={labelId} className="mb-1 px-3 text-xs font-medium text-frame-muted">
-                {label}
-              </p>
-              <ul aria-labelledby={labelId} className="flex flex-col gap-0.5">
-                {items.map(({ href, label, icon: Icon }) => {
-                  const active = pathname === href || pathname.startsWith(`${href}/`);
-                  return (
-                    <li key={href}>
-                      <Link
-                        ref={active ? current : undefined}
-                        href={href}
-                        onClick={onNavigate}
-                        aria-current={active ? "page" : undefined}
-                        className={cn(
-                          "group relative flex min-h-11 scroll-my-8 items-center gap-3 rounded-md px-3 text-sm transition-colors sm:min-h-10 lg:min-h-8.5",
-                          active
-                            ? "bg-paper font-semibold text-ink [&>svg]:text-sky-deep"
-                            : "text-frame-ink hover:bg-frame-hover",
-                        )}
-                      >
-                        <Opening />
-                        <Icon className="size-4 shrink-0" aria-hidden />
-                        <span className="flex-1">{label}</span>
-                        {href === "/dialogs" && <Badge value={waiting} label="Ждут ответа" />}
-                        {href === "/leads" && <Badge value={newLeads} label="Новые заявки" />}
-                      </Link>
+        {groups
+          .filter((group) => group !== pinned)
+          .map(({ id, label, items }) => {
+            const labelId = `${navId}-${id}`;
+            return (
+              <div key={id}>
+                <p id={labelId} className="mb-0.5 px-3 text-xs font-medium text-frame-muted">
+                  {label}
+                </p>
+                <ul aria-labelledby={labelId} className="flex flex-col gap-0.5 lg:short:gap-px">
+                  {items.map((item) => (
+                    <li key={item.href}>
+                      <NavLink item={item} onNavigate={onNavigate}>
+                        {item.href === "/dialogs" && <Badge value={waiting} label="Ждут ответа" />}
+                        {item.href === "/leads" && <Badge value={newLeads} label="Новые заявки" />}
+                      </NavLink>
                     </li>
-                  );
-                })}
-              </ul>
-            </div>
-          );
-        })}
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
       </nav>
-      <BotSwitch />
-      <div className="relative border-t border-frame-line px-3 py-3">
-        <div className="flex items-center justify-between gap-2 pl-3">
-          <p className="truncate text-sm font-semibold text-frame-ink">
+      <BotCard onNavigate={onNavigate} />
+      <div className="relative border-t border-frame-line px-3 pt-1.5 pb-2">
+        <div className="flex min-h-10 items-center gap-1 pl-3 lg:short:min-h-9">
+          <p className="flex-1 truncate text-sm font-semibold text-frame-ink">
             {shop?.name ?? me?.tenant_name ?? ""}
           </p>
-          <FestiveToggle className="-my-2 sm:size-9" />
+          <FestiveToggle className="sm:size-8" />
+          <button
+            type="button"
+            onClick={() => void logout()}
+            aria-label="Выйти"
+            title="Выйти"
+            className="flex size-11 items-center justify-center rounded-md text-frame-ink hover:bg-frame-hover sm:size-8"
+          >
+            <LogOut className="size-4" aria-hidden />
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => void logout()}
-          className="mt-1 flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-sm text-frame-ink hover:bg-frame-hover sm:min-h-9"
-        >
-          <LogOut className="size-4" aria-hidden />
-          Выйти
-        </button>
+        {pinned && (
+          <nav aria-label={pinned.label} className="flex flex-col lg:short:gap-px">
+            {pinned.items.map((item) => (
+              <NavLink key={item.href} item={item} onNavigate={onNavigate}>
+                {item.href === "/balance" && bot && (
+                  <span
+                    className={cn(
+                      "text-xs tnum",
+                      bot.status === "no_balance"
+                        ? "rounded-full bg-sun px-2 font-semibold text-ink"
+                        : "opacity-80",
+                    )}
+                  >
+                    {money(bot.balance_kzt)}
+                  </span>
+                )}
+              </NavLink>
+            ))}
+          </nav>
+        )}
       </div>
     </>
   );
@@ -440,7 +434,7 @@ function Frame({ children }: { children: ReactNode }) {
           density={4}
           className="bottom-auto h-24 [mask-image:linear-gradient(to_bottom,black_40%,transparent)]"
         />
-        <div className="relative px-6 pt-7 pb-5">
+        <div className="relative px-6 pt-7 pb-5 short:pt-6 short:pb-4 shorter:pt-5 shorter:pb-3">
           <Link href="/overview" aria-label="Satushy, на главную">
             <Wordmark tone={dark ? "paper" : "ink"} />
           </Link>

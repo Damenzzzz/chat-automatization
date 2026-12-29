@@ -21,7 +21,7 @@ import {
 
 type Access = { isOwner: boolean; isAdmin: boolean };
 
-type NavItem = {
+export type NavItem = {
   href: string;
   label: string;
   icon: LucideIcon;
@@ -37,6 +37,9 @@ export const DAILY_TABS: NavItem[] = [
   { href: "/leads", label: "Заявки", icon: ClipboardList },
 ];
 
+/** Закреплена внизу меню: видна без прокрутки на любом экране. */
+export const SHOP_GROUP = "shop";
+
 const NAV_GROUPS: NavGroup[] = [
   {
     id: "daily",
@@ -45,6 +48,18 @@ const NAV_GROUPS: NavGroup[] = [
       ...DAILY_TABS,
       { href: "/schedule", label: "Запись", icon: CalendarClock },
       { href: "/customers", label: "Покупатели", icon: Users },
+    ],
+  },
+  {
+    id: "bot",
+    label: "Бот",
+    items: [
+      { href: "/bot", label: "Сборка бота", icon: Bot },
+      { href: "/products", label: "Товары", icon: Package },
+      { href: "/knowledge", label: "База знаний", icon: BookOpen },
+      { href: "/channels", label: "Каналы", icon: Plug, ownerOnly: true },
+      { href: "/services", label: "Автоматизации", icon: Workflow },
+      { href: "/integrations", label: "Интеграции", icon: Webhook, ownerOnly: true },
     ],
   },
   {
@@ -57,21 +72,9 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    id: "knowledge",
-    label: "Что знает бот",
-    items: [
-      { href: "/products", label: "Товары", icon: Package },
-      { href: "/knowledge", label: "База знаний", icon: BookOpen },
-      { href: "/bot", label: "Бот и песочница", icon: Bot },
-    ],
-  },
-  {
-    id: "shop",
+    id: SHOP_GROUP,
     label: "Магазин",
     items: [
-      { href: "/channels", label: "Каналы", icon: Plug, ownerOnly: true },
-      { href: "/services", label: "Автоматизации", icon: Workflow },
-      { href: "/integrations", label: "Интеграции", icon: Webhook, ownerOnly: true },
       { href: "/balance", label: "Баланс", icon: Wallet, ownerOnly: true },
       { href: "/settings", label: "Настройки", icon: Settings },
     ],

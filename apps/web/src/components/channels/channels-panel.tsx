@@ -4,6 +4,7 @@ import { CircleAlert, CircleCheck, Clock } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import useSWR from "swr";
 
+import { useBotState } from "@/components/shell/bot-state";
 import { Button } from "@/components/ui/button";
 import { CopyRow } from "@/components/ui/copy";
 import { TextField } from "@/components/ui/field";
@@ -716,11 +717,15 @@ function WhatsAppBlock({
 
 export function ChannelsPanel() {
   const { data, error, isLoading, mutate } = useSWR(KEY, () => unwrap(api.GET("/channels")));
+  const bot = useBotState();
   if (isLoading) return <Loading />;
   if (error || !data) return <LoadError error={error} retry={() => void mutate()} />;
-  const refresh = () => mutate();
+  const refresh = () => {
+    void bot.mutate();
+    return mutate();
+  };
   const latest = (type: string) => data.filter((channel) => channel.type === type).at(-1);
-  const states = channelStates(data);
+  const states = channelStates(data, bot.data?.status);
   const blocks: Record<Kind, ReactNode> = {
     telegram: <TelegramBlock channel={latest("telegram")} refresh={refresh} />,
     web: <WebBlock channels={data.filter((channel) => channel.type === "web")} refresh={refresh} />,

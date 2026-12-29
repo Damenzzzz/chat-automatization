@@ -47,4 +47,11 @@ describe("channel-state", () => {
     ]);
     expect(states.find((state) => state.kind === "whatsapp")?.tone).toBe("waiting");
   });
+
+  it("не обещает ответ бота, когда магазин на паузе или без денег", () => {
+    const own = [channel({ type: "telegram" })];
+    expect(stateOf("telegram", own, "answering").hint).toBe("Бот отвечает покупателям.");
+    expect(stateOf("telegram", own, "paused").hint).toMatch(/на паузе/);
+    expect(stateOf("telegram", own, "no_balance").hint).toMatch(/баланс закончился/);
+  });
 });
