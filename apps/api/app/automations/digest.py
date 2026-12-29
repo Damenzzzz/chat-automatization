@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent.prompt import money
 from app.analytics.overview import collect_metrics
 from app.analytics.period import Period, timezone
+from app.analytics.questions import open_questions
 from app.automations.base import Context, Outcome, Preview, Recipients, Service, web_url
 from app.automations.stock import StockSettings, low_stock_query
 from app.models import Automation, Conversation, Lead, Message, Tenant, Unanswered
@@ -104,9 +105,7 @@ async def digest_text(session: AsyncSession, settings: DigestSettings, now: date
         unknown = await session.scalar(
             select(func.count())
             .select_from(Unanswered)
-            .where(
-                Unanswered.resolved_at.is_(None), Unanswered.created_at > now - timedelta(days=7)
-            )
+            .where(*open_questions(now - timedelta(days=7)))
         )
         lines.append(f"Бот не знал ответа за неделю: {int(unknown or 0)}")
     if "stock" in wanted:
