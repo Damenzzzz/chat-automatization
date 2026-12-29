@@ -522,7 +522,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Last Autotest */
+        get: operations["last_autotest_sandbox_autotest_get"];
         put?: never;
         /** Run Autotest */
         post: operations["run_autotest_sandbox_autotest_post"];
@@ -595,6 +596,23 @@ export interface paths {
         put?: never;
         /** Rollback */
         post: operations["rollback_bot_profile_rollback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bot-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Bot State */
+        get: operations["bot_state_bot_state_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3149,6 +3167,24 @@ export interface components {
              */
             hours_before: number;
         };
+        /** BotStateOut */
+        BotStateOut: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "answering" | "paused" | "no_channel" | "no_balance";
+            /** Balance Kzt */
+            balance_kzt: number;
+            /** Days Left */
+            days_left: number | null;
+            products: components["schemas"]["ProductsPart"];
+            knowledge: components["schemas"]["KnowledgePart"];
+            profile: components["schemas"]["ProfilePart"] | null;
+            check: components["schemas"]["CheckPart"] | null;
+            channels: components["schemas"]["ChannelsPart"];
+            chains: components["schemas"]["ChainsPart"];
+        };
         /** BulkIn */
         BulkIn: {
             /** Ids */
@@ -3581,6 +3617,13 @@ export interface components {
             /** Waiting */
             waiting: number;
         };
+        /** ChainsPart */
+        ChainsPart: {
+            /** Enabled */
+            enabled: number;
+            /** Total */
+            total: number;
+        };
         /** ChannelIn */
         ChannelIn: {
             /** Channel */
@@ -3621,6 +3664,17 @@ export interface components {
             /** Paused */
             paused?: boolean | null;
         };
+        /** ChannelsPart */
+        ChannelsPart: {
+            /** Working */
+            working: number;
+            /** Paused */
+            paused: number;
+            /** Broken */
+            broken: number;
+            /** Pending */
+            pending: number;
+        };
         /** ChatIn */
         ChatIn: {
             /** Message */
@@ -3660,6 +3714,20 @@ export interface components {
             display_name?: string | null;
             /** Error */
             error?: string | null;
+        };
+        /** CheckPart */
+        CheckPart: {
+            /** Correct */
+            correct: number;
+            /** Total */
+            total: number;
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Outdated */
+            outdated: boolean;
         };
         /** CodeSentOut */
         CodeSentOut: {
@@ -4388,6 +4456,13 @@ export interface components {
             /** Text */
             text?: string | null;
         };
+        /** KnowledgePart */
+        KnowledgePart: {
+            /** Total */
+            total: number;
+            /** Unanswered */
+            unanswered: number;
+        };
         /** LeadBrief */
         LeadBrief: {
             /**
@@ -5112,6 +5187,13 @@ export interface components {
             /** Is Active */
             is_active?: boolean | null;
         };
+        /** ProductsPart */
+        ProductsPart: {
+            /** Total */
+            total: number;
+            /** Without Price */
+            without_price: number;
+        };
         /** ProfileIn */
         ProfileIn: {
             /** Tone */
@@ -5158,6 +5240,16 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** ProfilePart */
+        ProfilePart: {
+            /** Version */
+            version: number;
+            /**
+             * Saved At
+             * Format: date-time
+             */
+            saved_at: string;
         };
         /** PublishIn */
         PublishIn: {
@@ -7543,6 +7635,39 @@ export interface operations {
             };
         };
     };
+    last_autotest_sandbox_autotest_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    } | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     run_autotest_sandbox_autotest_post: {
         parameters: {
             query?: never;
@@ -7734,6 +7859,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProfileOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bot_state_bot_state_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BotStateOut"];
                 };
             };
             /** @description Validation Error */
