@@ -18,6 +18,7 @@ from app.channels.registry import get_adapters
 from app.channels.store import load_channel
 from app.channels.telegram import TOKEN, TelegramAdapter
 from app.channels.types import ChannelAdapter, ChannelError
+from app.channels.widget import WidgetConfig, WidgetSettings, widget_config
 from app.core.config import get_settings
 from app.core.crypto import CryptoError, decrypt_json, encrypt_json
 from app.models import Channel
@@ -42,6 +43,7 @@ class ChannelOut(BaseModel):
     public_key: str | None = None
     domain: str | None = None
     snippet: str | None = None
+    widget: WidgetSettings | None = None
 
 
 class ChannelUpdateIn(BaseModel):
@@ -49,6 +51,7 @@ class ChannelUpdateIn(BaseModel):
 
     name: str | None = Field(default=None, max_length=200)
     paused: bool | None = None
+    widget: WidgetSettings | None = None
 
     @field_validator("name")
     @classmethod
@@ -123,6 +126,7 @@ def channel_out(channel: Channel) -> ChannelOut:
         public_key=channel.public_key,
         domain=channel.domain,
         snippet=widget_snippet(channel),
+        widget=WidgetSettings.model_validate(channel.widget) if channel.type == "web" else None,
     )
 
 
@@ -248,8 +252,21 @@ async def update_channel(
         row.name = body.name
     if body.paused is not None:
         row.paused = body.paused
+    if body.widget is not None:
+        if row.type != "web":
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "widget_web_only")
+        row.widget = {**row.widget, **body.widget.model_dump(exclude_unset=True)}
     await db.flush()
     return channel_out(row)
+
+
+@router.get("/{channel_id}/look")
+async def default_look(channel_id: uuid.UUID, principal: Owner, db: TenantDb) -> WidgetConfig:
+    """Как чат выглядит без настроек: подсказки и предпросмотр в кабинете."""
+    row = await db.get(Channel, channel_id)
+    if row is None or row.type != "web" or row.status == "disabled":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "channel_not_found")
+    return await widget_config(db, principal.tenant_id, {}, paused=row.paused)
 
 
 @router.delete("/{channel_id}", status_code=status.HTTP_204_NO_CONTENT)

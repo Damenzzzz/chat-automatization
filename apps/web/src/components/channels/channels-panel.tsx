@@ -16,6 +16,7 @@ import { unwrap } from "@/lib/api/errors";
 
 import { ChannelBoard, sectionId } from "./channel-board";
 import { channelStates, type Kind } from "./channel-state";
+import { WidgetLook } from "./widget-look";
 
 type Channel = Schemas["ChannelOut"];
 
@@ -567,6 +568,9 @@ function WebBlock({ channels, refresh }: { channels: Channel[]; refresh: () => P
                 </p>
               </div>
             )}
+            <div className="flex flex-wrap gap-2">
+              <WidgetLook channel={channel} refresh={refresh} />
+            </div>
             <ChannelActions channel={channel} refresh={refresh} />
           </div>
         ))}

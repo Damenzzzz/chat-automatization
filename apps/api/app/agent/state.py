@@ -12,6 +12,7 @@ class ChatState(TypedDict, total=False):
     customer_external_id: str | None
     external_id: str | None
     media: list[dict[str, Any]]
+    page: dict[str, str] | None
     customer_message_id: str
     voice_failed: bool
     send_failed: bool

@@ -1,5 +1,6 @@
 import json
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -105,6 +106,15 @@ def test_normalize_domain(raw: str, expected: str | None) -> None:
     assert normalize_domain(raw) == expected
 
 
+def test_page_context_is_same_domain_and_drops_query_and_fragment() -> None:
+    page = {"url": "https://www.pion.kz/catalog/rose?price=secret#buy", "title": "Букет роз"}
+    assert widget.clean_page(page, "pion.kz") == {
+        "url": "https://www.pion.kz/catalog/rose",
+        "title": "Букет роз",
+    }
+    assert widget.clean_page({**page, "url": "https://evil.kz/item"}, "pion.kz") is None
+
+
 async def test_preflight_allows_only_shop_domain(client: AsyncClient, key: str) -> None:
     good = await client.options(f"/widget/{key}/messages", headers={"Origin": ORIGIN})
     assert good.status_code == 204
@@ -116,6 +126,27 @@ async def test_preflight_allows_only_shop_domain(client: AsyncClient, key: str) 
     assert "access-control-allow-origin" not in bad.headers
 
 
+async def test_public_config_is_limited_and_cors_checked(client: AsyncClient, key: str) -> None:
+    response = await client.get(f"/widget/{key}/config", headers={"Origin": ORIGIN})
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == ORIGIN
+    assert response.headers["cache-control"] == "private, max-age=300"
+    assert set(response.json()) == {
+        "title",
+        "color",
+        "side",
+        "invite",
+        "invite_delay",
+        "language",
+        "online",
+        "texts",
+    }
+    denied = await client.get(f"/widget/{key}/config", headers={"Origin": "https://evil.kz"})
+    assert denied.status_code == 403
+    missing = await client.get("/widget/missing/config", headers={"Origin": ORIGIN})
+    assert missing.status_code == 404
+
+
 async def test_post_message_queues_and_returns_cors(
     client: AsyncClient, key: str, queue: RecordingQueue
 ) -> None:
@@ -123,6 +154,37 @@ async def test_post_message_queues_and_returns_cors(
     assert response.status_code == 202
     assert response.headers["access-control-allow-origin"] == ORIGIN
     assert [name for name, _ in queue.jobs] == [FLUSH]
+
+
+async def test_page_is_accepted_without_putting_text_in_task_args(
+    client: AsyncClient, key: str, queue: RecordingQueue
+) -> None:
+    response = await client.post(
+        f"/widget/{key}/messages",
+        json={**_message("message-page1"), "page": {"url": "https://evil.kz/x", "title": "Секрет"}},
+        headers=HEADERS,
+    )
+    assert response.status_code == 202
+    assert "Секрет" not in repr(queue.jobs)
+    assert "привет" not in repr(queue.jobs)
+
+
+def test_page_context_survives_message_batch_merge() -> None:
+    from app.channels.processor import merge_messages
+    from app.channels.types import IncomingMessage
+
+    first = IncomingMessage(
+        channel_id=uuid.uuid4(),
+        external_id="a",
+        customer_external_id="x",
+        text="сколько стоит?",
+        received_at=datetime.now(UTC),
+        page={"url": "https://pion.kz/a", "title": "Букет"},
+    )
+    second = first.model_copy(update={"external_id": "b", "text": "а доставка?", "page": None})
+    merged = merge_messages([first, second])
+    assert merged.page == first.page
+    assert merged.text == "сколько стоит?\nа доставка?"
 
 
 async def test_same_message_id_is_deduplicated(

@@ -102,3 +102,4 @@ class Channel(IdMixin, TimestampMixin, TenantMixin, Base):
     last_error: Mapped[str | None] = mapped_column(Text)
     public_key: Mapped[str | None] = mapped_column(String(64))
     domain: Mapped[str | None] = mapped_column(String(253))
+    widget: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))

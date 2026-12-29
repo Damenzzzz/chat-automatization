@@ -45,6 +45,7 @@ class MergedMessage:
     external_id: str
     customer_external_id: str
     size: int
+    page: dict[str, str] | None
 
 
 def merge_messages(batch: list[IncomingMessage]) -> MergedMessage:
@@ -54,6 +55,7 @@ def merge_messages(batch: list[IncomingMessage]) -> MergedMessage:
         external_id=batch[-1].external_id,
         customer_external_id=batch[-1].customer_external_id,
         size=len(batch),
+        page=next((m.page for m in reversed(batch) if m.page), None),
     )
 
 
@@ -231,6 +233,7 @@ class Processor:
                 customer_external_id=merged.customer_external_id,
                 external_id=merged.external_id,
                 media=merged.media,
+                page=merged.page,
             )
             await self.finish_batch(channel, key, len(raw))
             if turn.human_mode and turn.reply is None:
