@@ -7,6 +7,10 @@ import { api } from "@/lib/api/client";
 
 import { ChannelsPanel } from "./channels-panel";
 
+vi.mock("@/components/shell/bot-state", () => ({
+  useBotState: () => ({ data: undefined, mutate: vi.fn() }),
+}));
+
 vi.mock("@/lib/api/client", () => ({
   api: {
     GET: vi.fn(),

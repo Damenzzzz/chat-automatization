@@ -522,7 +522,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Last Autotest */
+        get: operations["last_autotest_sandbox_autotest_get"];
         put?: never;
         /** Run Autotest */
         post: operations["run_autotest_sandbox_autotest_post"];
@@ -631,6 +632,23 @@ export interface paths {
         put?: never;
         /** Apply Assemble */
         post: operations["apply_assemble_bot_assemble_apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bot-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Bot State */
+        get: operations["bot_state_bot_state_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -942,6 +960,26 @@ export interface paths {
         head?: never;
         /** Update Channel */
         patch: operations["update_channel_channels__channel_id__patch"];
+        trace?: never;
+    };
+    "/channels/{channel_id}/look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Default Look
+         * @description Как чат выглядит без настроек: подсказки и предпросмотр в кабинете.
+         */
+        get: operations["default_look_channels__channel_id__look_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/channels/{channel_id}/check": {
@@ -2596,6 +2634,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/widget/{public_key}/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Config */
+        get: operations["get_config_widget__public_key__config_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/widget/{public_key}/messages": {
         parameters: {
             query?: never;
@@ -3271,6 +3326,24 @@ export interface components {
              */
             hours_before: number;
         };
+        /** BotStateOut */
+        BotStateOut: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "answering" | "paused" | "no_channel" | "no_balance";
+            /** Balance Kzt */
+            balance_kzt: number;
+            /** Days Left */
+            days_left: number | null;
+            products: components["schemas"]["ProductsPart"];
+            knowledge: components["schemas"]["KnowledgePart"];
+            profile: components["schemas"]["ProfilePart"] | null;
+            check: components["schemas"]["CheckPart"] | null;
+            channels: components["schemas"]["ChannelsPart"];
+            chains: components["schemas"]["ChainsPart"];
+        };
         /** BulkIn */
         BulkIn: {
             /** Ids */
@@ -3703,6 +3776,13 @@ export interface components {
             /** Waiting */
             waiting: number;
         };
+        /** ChainsPart */
+        ChainsPart: {
+            /** Enabled */
+            enabled: number;
+            /** Total */
+            total: number;
+        };
         /** ChannelIn */
         ChannelIn: {
             /** Channel */
@@ -3735,6 +3815,7 @@ export interface components {
             domain?: string | null;
             /** Snippet */
             snippet?: string | null;
+            widget?: components["schemas"]["WidgetSettings"] | null;
         };
         /** ChannelUpdateIn */
         ChannelUpdateIn: {
@@ -3742,6 +3823,18 @@ export interface components {
             name?: string | null;
             /** Paused */
             paused?: boolean | null;
+            widget?: components["schemas"]["WidgetSettings"] | null;
+        };
+        /** ChannelsPart */
+        ChannelsPart: {
+            /** Working */
+            working: number;
+            /** Paused */
+            paused: number;
+            /** Broken */
+            broken: number;
+            /** Pending */
+            pending: number;
         };
         /** ChatIn */
         ChatIn: {
@@ -3782,6 +3875,20 @@ export interface components {
             display_name?: string | null;
             /** Error */
             error?: string | null;
+        };
+        /** CheckPart */
+        CheckPart: {
+            /** Correct */
+            correct: number;
+            /** Total */
+            total: number;
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Outdated */
+            outdated: boolean;
         };
         /** CodeSentOut */
         CodeSentOut: {
@@ -4567,6 +4674,13 @@ export interface components {
             /** Text */
             text?: string | null;
         };
+        /** KnowledgePart */
+        KnowledgePart: {
+            /** Total */
+            total: number;
+            /** Unanswered */
+            unanswered: number;
+        };
         /** LeadBrief */
         LeadBrief: {
             /**
@@ -5291,6 +5405,13 @@ export interface components {
             /** Is Active */
             is_active?: boolean | null;
         };
+        /** ProductsPart */
+        ProductsPart: {
+            /** Total */
+            total: number;
+            /** Without Price */
+            without_price: number;
+        };
         /** ProfileIn */
         ProfileIn: {
             /** Tone */
@@ -5337,6 +5458,16 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** ProfilePart */
+        ProfilePart: {
+            /** Version */
+            version: number;
+            /**
+             * Saved At
+             * Format: date-time
+             */
+            saved_at: string;
         };
         /** Progress */
         Progress: {
@@ -6699,6 +6830,59 @@ export interface components {
              */
             app_secret: string;
         };
+        /** WidgetConfig */
+        WidgetConfig: {
+            /** Title */
+            title: string;
+            /** Color */
+            color: string;
+            /**
+             * Side
+             * @enum {string}
+             */
+            side: "left" | "right";
+            /** Invite */
+            invite: string;
+            /** Invite Delay */
+            invite_delay: number;
+            /**
+             * Language
+             * @enum {string}
+             */
+            language: "auto" | "ru" | "kk";
+            /** Online */
+            online: boolean;
+            /** Texts */
+            texts: {
+                [key: string]: components["schemas"]["WidgetTexts"];
+            };
+        };
+        /** WidgetSettings */
+        WidgetSettings: {
+            /** Title */
+            title?: string | null;
+            /** Greeting */
+            greeting?: string | null;
+            /** Color */
+            color?: string | null;
+            /** Side */
+            side?: ("left" | "right") | null;
+            /** Starters */
+            starters?: string[] | null;
+            /** Invite */
+            invite?: string | null;
+            /** Invite Delay */
+            invite_delay?: number | null;
+            /** Language */
+            language?: ("auto" | "ru" | "kk") | null;
+        };
+        /** WidgetTexts */
+        WidgetTexts: {
+            /** Greeting */
+            greeting: string;
+            /** Starters */
+            starters: string[];
+        };
         /** WriteIn */
         WriteIn: {
             /** Lang */
@@ -7741,6 +7925,39 @@ export interface operations {
             };
         };
     };
+    last_autotest_sandbox_autotest_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    } | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     run_autotest_sandbox_autotest_post: {
         parameters: {
             query?: never;
@@ -8062,6 +8279,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApplyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bot_state_bot_state_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BotStateOut"];
                 };
             };
             /** @description Validation Error */
@@ -8691,6 +8939,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChannelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    default_look_channels__channel_id__look_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WidgetConfig"];
                 };
             };
             /** @description Validation Error */
@@ -13080,6 +13361,39 @@ export interface operations {
         };
     };
     open_session_widget__public_key__session_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Origin?: string | null;
+            };
+            path: {
+                public_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_config_widget__public_key__config_get: {
         parameters: {
             query?: never;
             header?: {

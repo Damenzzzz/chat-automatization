@@ -2,12 +2,14 @@ import re
 import time
 from collections.abc import AsyncIterator
 from typing import Annotated, Any
+from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from redis.asyncio import Redis
 
+from app.agent.understand import is_injection
 from app.channels.http import read_body
 from app.channels.registry import get_adapters
 from app.channels.store import load_channel_by_key
@@ -19,10 +21,12 @@ from app.channels.web import (
     session_valid,
     stream_key,
 )
+from app.channels.widget import widget_config as build_config
 from app.core.config import get_settings
 from app.core.net import client_ip
 from app.core.ratelimit import limit
 from app.core.redis import get_redis
+from app.db.session import tenant_session
 from app.routers.webhooks import GatewayDep
 
 router = APIRouter(prefix="/widget", tags=["widget"])
@@ -45,6 +49,13 @@ class WidgetMessageIn(BaseModel):
     id: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")
     text: str | None = Field(default=None, max_length=2000)
     payload: str | None = Field(default=None, max_length=64)
+    page: "WidgetPage | None" = None
+
+
+class WidgetPage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    url: str = Field(max_length=500)
+    title: str = Field(max_length=200)
 
 
 def cors_headers(origin: str) -> dict[str, str]:
@@ -99,6 +110,22 @@ async def open_session(
     return JSONResponse({"session": new_session()}, headers=cors_headers(origin))
 
 
+@router.get("/{public_key}/config")
+async def get_config(
+    request: Request, channel: ChannelDep, redis: RedisDep, origin: OriginHeader = None
+) -> JSONResponse:
+    origin = origin or ""
+    await enforce_limit(
+        redis, f"widget-config:{channel.id}:{client_ip(request)}", IP_PER_MINUTE, origin
+    )
+    async with tenant_session(channel.tenant_id) as db:
+        config = await build_config(db, channel.tenant_id, channel.widget, paused=channel.paused)
+    return JSONResponse(
+        config.model_dump(),
+        headers={**cors_headers(origin), "Cache-Control": "private, max-age=300"},
+    )
+
+
 @router.post("/{public_key}/messages")
 async def post_message(
     request: Request,
@@ -127,12 +154,32 @@ async def post_message(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "message_empty", headers=cors_headers(origin)
         )
+    page = clean_page(body.page.model_dump(), channel.domain) if body.page else None
+    if page:
+        messages[0].page = page
     accepted = await gateway.accept(channel, messages[0])
     return JSONResponse(
         {"accepted": accepted},
         status_code=status.HTTP_202_ACCEPTED,
         headers=cors_headers(origin),
     )
+
+
+def clean_page(page: dict[str, str] | None, domain: str | None) -> dict[str, str] | None:
+    if not page or not domain:
+        return None
+    try:
+        parts = urlsplit(page.get("url", ""))
+        host = (parts.hostname or "").lower()
+    except ValueError:
+        return None
+    bare = domain.removeprefix("www.").lower()
+    if parts.scheme not in ("http", "https") or host not in (bare, f"www.{bare}"):
+        return None
+    path = parts.path[:500]
+    safe_url = urlunsplit((parts.scheme, host, path, "", ""))[:500]
+    title = " ".join(page.get("title", "").split())[:200]
+    return {"url": safe_url, "title": "" if is_injection(title) else title}
 
 
 async def event_stream(redis: Any, key: str, last_id: str, request: Request) -> AsyncIterator[str]:

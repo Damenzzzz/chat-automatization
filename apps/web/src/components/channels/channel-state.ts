@@ -1,3 +1,4 @@
+import type { BotState } from "@/components/shell/bot-state";
 import type { Schemas } from "@/lib/api/client";
 import { plural } from "@/lib/format";
 
@@ -37,6 +38,12 @@ function toneOf(channel: Channel): Tone {
   return "waiting";
 }
 
+/** Канал исправен, а бот всё равно молчит: причина общая для магазина. */
+const SILENT: Partial<Record<BotState["status"], string>> = {
+  paused: "Канал подключён, но бот на паузе: отвечает менеджер.",
+  no_balance: "Канал подключён, но баланс закончился: отвечает менеджер.",
+};
+
 export const RANK: Record<Tone, number> = {
   error: 0,
   paused: 1,
@@ -46,7 +53,7 @@ export const RANK: Record<Tone, number> = {
   soon: 5,
 };
 
-export function stateOf(kind: Kind, channels: Channel[]): ChannelState {
+export function stateOf(kind: Kind, channels: Channel[], bot?: BotState["status"]): ChannelState {
   const base = { kind, title: TITLES[kind] };
   if (kind === "instagram") {
     return { ...base, tone: "soon", label: "Скоро", hint: SETUP.instagram, action: null };
@@ -86,21 +93,23 @@ export function stateOf(kind: Kind, channels: Channel[]): ChannelState {
         ...base,
         tone: "ok",
         label: "Работает",
-        hint: many
-          ? `Бот отвечает на ${channels.length} ${plural(channels.length, "сайте", "сайтах", "сайтах")}.`
-          : "Бот отвечает покупателям.",
+        hint:
+          (bot && SILENT[bot]) ??
+          (many
+            ? `Бот отвечает на ${channels.length} ${plural(channels.length, "сайте", "сайтах", "сайтах")}.`
+            : "Бот отвечает покупателям."),
         action: null,
       };
     }
   }
 }
 
-export function channelStates(channels: Channel[]): ChannelState[] {
+export function channelStates(channels: Channel[], bot?: BotState["status"]): ChannelState[] {
   const kinds: Kind[] = ["telegram", "web", "whatsapp", "instagram"];
   return kinds
     .map((kind) => {
       const own = channels.filter((channel) => channel.type === kind);
-      return stateOf(kind, kind === "web" ? own : own.slice(-1));
+      return stateOf(kind, kind === "web" ? own : own.slice(-1), bot);
     })
     .sort((a, b) => RANK[a.tone] - RANK[b.tone]);
 }

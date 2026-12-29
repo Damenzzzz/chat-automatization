@@ -27,6 +27,7 @@ class IncomingMessage(BaseModel):
     media: list[Media] = Field(default_factory=list)
     received_at: datetime
     customer_name: str | None = None
+    page: dict[str, str] | None = None
 
 
 class Button(BaseModel):
@@ -62,6 +63,8 @@ class ChannelConfig:
     status: str
     webhook_secret: str | None = None
     domain: str | None = None
+    widget: dict[str, Any] = field(default_factory=dict)
+    paused: bool = False
     credentials: dict[str, str] = field(default_factory=dict)
 
 

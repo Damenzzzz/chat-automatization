@@ -87,6 +87,7 @@ class Agent:
         customer_external_id: str | None = None,
         external_id: str | None = None,
         media: list[dict[str, Any]] | None = None,
+        page: dict[str, str] | None = None,
     ) -> TurnResult:
         incoming: ChatState = {
             "tenant_id": str(tenant_id),
@@ -97,6 +98,7 @@ class Agent:
             "customer_external_id": customer_external_id,
             "external_id": external_id,
             "media": media or [],
+            "page": page,
             "messages": [
                 HumanMessage(
                     text,
