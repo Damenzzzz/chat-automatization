@@ -110,6 +110,20 @@ def test_price_named_by_customer_is_not_confirmed() -> None:
     assert ok("Под ваш бюджет до 10 000 ₸ есть открытка", customer_text="до 10000")
 
 
+def test_order_sum_from_question_can_be_repeated_in_rules_answer() -> None:
+    kb = [{"type": "kb", "source": "payment", "text": "Kaspi Red — на заказы от 30 000 ₸"}]
+
+    def rules_ok(reply: str, asked: str = "Можно Kaspi Red для заказа на 15000 тенге?") -> bool:
+        return check_reply(reply, kb, PROFILE, asked).ok
+
+    assert rules_ok("Для заказа на 15 000 ₸ Kaspi Red не подойдёт, он работает от 30 000 ₸.")
+    assert rules_ok("Kaspi Red 30 000 ₸-ден басталады, 15 000 ₸ тапсырысқа болмайды.")
+    assert not rules_ok("Да, доставка стоит 15 000 ₸", "Доставка 15000?")
+    assert not rules_ok("Минимальный заказ на 15 000 ₸", "Минимальный заказ 15000?")
+    assert not rules_ok("Для заказа на 25 000 ₸ Kaspi Red не подойдёт.")
+    assert not ok("Ваш заказ на 15 000 ₸ готов", customer_text="Мой заказ на 15000 готов?")
+
+
 def test_quantity_comes_from_units_not_any_number() -> None:
     assert not ok("Доставка 4 дня, итого 91 600 ₸")
     assert ok("4 шт — 91 600 ₸")
