@@ -178,6 +178,39 @@ describe("Thread", () => {
     expect(screen.getByText("Фото не открылось")).toBeInTheDocument();
   });
 
+  it("держится последнего сообщения, пока сотрудник не листает выше", async () => {
+    let grow = () => {};
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(run: () => void) {
+          grow = run;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    vi.mocked(api.GET).mockImplementation(((path: string) =>
+      Promise.resolve({
+        data: path === "/conversations/{conversation_id}" ? DETAIL : [],
+        response: new Response(null, { status: 200 }),
+      })) as never);
+    renderThread();
+    const log = await screen.findByRole("log");
+    let height = 900;
+    Object.defineProperty(log, "scrollHeight", { get: () => height });
+    Object.defineProperty(log, "clientHeight", { value: 400 });
+    grow();
+    expect(log.scrollTop).toBe(900);
+
+    log.scrollTop = 100;
+    fireEvent.scroll(log);
+    height = 1200;
+    grow();
+    expect(log.scrollTop).toBe(100);
+    vi.unstubAllGlobals();
+  });
+
   it("не пишет об оценке, если её не было", async () => {
     vi.mocked(api.GET).mockImplementation(((path: string) =>
       Promise.resolve({

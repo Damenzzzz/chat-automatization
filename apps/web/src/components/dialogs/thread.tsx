@@ -149,16 +149,33 @@ function Bubble({
 }
 
 function Messages({ detail }: { detail: Detail }) {
-  const end = useRef<HTMLDivElement>(null);
+  const log = useRef<HTMLDivElement>(null);
+  const pinned = useRef(true);
   const last = detail.messages.at(-1)?.id;
   const [initial] = useState(() => new Set(detail.messages.map((message) => message.id)));
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "end" });
+    const box = log.current;
+    if (!box) return;
+    const toEnd = () => {
+      if (pinned.current) box.scrollTop = box.scrollHeight;
+    };
+    pinned.current = true;
+    toEnd();
+    // Фото и разбор ответа меняют высоту уже после показа.
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(toEnd);
+    observer.observe(box);
+    if (box.firstElementChild) observer.observe(box.firstElementChild);
+    return () => observer.disconnect();
   }, [last, detail.id]);
 
   const days: string[] = [];
   return (
     <div
+      ref={log}
+      onScroll={({ currentTarget: box }) => {
+        pinned.current = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+      }}
       role="log"
       aria-label="Переписка"
       aria-live="polite"
@@ -185,7 +202,6 @@ function Messages({ detail }: { detail: Detail }) {
             </div>
           );
         })}
-        <div ref={end} />
       </div>
     </div>
   );
