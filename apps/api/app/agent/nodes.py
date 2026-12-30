@@ -23,7 +23,7 @@ from app.agent.respond import (
     pick_model_and_thinking,
     tool_message,
 )
-from app.agent.session import new_session
+from app.agent.session import new_session, session_start
 from app.agent.state import ChatState, step
 from app.agent.tools import TOOLS, WAIT_TOOL, ToolBox, merge_context, product_item
 from app.agent.understand import (
@@ -75,6 +75,7 @@ log = structlog.get_logger()
 
 VOICE_PLACEHOLDER = "[голосовое сообщение]"
 MAX_RECENT = 8
+EARLIER_MESSAGES = 6
 MAX_RECENT_SLOTS = 60
 BOOKING_ITEMS = ("slot", "appointment")
 FOLLOW_UP_PICK = 3
@@ -724,6 +725,7 @@ class AgentNodes:
             last_human(state),
             state.get("slots", {}),
             lang=state.get("lang"),
+            earlier=self.earlier(state),
         )
         trace = step(
             state,
@@ -743,6 +745,15 @@ class AgentNodes:
         if last.id:
             update["messages"] = [RemoveMessage(id=last.id)]
         return update
+
+    def earlier(self, state: ChatState) -> list[str]:
+        messages = state.get("messages", [])
+        asked = [
+            str(m.content)
+            for m in messages[session_start(messages) :]
+            if isinstance(m, HumanMessage)
+        ]
+        return asked[:-1][-EARLIER_MESSAGES:]
 
     async def fallback(self, state: ChatState) -> dict[str, Any]:
         lang = state.get("lang", "ru")

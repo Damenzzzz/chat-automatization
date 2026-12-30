@@ -39,10 +39,21 @@ ORDER_BEFORE = re.compile(
 )
 ORDER_AFTER = re.compile(r"\s*(?:₸|тг|тенге|теңге)?\w*\s*(?:тапсырыс|сомаға)", re.IGNORECASE)
 MINIMUM = re.compile(r"миним|кемінде|ең аз", re.IGNORECASE)
+# «3 дня», «256 ГБ», «42 размер» — не количество товара: на них цену не умножают.
+NOT_A_COUNT = (
+    r"(?:дн|день|дня|дней|сут|час|ч\b|мин|сек|недел|мес|лет|год|күн|сағ|ай\b|апта|жыл"
+    r"|мм|см|гб|тб|мб|gb|tb|mb|вт|квт|мп|гц|мач|ма\b|дюйм|класс|размер|этаж|раз\b"
+    r"|тг|тенге|теңге|kzt|руб|тыс|мың|[кk]\b)"
+)
 QUANTITY = re.compile(
     r"[x×х]\s*(?P<a>\d+)\b"
-    r"|(?P<b>\d+)\s*(?:шт|штук|букет|дана|пачк|упаков|комплект|коробк|единиц|ед\.|[x×]\s)",
+    r"|(?<![\w.,:/-])(?P<b>\d+(?:[.,]\d+)?)\s*"
+    rf"(?:[x×]\s|(?!{NOT_A_COUNT})(?P<unit>[a-zа-яёәғқңөұүһі]+))",
     re.IGNORECASE,
+)
+GRAMS = re.compile(r"г|гр|грамм\w*", re.IGNORECASE)
+HALF = re.compile(
+    r"\bпол(?:кило\w*|литра|\s*-?\s*(?:кг|кило\w*|литра|л)\b)|\bполовин\w+|\bжарты\b", re.IGNORECASE
 )
 NOISE = re.compile(
     r"\+?[78][\s(-]*\d{3}[\s)-]*\d{3}[\s-]*\d{2}[\s-]*\d{2}"
@@ -180,7 +191,9 @@ SENTENCE = re.compile(r"[!?\n]+|\.\s+(?=[A-ZА-ЯЁӘҒҚҢӨҰҮҺІ])")
 SKU_LIKE = re.compile(r"(?<![\w-])[A-Za-zА-ЯЁа-яё]{1,5}-?\d{2,}[A-Za-z0-9-]*(?![\w-])")
 MAX_TERMS = 3
 MAX_BASE = 40
+MAX_LINES = 20
 MAX_COUNT = 1000
+MIN_TERM = 100
 
 
 @dataclass
@@ -242,8 +255,8 @@ def amounts(text: str) -> list[Amount]:
     return found
 
 
-def _sums(base: Iterable[int]) -> set[int]:
-    values = sorted({v for v in base if v > 0})[:MAX_BASE]
+def _sums(terms: Iterable[int]) -> set[int]:
+    values = sorted({v for v in terms if v > 0})
     allowed = set(values)
     layer = set(values)
     for _ in range(MAX_TERMS - 1):
@@ -256,9 +269,19 @@ def _sums(base: Iterable[int]) -> set[int]:
 class Allowed:
     """Откуда суммы: цены и правила складываются, числа из описания и бюджет — нет."""
 
-    base: set[int] = field(default_factory=set)
+    prices: set[int] = field(default_factory=set)
+    rules: set[int] = field(default_factory=set)
     single: set[int] = field(default_factory=set)
     budget: set[int] = field(default_factory=set)
+
+    def sums(self, lines: set[int]) -> set[int]:
+        """Цены, итоги заявок и «цена × количество» плюс числа правил, до трёх слагаемых.
+
+        Каждое число разрешено и само по себе: длинный список тарифов в базе знаний
+        не должен вытеснять цену товара."""
+        fees = sorted(v for v in self.rules - self.prices if v >= MIN_TERM)
+        terms = [*sorted(self.prices), *fees][:MAX_BASE] + sorted(lines - self.prices)[:MAX_LINES]
+        return self.prices | self.rules | self.single | lines | _sums(terms)
 
 
 def allowed_amounts(
@@ -268,17 +291,17 @@ def allowed_amounts(
     for item in context:
         if item.get("type") == "product":
             if item.get("price") is not None:
-                allowed.base.add(int(item["price"]))
+                allowed.prices.add(int(item["price"]))
             details = f"{item.get('attributes') or ''} {item.get('description') or ''}"
             allowed.single |= numbers(details)
         elif item.get("type") == "lead" and item.get("total_kzt") is not None:
-            allowed.base.add(int(item["total_kzt"]))
+            allowed.prices.add(int(item["total_kzt"]))
         elif item.get("type") == "kb":
-            allowed.base |= numbers(str(item.get("text", "")))
+            allowed.rules |= numbers(str(item.get("text", "")))
     profile_text = " ".join(
         [profile.tone or "", profile.greeting or "", *map(str, profile.rules.values())]
     )
-    allowed.base |= numbers(profile_text)
+    allowed.rules |= numbers(profile_text)
     allowed.budget |= numbers(customer_text)
     if slots.get("budget_max"):
         allowed.budget.add(int(slots["budget_max"]))
@@ -301,8 +324,13 @@ def _is_allowed(amount: Amount, allowed: Allowed, sums: set[int], only_rules: bo
     return bool(BUDGET_WORDS.search(amount.sentence)) or (only_rules and _about_order(amount))
 
 
-def quantities(text: str) -> set[int]:
-    return {int(m["a"] or m["b"]) for m in QUANTITY.finditer(text)}
+def quantities(text: str) -> set[float]:
+    """Сколько единиц товара названо: «3 шт», «20 мешков», «1,5 кг», «300 г», «полкило»."""
+    found: set[float] = {0.5} if HALF.search(text) else set()
+    for m in QUANTITY.finditer(NOISE.sub(" ", text)):
+        value = float((m["a"] or m["b"]).replace(",", "."))
+        found.add(value / 1000 if m["unit"] and GRAMS.fullmatch(m["unit"]) else value)
+    return found
 
 
 def phones(text: str) -> set[str]:
@@ -388,6 +416,13 @@ def check_facts(
     return errors
 
 
+def counts(reply: str, customer_text: str, earlier: Iterable[str] = ()) -> set[float]:
+    """Количество — из ответа («20 мешков») и из слов покупателя, в том числе прошлых."""
+    asked = " ".join([customer_text, *earlier])
+    found = quantities(reply) | quantities(asked) | {float(n) for n in numbers(asked)}
+    return {n for n in found if 0 < n < MAX_COUNT and n != 1}
+
+
 def check_reply(
     reply: str,
     context: list[dict[str, Any]],
@@ -395,16 +430,19 @@ def check_reply(
     customer_text: str = "",
     slots: dict[str, Any] | None = None,
     lang: str | None = None,
+    earlier: Iterable[str] = (),
 ) -> CheckResult:
+    """earlier — прошлые сообщения покупателя в этой сессии: из них берётся только количество."""
     result = CheckResult()
     if not reply.strip():
         result.errors.append("ответ пустой")
         return result
     sources = allowed_amounts(context, profile, customer_text, slots or {})
-    allowed = _sums(sources.base) | sources.single
     prices = {int(i["price"]) for i in context if i.get("type") == "product" and i.get("price")}
-    counts = {n for n in quantities(reply) | numbers(customer_text) if 1 < n < MAX_COUNT}
-    allowed |= {price * count for price in prices for count in counts}
+    lines = {
+        round(price * count) for price in prices for count in counts(reply, customer_text, earlier)
+    }
+    allowed = sources.sums(lines)
     only_rules = bool(context) and all(item.get("type") == "kb" for item in context)
     for amount in amounts(reply):
         result.amounts.append(amount.value)
