@@ -38,11 +38,38 @@ ORDER_BEFORE = re.compile(
     r"(?:заказ|покупк)\w*\s+(?:на|в|за|стоимостью|суммой)\s+(?:сумму\s+)?$", re.IGNORECASE
 )
 ORDER_AFTER = re.compile(r"\s*(?:₸|тг|тенге|теңге)?\w*\s*(?:тапсырыс|сомаға)", re.IGNORECASE)
+DENIED_BEFORE = re.compile(r"\bне\s+(?:за\s+|по\s+)?$", re.IGNORECASE)
+DENIED_AFTER = re.compile(
+    r"\s*(?:не\s+(?:могу|можем|сможем|смогу|получится|отда\w+|прода\w+)|емес)", re.IGNORECASE
+)
+AGREES = (
+    r"(?:отда|прода|сдела|оформ|уступ|можно|можем|могу|готов"
+    r"|ваш|берите|забирайте|договор|согласн)\w*"
+)
+CLAUSE = re.compile(r"[,;:—–]")
+NONE_BEFORE = re.compile(r"\b(?:за|по)\s+$", re.IGNORECASE)
+NONE_AFTER = re.compile(
+    rf"(?![^,;:—–]*\b{AGREES})(?:\s+[^\s,;:—–]+){{0,7}}?\s+"
+    r"(?:нет|не\s+найд\w+|не\s+бывает|отсутству\w+|жоқ)\b",
+    re.IGNORECASE,
+)
+SAYS_YES = re.compile(rf"\b{AGREES}", re.IGNORECASE)
 MINIMUM = re.compile(r"миним|кемінде|ең аз", re.IGNORECASE)
+# «3 дня», «256 ГБ», «42 размер» — не количество товара: на них цену не умножают.
+NOT_A_COUNT = (
+    r"(?:дн|день|дня|дней|сут|час|ч\b|мин|сек|недел|мес|лет|год|күн|сағ|ай\b|апта|жыл"
+    r"|мм|см|гб|тб|мб|gb|tb|mb|вт|квт|мп|гц|мач|ма\b|дюйм|класс|размер|этаж|раз\b"
+    r"|тг|тенге|теңге|kzt|руб|тыс|мың|[кk]\b)"
+)
 QUANTITY = re.compile(
     r"[x×х]\s*(?P<a>\d+)\b"
-    r"|(?P<b>\d+)\s*(?:шт|штук|букет|дана|пачк|упаков|комплект|коробк|единиц|ед\.|[x×]\s)",
+    r"|(?<![\w.,:/-])(?P<b>\d+(?:[.,]\d+)?)\s*"
+    rf"(?:[x×]\s|(?!{NOT_A_COUNT})(?P<unit>[a-zа-яёәғқңөұүһі]+))",
     re.IGNORECASE,
+)
+GRAMS = re.compile(r"г|гр|грамм\w*", re.IGNORECASE)
+HALF = re.compile(
+    r"\bпол(?:кило\w*|литра|\s*-?\s*(?:кг|кило\w*|литра|л)\b)|\bполовин\w+|\bжарты\b", re.IGNORECASE
 )
 NOISE = re.compile(
     r"\+?[78][\s(-]*\d{3}[\s)-]*\d{3}[\s-]*\d{2}[\s-]*\d{2}"
@@ -72,6 +99,21 @@ TOPICS = {
     "гарантию": re.compile(r"гаранти|кепілдік", re.I),
     "рассрочку": re.compile(r"рассрочк|кредит|бөліп төле", re.I),
 }
+PERCENT = re.compile(r"(?<![\w.,])(?P<num>\d+(?:[.,]\d+)?)\s*(?:%|процент\w*|пайыз\w*)", re.I)
+DISCOUNT = re.compile(r"скидк|дешевле|жеңілдік|арзан", re.I)
+NO_PERCENT = "процента «{}» нет в правилах магазина: не обещай его"
+REFUSAL = re.compile(
+    r"не\s+(?:можем|могу|сможем|смогу|делаем|даём|даем|предусмотрен\w*|действу\w+|предоставля\w+)"
+    r"|к сожалению|мүмкін емес|қарастырылмаған|өкінішке|бере алмай|жасай алмай",
+    re.I,
+)
+# Покупатель назвал модель, которой нет: «Galaxy S24 у нас нет» — не выдуманный артикул.
+ABSENT = re.compile(
+    r"\bнет\s+в\s+(?:наличии|каталоге|продаже|ассортименте)|\bнет\s*(?:[,.;]|$)"
+    r"|не\s+(?:найден\w*|нашл\w+|нашёл|продаём|продаем)|отсутству\w+|к сожалению"
+    r"|жоқ|табылмады|өкінішке",
+    re.I,
+)
 DEFER = re.compile(r"уточн|менеджер|нақтыла|узна[юе]", re.I)
 NO_TERMS = "в данных магазина нет условий про"
 PROMISE = re.compile(
@@ -173,7 +215,9 @@ SENTENCE = re.compile(r"[!?\n]+|\.\s+(?=[A-ZА-ЯЁӘҒҚҢӨҰҮҺІ])")
 SKU_LIKE = re.compile(r"(?<![\w-])[A-Za-zА-ЯЁа-яё]{1,5}-?\d{2,}[A-Za-z0-9-]*(?![\w-])")
 MAX_TERMS = 3
 MAX_BASE = 40
+MAX_LINES = 20
 MAX_COUNT = 1000
+MIN_TERM = 100
 
 
 @dataclass
@@ -235,8 +279,8 @@ def amounts(text: str) -> list[Amount]:
     return found
 
 
-def _sums(base: Iterable[int]) -> set[int]:
-    values = sorted({v for v in base if v > 0})[:MAX_BASE]
+def _sums(terms: Iterable[int]) -> set[int]:
+    values = sorted({v for v in terms if v > 0})
     allowed = set(values)
     layer = set(values)
     for _ in range(MAX_TERMS - 1):
@@ -249,9 +293,19 @@ def _sums(base: Iterable[int]) -> set[int]:
 class Allowed:
     """Откуда суммы: цены и правила складываются, числа из описания и бюджет — нет."""
 
-    base: set[int] = field(default_factory=set)
+    prices: set[int] = field(default_factory=set)
+    rules: set[int] = field(default_factory=set)
     single: set[int] = field(default_factory=set)
     budget: set[int] = field(default_factory=set)
+
+    def sums(self, lines: set[int]) -> set[int]:
+        """Цены, итоги заявок и «цена × количество» плюс числа правил, до трёх слагаемых.
+
+        Каждое число разрешено и само по себе: длинный список тарифов в базе знаний
+        не должен вытеснять цену товара."""
+        fees = sorted(v for v in self.rules - self.prices if v >= MIN_TERM)
+        terms = [*sorted(self.prices), *fees][:MAX_BASE] + sorted(lines - self.prices)[:MAX_LINES]
+        return self.prices | self.rules | self.single | lines | _sums(terms)
 
 
 def allowed_amounts(
@@ -261,17 +315,17 @@ def allowed_amounts(
     for item in context:
         if item.get("type") == "product":
             if item.get("price") is not None:
-                allowed.base.add(int(item["price"]))
+                allowed.prices.add(int(item["price"]))
             details = f"{item.get('attributes') or ''} {item.get('description') or ''}"
             allowed.single |= numbers(details)
         elif item.get("type") == "lead" and item.get("total_kzt") is not None:
-            allowed.base.add(int(item["total_kzt"]))
+            allowed.prices.add(int(item["total_kzt"]))
         elif item.get("type") == "kb":
-            allowed.base |= numbers(str(item.get("text", "")))
+            allowed.rules |= numbers(str(item.get("text", "")))
     profile_text = " ".join(
         [profile.tone or "", profile.greeting or "", *map(str, profile.rules.values())]
     )
-    allowed.base |= numbers(profile_text)
+    allowed.rules |= numbers(profile_text)
     allowed.budget |= numbers(customer_text)
     if slots.get("budget_max"):
         allowed.budget.add(int(slots["budget_max"]))
@@ -285,17 +339,37 @@ def _about_order(amount: Amount) -> bool:
     return bool(ORDER_BEFORE.search(before) or ORDER_AFTER.match(after))
 
 
+def _denied(amount: Amount) -> bool:
+    """«Стоит 52 000 ₸, а не 5 000 ₸», «за 8 000 ₸ не отдадим», «за 5 000 ₸ букетов нет»:
+    отрицание стоит вплотную к сумме или замыкает ту же часть предложения."""
+    before, _, after = amount.sentence.partition(amount.text)
+    if DENIED_BEFORE.search(before) or DENIED_AFTER.match(after):
+        return True
+    clause = CLAUSE.split(before)[-1]
+    if SAYS_YES.search(clause):
+        return False
+    return bool(NONE_BEFORE.search(clause) and NONE_AFTER.match(after))
+
+
 def _is_allowed(amount: Amount, allowed: Allowed, sums: set[int], only_rules: bool) -> bool:
-    """Число покупателя можно повторить как бюджет или, в ответе по правилам, как сумму заказа."""
+    """Число покупателя можно повторить как бюджет, в отказе или, в ответе по правилам,
+    как сумму заказа."""
     if amount.value in sums:
         return True
     if amount.value not in allowed.budget:
         return False
-    return bool(BUDGET_WORDS.search(amount.sentence)) or (only_rules and _about_order(amount))
+    if BUDGET_WORDS.search(amount.sentence) or _denied(amount):
+        return True
+    return only_rules and _about_order(amount)
 
 
-def quantities(text: str) -> set[int]:
-    return {int(m["a"] or m["b"]) for m in QUANTITY.finditer(text)}
+def quantities(text: str) -> set[float]:
+    """Сколько единиц товара названо: «3 шт», «20 мешков», «1,5 кг», «300 г», «полкило»."""
+    found: set[float] = {0.5} if HALF.search(text) else set()
+    for m in QUANTITY.finditer(NOISE.sub(" ", text)):
+        value = float((m["a"] or m["b"]).replace(",", "."))
+        found.add(value / 1000 if m["unit"] and GRAMS.fullmatch(m["unit"]) else value)
+    return found
 
 
 def phones(text: str) -> set[str]:
@@ -326,6 +400,46 @@ def sources_text(
         elif item.get("type") == "product":
             parts += [str(item.get("description") or ""), str(item.get("attributes") or "")]
     return "\n".join(parts)
+
+
+def rules_text(context: list[dict[str, Any]], profile: ShopProfile) -> str:
+    kb = [
+        f"{item.get('title') or ''} {item.get('text') or ''}"
+        for item in context
+        if item.get("type") == "kb"
+    ]
+    return "\n".join(
+        [profile.tone or "", profile.greeting or "", *map(str, profile.rules.values()), *kb]
+    )
+
+
+def shop_text(context: list[dict[str, Any]], profile: ShopProfile) -> str:
+    names = [str(item.get("name") or "") for item in context if item.get("type") == "product"]
+    return "\n".join([sources_text(context, profile), *names])
+
+
+def codes(text: str) -> set[str | None]:
+    """Обозначения, похожие на артикул: «Galaxy A55» и «цемент М500» из названий — не артикулы."""
+    return {sku_norm(token) for token in SKU_LIKE.findall(text)}
+
+
+def percents(text: str) -> set[float]:
+    return {float(m["num"].replace(",", ".")) for m in PERCENT.finditer(text)}
+
+
+def check_percents(
+    reply: str, context: list[dict[str, Any]], profile: ShopProfile, customer_text: str
+) -> list[str]:
+    """Процент скидки или предоплаты — только из данных магазина; чужой — лишь в отказе."""
+    known, asked = percents(shop_text(context, profile)), percents(customer_text)
+    errors = []
+    for sentence in SENTENCE.split(reply):
+        refused = bool(REFUSAL.search(sentence))
+        for match in PERCENT.finditer(sentence):
+            value = float(match["num"].replace(",", "."))
+            if value not in known and not (refused and value in asked):
+                errors.append(f"{NO_PERCENT.format(match.group(0).strip())}")
+    return errors
 
 
 def check_facts(
@@ -362,6 +476,7 @@ def check_facts(
         for topic, pattern in TOPICS.items():
             if pattern.search(reply) and not pattern.search(shop_data):
                 errors.append(f"{NO_TERMS} {topic}: не придумывай, предложи уточнить у менеджера")
+    errors += check_percents(reply, context, profile, customer_text)
     if profile.booking:
         errors += check_times(reply, context, profile, customer_text)
     words = WORD.findall(reply)
@@ -371,6 +486,27 @@ def check_facts(
     return errors
 
 
+def discounted(values: set[int], rules: str) -> set[int]:
+    """Доля цены по проценту из правил магазина или базы знаний; цена за вычетом доли —
+    только если правило говорит о скидке, а не о предоплате."""
+    found: set[int] = set()
+    for sentence in SENTENCE.split(rules):
+        off = bool(DISCOUNT.search(sentence))
+        for percent in percents(sentence):
+            if 0 < percent < 100:
+                found |= {round(v * percent / 100) for v in values}
+                if off:
+                    found |= {round(v * (100 - percent) / 100) for v in values}
+    return found
+
+
+def counts(reply: str, customer_text: str, earlier: Iterable[str] = ()) -> set[float]:
+    """Количество — из ответа («20 мешков») и из слов покупателя, в том числе прошлых."""
+    asked = " ".join([customer_text, *earlier])
+    found = quantities(reply) | quantities(asked) | {float(n) for n in numbers(asked)}
+    return {n for n in found if 0 < n < MAX_COUNT and n != 1}
+
+
 def check_reply(
     reply: str,
     context: list[dict[str, Any]],
@@ -378,7 +514,9 @@ def check_reply(
     customer_text: str = "",
     slots: dict[str, Any] | None = None,
     lang: str | None = None,
+    earlier: Iterable[str] = (),
 ) -> CheckResult:
+    """earlier — прошлые сообщения покупателя в этой сессии: из них берётся только количество."""
     result = CheckResult()
     if not reply.strip():
         result.errors.append("ответ пустой")
@@ -387,10 +525,11 @@ def check_reply(
         if item.get("type") == "lead":
             reply = reply.replace(str(item.get("number") or "\0"), " ")
     sources = allowed_amounts(context, profile, customer_text, slots or {})
-    allowed = _sums(sources.base) | sources.single
     prices = {int(i["price"]) for i in context if i.get("type") == "product" and i.get("price")}
-    counts = {n for n in quantities(reply) | numbers(customer_text) if 1 < n < MAX_COUNT}
-    allowed |= {price * count for price in prices for count in counts}
+    lines = {
+        round(price * count) for price in prices for count in counts(reply, customer_text, earlier)
+    }
+    allowed = sources.sums(lines) | discounted(prices | lines, rules_text(context, profile))
     only_rules = bool(context) and all(
         item.get("type") == "kb" or "placed" in item for item in context
     )
@@ -406,10 +545,15 @@ def check_reply(
     for match in WORD_AMOUNT.finditer(reply):
         result.errors.append(f"сумма прописью «{match.group(0)}»: пиши цену цифрами из каталога")
     known = {item.get("sku_norm") for item in context if item.get("type") == "product"}
-    for token in SKU_LIKE.findall(reply):
-        code = sku_norm(token)
-        result.skus.append(code or token)
-        if code not in known:
-            result.errors.append(f"артикула «{token}» нет среди найденных товаров")
+    known |= {sku_norm(str(item["number"])) for item in context if item.get("number")}
+    named = codes(shop_text(context, profile))
+    asked = codes(customer_text)
+    for sentence in SENTENCE.split(reply):
+        for token in SKU_LIKE.findall(sentence):
+            code = sku_norm(token)
+            result.skus.append(code or token)
+            refused = code in asked and bool(ABSENT.search(sentence))
+            if code not in known and code not in named and not refused:
+                result.errors.append(f"артикула «{token}» нет среди найденных товаров")
     result.errors += check_facts(reply, context, profile, customer_text, lang)
     return result

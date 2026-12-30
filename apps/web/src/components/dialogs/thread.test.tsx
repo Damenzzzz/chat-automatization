@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SWRConfig, useSWRConfig } from "swr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -142,6 +142,73 @@ describe("Thread", () => {
 
     const aside = await screen.findByRole("complementary", { name: "Покупатель" });
     expect(within(aside).getByText(text)).toBeInTheDocument();
+  });
+
+  it("показывает фото покупателя с подписью и объясняет, если его нет", async () => {
+    const photo = { id: "ph-1", alt: "Фото: букет роз", shot: "receipt", width: 800, height: 600 };
+    const message = (id: string, content: string | null, photos: unknown[]) => ({
+      ...{ id, role: "customer", content, voice: false, cards: [], steps: [], photos },
+      created_at: "2026-12-20T10:00:00Z",
+      delivered: null,
+    });
+    vi.mocked(api.GET).mockImplementation(((path: string) =>
+      Promise.resolve({
+        data:
+          path === "/conversations/{conversation_id}"
+            ? {
+                ...DETAIL,
+                messages: [
+                  message("m-1", "Есть такой?", [{ ...photo, problem: null }]),
+                  message("m-2", null, [{ ...photo, id: null, problem: "expired" }]),
+                ],
+              }
+            : [],
+        response: new Response(null, { status: 200 }),
+      })) as never);
+    renderThread();
+
+    const image = await screen.findByAltText("Фото: букет роз");
+    expect(image).toHaveAttribute("src", "/api/conversations/conv-1/photos/ph-1");
+    expect(image).toHaveStyle({ aspectRatio: "800 / 600", width: "427px" });
+    expect(screen.getByText("Есть такой?")).toBeInTheDocument();
+    expect(screen.getByText(/Похоже на чек/)).toBeInTheDocument();
+    expect(screen.getByText("Фото удалено: срок хранения вышел")).toBeInTheDocument();
+    expect(screen.queryByText("Без текста")).toBeNull();
+    fireEvent.error(image);
+    expect(screen.getByText("Фото не открылось")).toBeInTheDocument();
+  });
+
+  it("держится последнего сообщения, пока сотрудник не листает выше", async () => {
+    let grow = () => {};
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(run: () => void) {
+          grow = run;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    vi.mocked(api.GET).mockImplementation(((path: string) =>
+      Promise.resolve({
+        data: path === "/conversations/{conversation_id}" ? DETAIL : [],
+        response: new Response(null, { status: 200 }),
+      })) as never);
+    renderThread();
+    const log = await screen.findByRole("log");
+    let height = 900;
+    Object.defineProperty(log, "scrollHeight", { get: () => height });
+    Object.defineProperty(log, "clientHeight", { value: 400 });
+    grow();
+    expect(log.scrollTop).toBe(900);
+
+    log.scrollTop = 100;
+    fireEvent.scroll(log);
+    height = 1200;
+    grow();
+    expect(log.scrollTop).toBe(100);
+    vi.unstubAllGlobals();
   });
 
   it("не пишет об оценке, если её не было", async () => {

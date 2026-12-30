@@ -16,6 +16,7 @@ from app.agent.nodes import AgentDeps, AgentNodes, confirmed_delivery
 from app.agent.state import ChatState
 from app.core.config import get_settings
 from app.core.queue import Queue, get_queue
+from app.core.storage import Storage, get_storage
 from app.db.session import tenant_session
 from app.llm import LLM, get_llm
 from app.llm.deadline import llm_deadline
@@ -175,10 +176,12 @@ async def get_agent(
     llm: Annotated[LLM | None, Depends(get_llm)],
     ml: Annotated[MLClient, Depends(get_ml_client)],
     queue: Annotated[Queue, Depends(get_queue)],
+    storage: Annotated[Storage, Depends(get_storage)],
 ) -> Agent:
     global _cached
     checkpointer = await get_checkpointer()
-    key = (llm, ml, queue, checkpointer)
+    key = (llm, ml, queue, storage, checkpointer)
     if _cached is None or any(a is not b for a, b in zip(_cached[0], key, strict=True)):
-        _cached = (key, Agent(AgentDeps(llm=llm, ml=ml, queue=queue), checkpointer))
+        deps = AgentDeps(llm=llm, ml=ml, queue=queue, storage=storage)
+        _cached = (key, Agent(deps, checkpointer))
     return _cached[1]

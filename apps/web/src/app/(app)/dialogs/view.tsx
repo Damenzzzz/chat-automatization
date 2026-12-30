@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import useSWR from "swr";
 
-import { CHANNEL_NAMES, customerName, LEAD_STATUS } from "@/components/dialogs/labels";
+import { CHANNEL_NAMES, customerName, LEAD_STATUS, previewText } from "@/components/dialogs/labels";
 import { Kbd, plainKey } from "@/components/dialogs/keys";
 import { Thread } from "@/components/dialogs/thread";
 import { useWaitingSummary } from "@/components/shell/waiting-summary";
@@ -103,7 +103,7 @@ function RowLink({
       </span>
       <span className={cn("mt-0.5 line-clamp-2 text-sm", row.waiting ? "text-ink" : "text-steel")}>
         {ROLE_PREFIX[row.preview_role ?? ""] ?? ""}
-        {row.preview ?? "Голосовое сообщение"}
+        {previewText(row)}
       </span>
       <span className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-steel">
         <span>{CHANNEL_NAMES[row.channel ?? ""] ?? row.channel}</span>

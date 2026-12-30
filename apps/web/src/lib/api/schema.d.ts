@@ -515,6 +515,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sandbox/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Chat Photo */
+        post: operations["chat_photo_sandbox_photo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sandbox/autotest": {
         parameters: {
             query?: never;
@@ -1066,6 +1083,23 @@ export interface paths {
         head?: never;
         /** Assign */
         patch: operations["assign_conversations__conversation_id__patch"];
+        trace?: never;
+    };
+    "/conversations/{conversation_id}/photos/{photo_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Photo */
+        get: operations["get_photo_conversations__conversation_id__photos__photo_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/conversations/{conversation_id}/takeover": {
@@ -2668,6 +2702,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/widget/{public_key}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Photo */
+        post: operations["post_photo_widget__public_key__photos_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/widget/{public_key}/orders": {
         parameters: {
             query?: never;
@@ -3340,6 +3391,18 @@ export interface components {
             days_left: number | null;
             /** Last Topup Kzt */
             last_topup_kzt: number | null;
+        };
+        /** Body_chat_photo_sandbox_photo_post */
+        Body_chat_photo_sandbox_photo_post: {
+            /** File */
+            file: string;
+            /** Session Id */
+            session_id: string;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
         };
         /** Body_upload_catalog_uploads_post */
         Body_upload_catalog_uploads_post: {
@@ -4019,6 +4082,8 @@ export interface components {
             preview: string | null;
             /** Preview Role */
             preview_role: string | null;
+            /** Preview Photo */
+            preview_photo: boolean;
             /** Waiting */
             waiting: boolean;
             /** Lead Status */
@@ -4076,6 +4141,8 @@ export interface components {
             preview: string | null;
             /** Preview Role */
             preview_role: string | null;
+            /** Preview Photo */
+            preview_photo: boolean;
             /** Waiting */
             waiting: boolean;
             /** Lead Status */
@@ -5038,6 +5105,8 @@ export interface components {
             content: string | null;
             /** Voice */
             voice: boolean;
+            /** Photos */
+            photos: components["schemas"]["PhotoOut"][];
             /**
              * Created At
              * Format: date-time
@@ -5178,6 +5247,21 @@ export interface components {
             change_percent: {
                 [key: string]: number | null;
             };
+        };
+        /** PhotoOut */
+        PhotoOut: {
+            /** Id */
+            id: string | null;
+            /** Alt */
+            alt: string;
+            /** Shot */
+            shot: string | null;
+            /** Width */
+            width: number | null;
+            /** Height */
+            height: number | null;
+            /** Problem */
+            problem: ("expired" | "failed") | null;
         };
         /** PlanIn */
         PlanIn: {
@@ -7997,6 +8081,41 @@ export interface operations {
             };
         };
     };
+    chat_photo_sandbox_photo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_chat_photo_sandbox_photo_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     last_autotest_sandbox_autotest_get: {
         parameters: {
             query?: never;
@@ -9247,6 +9366,38 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ConversationRow"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_photo_conversations__conversation_id__photos__photo_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+                photo_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -13499,6 +13650,40 @@ export interface operations {
         };
     };
     post_message_widget__public_key__messages_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Origin?: string | null;
+                "X-Widget-Session"?: string | null;
+            };
+            path: {
+                public_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_photo_widget__public_key__photos_post: {
         parameters: {
             query?: never;
             header?: {

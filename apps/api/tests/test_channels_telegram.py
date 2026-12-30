@@ -118,7 +118,8 @@ def test_parse_ignores_groups_and_unknown_buttons() -> None:
 
 def test_parse_attachment_and_start_command() -> None:
     [photo] = TelegramAdapter().parse(CONFIG, fixture("telegram_photo"))
-    assert photo.text == "[покупатель отправил фото]"
+    assert photo.text == ""
+    assert photo.media == [Media(kind="image", file_id="p1", mime_type="image/jpeg")]
     payload = fixture("telegram_text")
     payload["message"]["text"] = "/start promo"
     [start] = TelegramAdapter().parse(CONFIG, payload)
@@ -204,6 +205,42 @@ async def test_download_voice_and_reject_oversized() -> None:
     assert await adapter.download(CONFIG, Media(file_id="f")) == b"OGG-AUDIO"
     with pytest.raises(ChannelError):
         await adapter.download(CONFIG, Media(file_id="f", size=26 * 1024 * 1024))
+
+
+def test_parse_picks_largest_allowed_photo_and_caption() -> None:
+    payload = fixture("telegram_photo")
+    payload["message"] |= {
+        "caption": "есть такое?",
+        "photo": [
+            {"file_id": "small", "width": 90, "height": 90, "file_size": 1_000},
+            {"file_id": "large", "width": 1280, "height": 960, "file_size": 200_000},
+            {"file_id": "huge", "width": 9000, "height": 9000, "file_size": 11 * 1024 * 1024},
+        ],
+    }
+    [message] = TelegramAdapter().parse(CONFIG, payload)
+    assert message.text == "есть такое?"
+    assert [m.file_id for m in message.media] == ["large"]
+
+
+@pytest.mark.parametrize(
+    ("mime_type", "kinds", "words"),
+    [("image/png", ["image"], ""), ("application/pdf", [], "[покупатель отправил файл]")],
+)
+def test_parse_picture_sent_as_file(mime_type: str, kinds: list[str], words: str) -> None:
+    payload = fixture("telegram_photo")
+    del payload["message"]["photo"]
+    payload["message"]["document"] = {"file_id": "d", "mime_type": mime_type, "file_size": 5}
+    [message] = TelegramAdapter().parse(CONFIG, payload)
+    assert [m.kind for m in message.media] == kinds
+    assert message.text == words
+
+
+async def test_photo_limit_is_lower_than_voice() -> None:
+    adapter = adapter_for(FakeTelegram())
+    size = 11 * 1024 * 1024
+    assert await adapter.download(CONFIG, Media(file_id="f", size=size))
+    with pytest.raises(ChannelError):
+        await adapter.download(CONFIG, Media(kind="image", file_id="f", size=size))
 
 
 async def test_button_press_is_acknowledged() -> None:

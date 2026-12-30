@@ -29,6 +29,8 @@ let push: (text: string, id?: string, cards?: unknown[]) => void;
 let failing: boolean;
 let forms: { path: string; body: Record<string, unknown> }[];
 let answer: () => Response;
+let photos: FormData[];
+let photoStatus: number;
 
 const PRODUCT = {
   title: "Розовые пионы",
@@ -71,6 +73,15 @@ function write(root: ShadowRoot, text: string) {
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
 }
 
+const PHOTO = new File(["jpeg"], "IMG_1.jpg", { type: "image/jpeg" });
+
+function attach(root: ShadowRoot, file: File) {
+  const picker = get<HTMLInputElement>(root, "input[type=file]");
+  Object.defineProperty(picker, "files", { configurable: true, value: [file] });
+  Object.defineProperty(picker, "value", { configurable: true, writable: true, value: "" });
+  picker.dispatchEvent(new Event("change"));
+}
+
 describe("widget.js", () => {
   beforeEach(() => {
     document.body.innerHTML = "<h1>Букет  «Нежность»</h1>";
@@ -81,6 +92,9 @@ describe("widget.js", () => {
     sent = [];
     failing = false;
     forms = [];
+    photos = [];
+    photoStatus = 202;
+    URL.createObjectURL = vi.fn(() => "blob:photo");
     answer = () => json({ number: "1a2b3c4d", total_kzt: 64000, repeated: false }, 201);
     vi.stubGlobal(
       "fetch",
@@ -91,6 +105,11 @@ describe("widget.js", () => {
           if (failing) return json({}, 500);
           sent.push(JSON.parse(String(init?.body)) as Sent);
           return json({ accepted: true }, 202);
+        }
+        if (url.endsWith("/photos")) {
+          expect(init?.headers).not.toHaveProperty("Content-Type");
+          photos.push(init?.body as FormData);
+          return json({}, photoStatus);
         }
         if (/\/(orders|contact|rating)$/.test(url)) {
           forms.push({
@@ -482,5 +501,83 @@ describe("widget.js", () => {
     await vi.waitFor(() => expect(bubbles(root)).toContain("Ответ."));
     await vi.advanceTimersByTimeAsync(4 * 60_000);
     expect(root.querySelector(".tail")).toBeNull();
+  });
+
+  it("отправляет фото вместе с подписью и показывает его в переписке", async () => {
+    const root = mount();
+    await vi.waitFor(() => expect(get(root, ".launcher")).toBeTruthy());
+    attach(root, PHOTO);
+    expect(get(root, ".draft").hidden).toBe(false);
+    write(root, "Есть такой букет?");
+    await vi.waitFor(() => expect(photos).toHaveLength(1));
+    expect(photos[0]!.get("text")).toBe("Есть такой букет?");
+    expect(photos[0]!.get("id")).toMatch(/^[a-f0-9]{32}$/);
+    expect(photos[0]!.get("file")).toBeInstanceOf(File);
+    expect(sent).toHaveLength(0);
+    expect(get(root, ".draft").hidden).toBe(true);
+    expect(get<HTMLImageElement>(root, ".bubble img").alt).toBe("Фото");
+    expect(bubbles(root).at(-1)).toContain("Есть такой букет?");
+  });
+
+  it("после загрузки картинки остаётся внизу, но не сдвигает того, кто листает выше", async () => {
+    const root = mount();
+    await vi.waitFor(() => expect(get(root, ".launcher")).toBeTruthy());
+    attach(root, PHOTO);
+    write(root, "Есть такой?");
+    const log = get(root, ".log");
+    let height = 900;
+    Object.defineProperty(log, "scrollHeight", { get: () => height });
+    Object.defineProperty(log, "clientHeight", { value: 400 });
+    get(root, ".bubble img").dispatchEvent(new Event("load"));
+    expect(log.scrollTop).toBe(900);
+
+    log.scrollTop = 100;
+    log.dispatchEvent(new Event("scroll"));
+    height = 1200;
+    get(root, ".bubble img").dispatchEvent(new Event("load"));
+    expect(log.scrollTop).toBe(100);
+  });
+
+  it("берёт картинку из буфера, а текст вставляет как обычно", async () => {
+    const root = mount();
+    await vi.waitFor(() => expect(get(root, ".launcher")).toBeTruthy());
+    const paste = (files: File[]) => {
+      const event = new Event("paste", { cancelable: true });
+      Object.assign(event, { clipboardData: { files } });
+      get(root, "textarea").dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(paste([])).toBe(false);
+    expect(get(root, ".draft").hidden).toBe(true);
+    expect(paste([PHOTO])).toBe(true);
+    get(root, ".draft button").click();
+    expect(get(root, ".draft").hidden).toBe(true);
+    paste([PHOTO]);
+    write(root, "");
+    await vi.waitFor(() => expect(photos).toHaveLength(1));
+    expect(photos[0]!.get("text")).toBe("");
+  });
+
+  it("объясняет, что файл не подошёл, и не предлагает повтор", async () => {
+    photoStatus = 415;
+    const root = mount();
+    await vi.waitFor(() => expect(get(root, ".launcher")).toBeTruthy());
+    attach(root, PHOTO);
+    write(root, "");
+    await vi.waitFor(() => expect(get(root, ".failure").textContent).toContain("JPEG, PNG"));
+    expect(root.querySelector(".failure .retry")).toBeNull();
+  });
+
+  it("после перезагрузки помнит, что было фото, но не хранит сам снимок", async () => {
+    const root = mount();
+    await vi.waitFor(() => expect(get(root, ".launcher")).toBeTruthy());
+    attach(root, PHOTO);
+    write(root, "");
+    await vi.waitFor(() => expect(photos).toHaveLength(1));
+    expect(JSON.stringify(localStorage)).not.toContain("blob:");
+    document.getElementById("satushy-widget")!.remove();
+    const again = mount();
+    await vi.waitFor(() => expect(bubbles(again).join()).toContain("Фото"));
+    expect(again.querySelector(".bubble img")).toBeNull();
   });
 });

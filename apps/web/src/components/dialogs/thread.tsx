@@ -17,6 +17,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import useSWR, { useSWRConfig } from "swr";
 
 import { Button, buttonVariants } from "@/components/ui/button";
+import { CustomerPhoto } from "./customer-photo";
 import { Notice } from "@/components/ui/notice";
 import { FormError, LoadError, Loading } from "@/components/ui/page";
 import { MissingRecord } from "@/components/ui/missing-record";
@@ -64,7 +65,15 @@ function ProductCard({ card }: { card: Schemas["CardOut"] }) {
   );
 }
 
-function Bubble({ message, fresh }: { message: Message; fresh?: boolean }) {
+function Bubble({
+  message,
+  conversationId,
+  fresh,
+}: {
+  message: Message;
+  conversationId: string;
+  fresh?: boolean;
+}) {
   if (message.role === "system") {
     return <p className="max-w-md self-center text-center text-xs text-steel">{message.content}</p>;
   }
@@ -97,7 +106,11 @@ function Bubble({ message, fresh }: { message: Message; fresh?: boolean }) {
             Голосовое, расшифровка
           </span>
         )}
-        {message.content ?? <span className="text-steel">Без текста</span>}
+        {message.photos.map((photo, index) => (
+          <CustomerPhoto key={photo.id ?? index} photo={photo} conversationId={conversationId} />
+        ))}
+        {message.content ||
+          (message.photos.length === 0 && <span className="text-steel">Без текста</span>)}
       </div>
       {message.cards.map((card) => (
         <ProductCard key={card.id} card={card} />
@@ -136,16 +149,33 @@ function Bubble({ message, fresh }: { message: Message; fresh?: boolean }) {
 }
 
 function Messages({ detail }: { detail: Detail }) {
-  const end = useRef<HTMLDivElement>(null);
+  const log = useRef<HTMLDivElement>(null);
+  const pinned = useRef(true);
   const last = detail.messages.at(-1)?.id;
   const [initial] = useState(() => new Set(detail.messages.map((message) => message.id)));
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "end" });
+    const box = log.current;
+    if (!box) return;
+    const toEnd = () => {
+      if (pinned.current) box.scrollTop = box.scrollHeight;
+    };
+    pinned.current = true;
+    toEnd();
+    // Фото и разбор ответа меняют высоту уже после показа.
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(toEnd);
+    observer.observe(box);
+    if (box.firstElementChild) observer.observe(box.firstElementChild);
+    return () => observer.disconnect();
   }, [last, detail.id]);
 
   const days: string[] = [];
   return (
     <div
+      ref={log}
+      onScroll={({ currentTarget: box }) => {
+        pinned.current = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+      }}
       role="log"
       aria-label="Переписка"
       aria-live="polite"
@@ -164,11 +194,14 @@ function Messages({ detail }: { detail: Detail }) {
                   {day}
                 </p>
               )}
-              <Bubble message={message} fresh={!initial.has(message.id)} />
+              <Bubble
+                message={message}
+                conversationId={detail.id}
+                fresh={!initial.has(message.id)}
+              />
             </div>
           );
         })}
-        <div ref={end} />
       </div>
     </div>
   );

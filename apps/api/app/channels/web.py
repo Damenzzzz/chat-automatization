@@ -69,7 +69,8 @@ class WebAdapter:
         customer = customer_id(payload["session"])
         pressed = payload.get("payload")
         text = button_text(pressed) if pressed else str(payload.get("text") or "").strip()
-        if not text:
+        photo_id = payload.get("photo_id")
+        if not text and not photo_id:
             return []
         return [
             IncomingMessage(
@@ -77,6 +78,9 @@ class WebAdapter:
                 external_id=f"{customer}:{payload['id']}",
                 customer_external_id=customer,
                 text=text,
+                media=[Media(kind="image", file_id=photo_id, photo_id=photo_id)]
+                if photo_id
+                else [],
                 received_at=datetime.now(UTC),
             )
         ]

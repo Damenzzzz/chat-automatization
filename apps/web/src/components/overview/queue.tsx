@@ -7,7 +7,7 @@ import useSWR from "swr";
 import { logHref, type Step } from "@/components/chains/catalog";
 import { StepDecision } from "@/components/chains/step-decision";
 import { useNeedsOwner } from "@/components/chains/use-steps";
-import { CHANNEL_NAMES, customerName } from "@/components/dialogs/labels";
+import { CHANNEL_NAMES, customerName, previewText } from "@/components/dialogs/labels";
 import { NextStepButton } from "@/components/leads/lead-fields";
 import { useLeadEdit, type LeadRow } from "@/components/leads/use-lead";
 import { useBotState } from "@/components/shell/bot-state";
@@ -293,7 +293,7 @@ export function Queue({ range }: { range: Range }) {
             urgent
             figure={waited(row.last_message_at)}
             title={`${customerName(row)}, ${CHANNEL_NAMES[row.channel ?? ""] ?? "чат"}`}
-            text={row.preview ?? "Голосовое сообщение"}
+            text={previewText(row)}
           >
             <Go href={`/dialogs?id=${row.id}&filter=human`} primary>
               Ответить

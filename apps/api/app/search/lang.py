@@ -87,3 +87,8 @@ def question_lang(text: str) -> Lang | None:
     if kk == ru:
         return None
     return "kk" if kk else "ru"
+
+
+def catalog_lang(names: list[str]) -> Lang | None:
+    """На каком языке ведётся каталог: по названиям товаров."""
+    return detect_lang(" ".join(names))

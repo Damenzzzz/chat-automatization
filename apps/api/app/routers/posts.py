@@ -27,6 +27,7 @@ from app.channels.registry import get_adapters
 from app.channels.store import load_channel
 from app.channels.telegram import TelegramAdapter
 from app.channels.types import ChannelAdapter, ChannelError
+from app.core.images import ImageRejectedError
 from app.core.queue import Queue, get_queue
 from app.core.ratelimit import limit
 from app.core.redis import get_redis
@@ -36,7 +37,6 @@ from app.marketing.copy import CampaignTextRejectedError
 from app.models import Channel, Post, Product, Tenant, User
 from app.posts.images import (
     MAX_UPLOAD_BYTES,
-    ImageRejectedError,
     fetch_public_image,
     normalize_upload,
     render_card,

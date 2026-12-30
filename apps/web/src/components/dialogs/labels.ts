@@ -33,3 +33,7 @@ export function customerName(row: {
 }): string {
   return row.customer_name || row.customer_phone || "Покупатель";
 }
+
+export function previewText(row: { preview: string | null; preview_photo: boolean }): string {
+  return row.preview || (row.preview_photo ? "Фото" : "Голосовое сообщение");
+}

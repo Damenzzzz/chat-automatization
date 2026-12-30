@@ -69,7 +69,8 @@ def _contents(messages: Sequence[Message]) -> tuple[str | None, list[gt.Content]
             else:
                 contents.append(gt.Content(role="user", parts=[part]))
             continue
-        parts = [gt.Part(text=m.text)] if m.text else []
+        parts = [gt.Part.from_bytes(data=i.data, mime_type=i.mime_type) for i in m.images]
+        parts += [gt.Part(text=m.text)] if m.text else []
         parts += [
             gt.Part(
                 function_call=gt.FunctionCall(name=c.name, args=c.args, id=c.id),

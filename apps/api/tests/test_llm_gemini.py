@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from structlog.testing import capture_logs
 
 from app.core.config import get_settings
-from app.llm import GeminiLLM, LLMError, Message, Tool, Usage
+from app.llm import GeminiLLM, ImagePart, LLMError, Message, Tool, Usage
 from app.llm.deadline import llm_deadline
 
 
@@ -234,3 +234,17 @@ async def test_turn_deadline_stops_retries() -> None:
 
     assert len(models.calls) == 1
     assert sleeps == []
+
+
+async def test_images_go_before_text_as_inline_bytes() -> None:
+    models = FakeModels(_response(gt.Part(text="Букет.")))
+    llm, _ = _llm(models)
+    photo = ImagePart(b"jpeg-bytes")
+
+    await llm.generate("gemini-3.5-flash-lite", [Message("user", "Что это?", images=(photo,))])
+
+    [content] = models.calls[0]["contents"]
+    image, words = content.parts
+    assert (image.inline_data.data, image.inline_data.mime_type) == (b"jpeg-bytes", "image/jpeg")
+    assert words.text == "Что это?"
+    assert "jpeg-bytes" not in repr(photo)

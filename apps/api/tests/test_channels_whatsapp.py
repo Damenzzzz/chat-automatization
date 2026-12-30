@@ -308,9 +308,27 @@ def test_parse_interactive_button_and_list() -> None:
     assert row.text == "Доставка завтра"
 
 
-def test_parse_attachment_placeholder() -> None:
-    [image] = WhatsAppAdapter().parse(CONFIG, fixture("whatsapp_image"))
-    assert image.text == "[покупатель отправил фото]"
+def test_parse_photo_with_caption() -> None:
+    payload = fixture("whatsapp_image")
+    [image] = WhatsAppAdapter().parse(CONFIG, payload)
+    assert image.text == ""
+    assert image.media == [Media(kind="image", file_id="55", mime_type="image/jpeg")]
+    message = payload["entry"][0]["changes"][0]["value"]["messages"][0]
+    message["image"]["caption"] = "сколько стоит?"
+    [image] = WhatsAppAdapter().parse(CONFIG, payload)
+    assert image.text == "сколько стоит?" and len(image.media) == 1
+
+
+def test_parse_document_is_photo_only_when_picture() -> None:
+    payload = fixture("whatsapp_image")
+    message = payload["entry"][0]["changes"][0]["value"]["messages"][0]
+    del message["image"]
+    message |= {"type": "document", "document": {"id": "9", "mime_type": "image/webp"}}
+    [picture] = WhatsAppAdapter().parse(CONFIG, payload)
+    assert [m.kind for m in picture.media] == ["image"]
+    message["document"]["mime_type"] = "application/pdf"
+    [document] = WhatsAppAdapter().parse(CONFIG, payload)
+    assert document.text == "[покупатель отправил файл]" and not document.media
 
 
 def test_parse_ignores_statuses_and_other_numbers() -> None:

@@ -113,6 +113,22 @@ class Message(IdMixin, TimestampMixin, TenantMixin, Base):
     trace: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
 
+class Photo(IdMixin, TenantMixin, Base):
+    __tablename__ = "photos"
+    __table_args__ = (Index("ix_photos_created_at", "created_at"),)
+
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("conversations.id", ondelete="SET NULL"), index=True
+    )
+    storage_key: Mapped[str] = mapped_column(String(200))
+    width: Mapped[int] = mapped_column(Integer)
+    height: Mapped[int] = mapped_column(Integer)
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=sql_text("now()")
+    )
+
+
 class Lead(IdMixin, TimestampMixin, TenantMixin, Base):
     __tablename__ = "leads"
     __table_args__ = (

@@ -73,3 +73,31 @@ async def test_retrieve_passes_relax_note_to_model(shop: tuple[uuid.UUID, uuid.U
     result = await agent.run(tenant_id=shop[0], conversation_id=shop[1], text="Пионы до 1000?")
     assert "ближайшие варианты дороже" in llm.calls[1].messages[-1].text
     assert result.reply == "До 1 000 ₸ букетов нет, пионы стоят 32 000 ₸."
+
+
+GADGETS = [
+    {"sku": "JBL-520", "name": "Наушники JBL Tune", "price": 24990, "stock": 12},
+    {"sku": "SN-100", "name": "Наушники Sony", "price": 15000, "stock": 3},
+    {"sku": "CH-20W", "name": "Зарядное устройство", "price": 6990, "stock": 25},
+    {"sku": "CS-01", "name": "Чехол силиконовый", "price": 4990, "stock": 15},
+]
+
+
+async def gadgets(engine: AsyncEngine, skus: set[str]) -> ToolBox:
+    tenant_id = await make_shop(engine, [p for p in GADGETS if p["sku"] in skus])
+    _, conversation_id = await make_conversation(engine, tenant_id)
+    return ToolBox(tenant_id, conversation_id, FakeML(), RecordingQueue(), sandbox=True)
+
+
+async def test_unrelated_cheap_goods_do_not_hide_the_asked_one(owner_engine: AsyncEngine) -> None:
+    tools = await gadgets(owner_engine, {"JBL-520", "CH-20W", "CS-01"})
+    found = await tools.search_products("JBL", budget_max=19990)
+    assert found.result["products"][0]["sku"] == "JBL-520"
+    assert "ничего не нашлось" in found.result["note"]
+
+
+async def test_budget_stays_when_a_fitting_product_exists(owner_engine: AsyncEngine) -> None:
+    tools = await gadgets(owner_engine, {"JBL-520", "SN-100", "CH-20W", "CS-01"})
+    found = await tools.search_products("наушники", budget_max=19990)
+    assert "JBL-520" not in [p["sku"] for p in found.result["products"]]
+    assert "note" not in found.result
