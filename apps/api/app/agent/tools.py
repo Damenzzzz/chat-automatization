@@ -231,10 +231,15 @@ class ToolBox(BookingTools):
         found = await self.find(query, requested, record=not self.sandbox)
         used = requested
         for relaxed, note in relaxations(requested):
-            if found:
+            if any(not hit.weak for hit in found):
                 break
-            found, used = await self.find(query, relaxed), relaxed
-            notes = [note]
+            wider = await self.find(query, relaxed)
+            if not found:
+                found, used, notes = wider, relaxed, [note]
+            elif fitting := [hit for hit in wider if not hit.weak]:
+                shown = {hit.id for hit in fitting}
+                found = fitting + [hit for hit in found if hit.id not in shown]
+                used, notes = relaxed, [note]
         items = [product_item(hit) for hit in found]
         if items and all(i["stock"] == 0 for i in items):
             shown = {i["id"] for i in items}
