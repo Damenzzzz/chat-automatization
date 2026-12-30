@@ -172,15 +172,24 @@ function Messages({ detail }: { detail: Detail }) {
   );
 }
 
+/** Недописанные ответы: переход к другому диалогу их не стирает. */
+const replies = new Map<string, string>();
+
 function Composer({ id, human, onSent }: { id: string; human: boolean; onSent: () => void }) {
   const { shop } = useSession();
-  const [text, setText] = useState("");
+  const [text, setReply] = useState(() => replies.get(id) ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [draft, setDraft] = useState<Schemas["DraftOut"] | null>(null);
   const [drafting, setDrafting] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const templates = shop?.reply_templates ?? [];
+
+  function setText(value: string) {
+    setReply(value);
+    if (value) replies.set(id, value);
+    else replies.delete(id);
+  }
 
   async function send(event?: FormEvent) {
     event?.preventDefault();
@@ -223,7 +232,7 @@ function Composer({ id, human, onSent }: { id: string; human: boolean; onSent: (
   }
 
   function insert(value: string) {
-    setText((current) => (current.trim() ? `${current.trimEnd()}\n${value}` : value));
+    setText(text.trim() ? `${text.trimEnd()}\n${value}` : value);
     field.current?.focus();
   }
 
@@ -310,6 +319,7 @@ function Composer({ id, human, onSent }: { id: string; human: boolean; onSent: (
           rows={2}
           maxLength={4000}
           value={text}
+          readOnly={busy}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={keydown}
           placeholder={human ? "Ответ покупателю" : "Напишите сами, и диалог перейдёт к вам"}
@@ -388,7 +398,7 @@ function VisitsPanel({ detail }: { detail: Detail }) {
   );
 }
 
-export function Thread({ id }: { id: string }) {
+export function Thread({ id, listHref = "/dialogs" }: { id: string; listHref?: string }) {
   const { mutate: mutateGlobal } = useSWRConfig();
   const key = `/conversations/${id}`;
   const { data, error, isLoading, mutate } = useSWR(key, () =>
@@ -465,7 +475,7 @@ export function Thread({ id }: { id: string }) {
         <MissingRecord title="Такого диалога нет">
           Его могли удалить, или ссылка ведёт в другой магазин. Выберите диалог в списке.
         </MissingRecord>
-        <Link href="/dialogs" className={cn(buttonVariants({ variant: "secondary" }), "mt-3")}>
+        <Link href={listHref} className={cn(buttonVariants({ variant: "secondary" }), "mt-3")}>
           Все диалоги
         </Link>
       </div>
@@ -501,7 +511,7 @@ export function Thread({ id }: { id: string }) {
           )}
         >
           <Link
-            href="/dialogs"
+            href={listHref}
             aria-label="К списку диалогов"
             className="-ml-2 flex size-11 items-center justify-center rounded-md lg:hidden"
           >

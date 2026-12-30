@@ -170,4 +170,37 @@ describe("Thread", () => {
 
     expect(screen.getByLabelText("Ваш ответ покупателю")).toHaveValue("Пионы привезём к шести");
   });
+
+  it("хранит начатый ответ у своего диалога", async () => {
+    vi.mocked(api.GET).mockImplementation(((
+      path: string,
+      options: { params: { path: { conversation_id: string } } },
+    ) =>
+      Promise.resolve({
+        data:
+          path === "/conversations/{conversation_id}"
+            ? { ...DETAIL, id: options.params.path.conversation_id }
+            : [],
+        response: new Response(null, { status: 200 }),
+      })) as never);
+    const cache = new Map();
+    const view = (id: string) => (
+      <SWRConfig value={{ provider: () => cache, shouldRetryOnError: false }}>
+        <Thread key={id} id={id} listHref="/dialogs?filter=human" />
+      </SWRConfig>
+    );
+    const { rerender } = render(view("a"));
+    await userEvent.type(await screen.findByLabelText("Ваш ответ покупателю"), "Привезём в пять");
+    expect(screen.getByRole("link", { name: "К списку диалогов" })).toHaveAttribute(
+      "href",
+      "/dialogs?filter=human",
+    );
+
+    rerender(view("b"));
+    expect(await screen.findByLabelText("Ваш ответ покупателю")).toHaveValue("");
+    rerender(view("a"));
+    const field = await screen.findByLabelText("Ваш ответ покупателю");
+    expect(field).toHaveValue("Привезём в пять");
+    await userEvent.clear(field);
+  });
 });

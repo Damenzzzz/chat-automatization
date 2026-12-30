@@ -12,7 +12,7 @@ import { Thread } from "@/components/dialogs/thread";
 import { useWaitingSummary } from "@/components/shell/waiting-summary";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
-import { Empty, LoadError, Loading } from "@/components/ui/page";
+import { Empty, FormError, LoadError, Loading } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { waitedFor, whenShort } from "@/lib/format";
@@ -159,6 +159,7 @@ function List({
   const [pages, setPages] = useState<Record<string, Row[]>>({});
   const [next, setNext] = useState<string | null | undefined>(undefined);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState<unknown>(null);
   const [input, setInput] = useState("");
   const [q, setQ] = useState("");
 
@@ -192,6 +193,7 @@ function List({
   async function loadMore() {
     if (!cursor) return;
     setLoadingMore(true);
+    setMoreError(null);
     try {
       const page = await unwrap(
         api.GET("/conversations", {
@@ -200,13 +202,17 @@ function List({
       );
       setPages({ ...pages, [bucket]: [...more, ...page.items] });
       setNext(page.next_before ?? null);
+    } catch (failure) {
+      setMoreError(failure);
     } finally {
       setLoadingMore(false);
     }
   }
 
-  const seen = new Set(data?.items.map((row) => row.id));
-  const rows = [...(data?.items ?? []), ...more.filter((row) => !seen.has(row.id))];
+  // Вернулись к фильтру — страницы читаются заново и могут повторить уже показанные строки.
+  const unique = new Map((data?.items ?? []).map((row) => [row.id, row]));
+  for (const row of more) if (!unique.has(row.id)) unique.set(row.id, row);
+  const rows = [...unique.values()];
   const waiting = rows.filter((row) => row.waiting);
   const rest = rows.filter((row) => !row.waiting);
   const ordered = [...waiting, ...rest];
@@ -365,7 +371,8 @@ function List({
           renderRows(ordered)
         )}
         {cursor && (
-          <div className="p-4">
+          <div className="flex flex-col gap-3 p-4">
+            <FormError error={moreError} />
             <Button
               variant="secondary"
               className="w-full"
@@ -509,7 +516,7 @@ export function DialogsView() {
         <List filter={filter} tag={tag} activeId={id} />
       </div>
       <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", !id && "max-lg:hidden")}>
-        {id ? <Thread key={id} id={id} /> : <WaitingPanel />}
+        {id ? <Thread key={id} id={id} listHref={dialogsHref(filter, tag)} /> : <WaitingPanel />}
       </div>
     </div>
   );
