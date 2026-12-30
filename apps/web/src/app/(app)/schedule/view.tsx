@@ -22,6 +22,7 @@ import { RulesForm, StaffSection } from "@/components/schedule/settings";
 import { useSession } from "@/components/shell/session";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { control } from "@/components/ui/field";
+import { confirmLeave } from "@/components/ui/form-footer";
 import { MissingRecord } from "@/components/ui/missing-record";
 import { Notice } from "@/components/ui/notice";
 import { Empty, LoadError, Loading, Page, PageHeader } from "@/components/ui/page";
@@ -446,7 +447,10 @@ export function ScheduleView() {
       >
         Бот видит свободное время мастеров и записывает клиентов сам.
       </PageHeader>
-      <Tabs tab={tab} onChange={(next) => go({ tab: next === "settings" ? "settings" : null })} />
+      <Tabs
+        tab={tab}
+        onChange={(next) => confirmLeave() && go({ tab: next === "settings" ? "settings" : null })}
+      />
       {body}
     </Page>
   );

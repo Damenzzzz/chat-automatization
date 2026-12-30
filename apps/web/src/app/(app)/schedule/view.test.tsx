@@ -279,4 +279,18 @@ describe("ScheduleView", () => {
     renderSchedule();
     expect(await screen.findByRole("region", { name: /Расписание на/ })).toBeInTheDocument();
   });
+
+  it("с правками правил не переключает вкладку без вопроса", async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    serve([STAFF]);
+    nav.reset(`day=${DAY}&tab=settings`);
+    renderSchedule();
+    const [option] = await screen.findAllByRole("checkbox");
+    await user.click(option);
+    await user.click(screen.getByRole("button", { name: "Расписание" }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(nav.search).toContain("tab=settings");
+    confirm.mockRestore();
+  });
 });

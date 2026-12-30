@@ -8,11 +8,12 @@ import { cn } from "@/lib/utils";
 import { Button } from "./button";
 
 const LEAVE = "Изменения не сохранены. Уйти со страницы?";
+export const CLOSE = "Изменения не сохранены. Закрыть без сохранения?";
 const unsaved = new Set<object>();
 
 /** Для переходов не по ссылке: `false` — человек решил остаться с правками. */
-export function confirmLeave(): boolean {
-  return unsaved.size === 0 || window.confirm(LEAVE);
+export function confirmLeave(question = LEAVE): boolean {
+  return unsaved.size === 0 || window.confirm(question);
 }
 
 /** Не даёт потерять правки: спрашивает при закрытии вкладки и при переходе по ссылке. */

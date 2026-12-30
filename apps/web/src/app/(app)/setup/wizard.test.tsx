@@ -111,4 +111,24 @@ describe("SetupWizard", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Сервер не ответил.");
     expect(pushMock).not.toHaveBeenCalled();
   });
+
+  it("с несохранёнными данными магазина не меняет шаг без вопроса", async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    searchParamsMock.value = "step=1";
+    vi.mocked(api.GET).mockResolvedValue({
+      data: [],
+      response: new Response(null, { status: 200 }),
+    } as never);
+    render(
+      <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
+        <SetupWizard />
+      </SWRConfig>,
+    );
+    await user.type(screen.getByDisplayValue("Цветы Пион"), " и роза");
+    await user.click(screen.getByRole("button", { name: /Товары|Каталог/ }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(pushMock).not.toHaveBeenCalled();
+    confirm.mockRestore();
+  });
 });

@@ -395,7 +395,7 @@ describe("MarketingView", () => {
     expect(screen.queryByDisplayValue("Новинки декабря")).toBeNull();
   });
 
-  it("с набранной рассылкой переспрашивает перед уходом по ссылке", async () => {
+  it("с набранной рассылкой переспрашивает перед уходом", async () => {
     const user = userEvent.setup();
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     getMock.mockResolvedValue({
@@ -415,6 +415,9 @@ describe("MarketingView", () => {
     await user.click(link);
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(follow).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "Все рассылки" }));
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(pushMock).not.toHaveBeenCalled();
     link.remove();
     confirm.mockRestore();
   });
