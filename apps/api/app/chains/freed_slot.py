@@ -3,11 +3,10 @@ from typing import ClassVar
 
 from pydantic import BaseModel, Field
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.automations.base import Context
 from app.booking.service import shop_zone
-from app.chains.base import Chain, Missing, Plan, booking_off
+from app.chains.base import Chain, Plan, booking_off
 from app.chains.lookup import draft_post
 from app.chains.steps import finish, to_owner
 from app.models import Appointment, ChainStep, ShopEvent, Staff
@@ -32,9 +31,7 @@ class FreedSlot(Chain[FreedSlotSettings]):
     default_enabled = True
     marketing = False
     settings_model = FreedSlotSettings
-
-    async def missing(self, session: AsyncSession) -> list[Missing]:
-        return await booking_off(session)
+    needs = (booking_off,)
 
     async def plan(
         self, ctx: Context, event: ShopEvent, settings: FreedSlotSettings

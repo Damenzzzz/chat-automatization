@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, ClassVar, Literal
@@ -20,6 +21,9 @@ class Missing(BaseModel):
     code: str
     text: str
     href: str
+
+
+type Need = Callable[[AsyncSession], Awaitable[list[Missing]]]
 
 
 class ModeSettings(BaseModel):
@@ -58,13 +62,15 @@ class Chain[S: BaseModel]:
     default_enabled: ClassVar[bool] = False
     # Сообщение покупателю — реклама: отказ от рассылок его останавливает.
     marketing: ClassVar[bool] = True
+    # Что должно быть включено; проверки общие, список цепочек делает каждую один раз.
+    needs: ClassVar[tuple[Need, ...]] = ()
     settings_model: type[S]
 
     def step_title(self, step: str) -> str:
         return self.steps.get(step.split(":", 1)[0], self.title)
 
     async def missing(self, session: AsyncSession) -> list[Missing]:
-        return []
+        return [gap for check in self.needs for gap in await check(session)]
 
     async def plan(self, ctx: Context, event: ShopEvent, settings: S) -> list[Plan] | None:
         """Шаги на событие; None — подождать, событие разберём на следующем проходе."""

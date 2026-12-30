@@ -1,10 +1,9 @@
 from typing import ClassVar
 
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.automations.base import Context
-from app.chains.base import Chain, Missing, Plan, TextSettings, booking_off, no_channel, text_field
+from app.chains.base import Chain, Plan, TextSettings, booking_off, no_channel, text_field
 from app.chains.lookup import add_tag, has_future_visit, visit_customer
 from app.chains.steps import finish, localized, message_step
 from app.models import Appointment, ChainStep, Customer, ShopEvent
@@ -30,9 +29,7 @@ class NoShow(Chain[NoShowSettings]):
     events = frozenset({"visit.no_show"})
     steps: ClassVar[dict[str, str]] = {"tag": "Метка «не пришёл»", "offer": "Другое время"}
     settings_model = NoShowSettings
-
-    async def missing(self, session: AsyncSession) -> list[Missing]:
-        return await booking_off(session) + await no_channel(session)
+    needs = (booking_off, no_channel)
 
     async def plan(
         self, ctx: Context, event: ShopEvent, settings: NoShowSettings

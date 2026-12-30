@@ -3,11 +3,10 @@ from typing import ClassVar
 
 from pydantic import BaseModel, Field
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.prompt import money
 from app.automations.base import Context, plural
-from app.chains.base import Chain, Missing, Plan, empty_catalog
+from app.chains.base import Chain, Plan, empty_catalog
 from app.chains.lookup import draft_post
 from app.chains.steps import finish, to_owner
 from app.models import ChainStep, IngestJob, Product, ShopEvent
@@ -35,9 +34,7 @@ class NewProduct(Chain[NewProductSettings]):
     steps: ClassVar[dict[str, str]] = {"post": "Пост о новинке", "batch": "Новые товары"}
     marketing = False
     settings_model = NewProductSettings
-
-    async def missing(self, session: AsyncSession) -> list[Missing]:
-        return await empty_catalog(session)
+    needs = (empty_catalog,)
 
     async def plan(
         self, ctx: Context, event: ShopEvent, settings: NewProductSettings
