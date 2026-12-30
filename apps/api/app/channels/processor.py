@@ -25,6 +25,7 @@ from app.core.queue import Queue
 from app.db.session import make_engine, tenant_session
 from app.marketing.optout import handle_campaign_opt_out
 from app.models import Channel, Conversation, Customer, Message, Tenant
+from app.photos import attach_photos
 
 log = structlog.get_logger()
 
@@ -326,6 +327,7 @@ class Processor:
                     media={"items": merged.media} if merged.media else None,
                 )
                 session.add(incoming)
+                await attach_photos(session, conversation_id, merged.media)
                 conversation.last_message_at = func.now()
                 await session.flush()
             stored = incoming.trace or {}

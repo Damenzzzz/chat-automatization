@@ -15,6 +15,9 @@ class ChatState(TypedDict, total=False):
     page: dict[str, str] | None
     customer_message_id: str
     voice_failed: bool
+    photos: list[dict[str, Any]]
+    photo_outcome: str | None
+    photo_reply: bool
     send_failed: bool
     paused: str | None
     human_mode: bool

@@ -4,6 +4,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 ALLOWED_FORMATS = ("JPEG", "PNG", "WEBP")
 MAX_PIXELS = 40_000_000
+PHOTO_MAX_BYTES = 10 * 1024 * 1024
 WHITE = (255, 255, 255)
 
 

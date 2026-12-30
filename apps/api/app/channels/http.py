@@ -4,13 +4,17 @@ from typing import Any
 
 import httpx
 from fastapi import HTTPException, Request, status
+from starlette.datastructures import FormData
+from starlette.types import Message
 
 from app.channels.types import ChannelError
+from app.core.images import PHOTO_MAX_BYTES
 
 Sleep = Callable[[float], Awaitable[None]]
 MAX_RETRY_AFTER = 10.0
 MAX_WEBHOOK_BODY = 2 * 1024 * 1024
 MAX_AUDIO_BYTES = 25 * 1024 * 1024
+MEDIA_LIMITS = {"audio": MAX_AUDIO_BYTES, "image": PHOTO_MAX_BYTES}
 
 
 class ChannelHttp:
@@ -68,7 +72,9 @@ class ChannelHttp:
             value = 0.5 * 2**attempt
         return min(MAX_RETRY_AFTER, value)
 
-    async def download(self, url: str, *, headers: dict[str, str] | None = None) -> bytes:
+    async def download(
+        self, url: str, *, headers: dict[str, str] | None = None, limit: int = MAX_AUDIO_BYTES
+    ) -> bytes:
         chunks: list[bytes] = []
         size = 0
         try:
@@ -79,13 +85,28 @@ class ChannelHttp:
                     )
                 async for chunk in response.aiter_bytes():
                     size += len(chunk)
-                    if size > MAX_AUDIO_BYTES:
+                    if size > limit:
                         raise ChannelError(f"{self.service}: файл слишком большой")
                     chunks.append(chunk)
         except httpx.HTTPError as exc:
             kind = type(exc).__name__
             raise ChannelError(f"{self.service}: файл не скачан ({kind})") from None
         return b"".join(chunks)
+
+
+async def read_form(request: Request, limit: int) -> FormData:
+    """Форма с файлом: размер считается по мере чтения, заголовку Content-Length не верим."""
+    size = 0
+
+    async def receive() -> Message:
+        nonlocal size
+        message = await request.receive()
+        size += len(message.get("body", b""))
+        if size > limit:
+            raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "body_too_large")
+        return message
+
+    return await Request(request.scope, receive).form(max_files=1, max_fields=5)
 
 
 async def read_body(request: Request, limit: int = MAX_WEBHOOK_BODY) -> bytes:

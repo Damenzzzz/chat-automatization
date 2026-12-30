@@ -140,7 +140,13 @@ async def meter_delivered_turn(
 async def startup(ctx: dict[str, Any]) -> None:
     queue = get_queue()
     outbound = Outbound(get_adapters())
-    deps = AgentDeps(llm=get_llm(), ml=get_ml_client(), queue=queue, channels=outbound)
+    deps = AgentDeps(
+        llm=get_llm(),
+        ml=get_ml_client(),
+        queue=queue,
+        channels=outbound,
+        storage=get_storage(),
+    )
     agent = Agent(deps, await get_checkpointer())
     ctx["agent"] = agent
     ctx["processor"] = Processor(get_redis(), queue, agent, outbound)

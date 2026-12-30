@@ -15,6 +15,19 @@ from app.agent.booking import BOOKING_TOOLS
 from app.agent.graph import MAX_RETRIES, MAX_TOOL_HOPS
 from app.agent.guard import NO_TERMS, check_reply, promises_manager
 from app.agent.llmcall import call_llm
+from app.agent.look import (
+    MAX_LOOK,
+    REPLIES,
+    PhotoLook,
+    described,
+    is_exact,
+    look_messages,
+    outcome_of,
+    photo_errors,
+    photo_label,
+    photo_notes,
+    says_nothing_more,
+)
 from app.agent.prompt import ShopProfile, load_profile
 from app.agent.respond import (
     FALLBACK,
@@ -34,6 +47,7 @@ from app.agent.understand import (
     is_injection,
     merge_slots,
     router_messages,
+    said_with_photos,
 )
 from app.billing.alerts import NOTIFY_OWNER, balance_alert
 from app.billing.ledger import charge_reply, estimated_reply_price, get_balance, reply_cost
@@ -42,13 +56,23 @@ from app.chains.events import note_unanswered
 from app.channels.outgoing import MAX_CARDS, WEB_CARDS, mentioned_products, product_card
 from app.channels.types import ChannelError, Media, OutgoingMessage, ProductCard
 from app.core.config import get_settings
+from app.core.images import ImageRejectedError
 from app.core.poke import poke
 from app.core.queue import Queue
+from app.core.storage import Storage
 from app.db.session import tenant_session
 from app.leads import OPEN_LEAD
-from app.llm import LLM, LLMError, Tool, ToolCall
+from app.llm import LLM, ImagePart, LLMError, Tool, ToolCall
 from app.mlclient import MLError, Transcript
 from app.models import Channel, Conversation, Lead, Message, Product, Tenant, Unanswered
+from app.photos import (
+    PhotoError,
+    attach_photos,
+    photo_id_for,
+    read_photo,
+    save_photo,
+    too_many_photos,
+)
 from app.search.lang import detect_lang, question_lang
 from app.search.types import SearchML
 
@@ -116,6 +140,7 @@ class AgentDeps:
     ml: AgentML
     queue: Queue
     channels: ChannelPort | None = None
+    storage: Storage | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
 
@@ -134,6 +159,12 @@ def last_human(state: ChatState) -> str:
         if isinstance(message, HumanMessage):
             return str(message.content)
     return ""
+
+
+def asked(state: ChatState) -> str:
+    """Вопрос для списка неотвеченных: у фото без подписи своих слов нет."""
+    last = next((m for m in reversed(state["messages"]) if isinstance(m, HumanMessage)), None)
+    return said_with_photos(last) if last else ""
 
 
 def confirmed_delivery(state: ChatState, stored: dict[str, Any]) -> ChatState:
@@ -276,6 +307,9 @@ class AgentNodes:
             "human_mode": mode == "human" or shop_paused or channel_paused,
             "customer_message_id": str(message.id),
             "voice_failed": False,
+            "photos": [],
+            "photo_outcome": None,
+            "photo_reply": False,
             "send_failed": False,
             "paused": None,
             "context": [*recalled, *booking, *placed],
@@ -379,11 +413,15 @@ class AgentNodes:
 
     async def transcribe(self, state: ChatState) -> dict[str, Any]:
         hints = await self.voice_hints(state)
-        items = [await self.recognize(state, item, hints) for item in state.get("media", [])]
+        items = [
+            await self.recognize(state, item, hints) if item.get("kind") != "image" else item
+            for item in state.get("media", [])
+        ]
         spoken = [i["transcript"] for i in items if i.get("transcript")]
         last = next(m for m in reversed(state["messages"]) if isinstance(m, HumanMessage))
         typed = str(last.content)
         heard = "\n".join(part for part in (typed, *spoken) if part)
+        photos = any(item.get("kind") == "image" for item in items)
         failed = not spoken
         async with tenant_session(self.tenant(state)) as session:
             await session.execute(
@@ -395,7 +433,7 @@ class AgentNodes:
             "messages": [
                 HumanMessage(
                     id=last.id,
-                    content=heard or VOICE_PLACEHOLDER,
+                    content=heard or ("" if photos else VOICE_PLACEHOLDER),
                     additional_kwargs=last.additional_kwargs,
                 )
             ],
@@ -404,11 +442,149 @@ class AgentNodes:
                 state,
                 "transcribe",
                 recognized=len(spoken),
-                total=len(items),
-                languages=[i.get("language") for i in items],
+                total=sum(i.get("kind") != "image" for i in items),
+                languages=[i.get("language") for i in items if i.get("kind") != "image"],
                 hinted=hints is not None,
                 failed=failed,
             ),
+        }
+
+    async def receive_photo(
+        self, state: ChatState, item: dict[str, Any], index: int
+    ) -> dict[str, Any]:
+        channels, channel_id, storage = (
+            self.deps.channels,
+            state.get("channel_id"),
+            self.deps.storage,
+        )
+        if item.get("photo_id"):
+            return item
+        if storage is None or channels is None or not channel_id:
+            return {**item, "error": "photo_unavailable"}
+        conversation_id = uuid.UUID(state["conversation_id"])
+        async with tenant_session(self.tenant(state)) as session:
+            if await too_many_photos(session, conversation_id):
+                return {**item, "error": "photo_limit"}
+        try:
+            data = await channels.download(uuid.UUID(channel_id), Media.model_validate(item))
+            photo_id = photo_id_for(state["customer_message_id"], index)
+            saved = await save_photo(storage, self.tenant(state), photo_id, data, conversation_id)
+        except (ChannelError, ImageRejectedError, PhotoError) as exc:
+            log.warning("agent.photo_failed", channel_id=channel_id, error=str(exc))
+            return {**item, "error": str(exc)}
+        return {**item, **saved}
+
+    async def receive_photos(self, state: ChatState) -> dict[str, Any]:
+        """Без модели: фото нужно сотруднику и тогда, когда бот молчит."""
+        items = [
+            await self.receive_photo(state, item, index) if item.get("kind") == "image" else item
+            for index, item in enumerate(state.get("media", []))
+        ]
+        async with tenant_session(self.tenant(state)) as session:
+            await attach_photos(session, uuid.UUID(state["conversation_id"]), items)
+            await self.keep_media(session, state, items)
+        photos = [i for i in items if i.get("kind") == "image"]
+        return {
+            "media": items,
+            "messages": [self.photo_message(state, photos)],
+            "trace": step(
+                state,
+                "receive_photos",
+                total=len(photos),
+                saved=sum(bool(i.get("photo_id")) for i in photos),
+            ),
+        }
+
+    async def keep_media(
+        self, session: AsyncSession, state: ChatState, items: list[dict[str, Any]]
+    ) -> None:
+        await session.execute(
+            update(Message)
+            .where(Message.id == uuid.UUID(state["customer_message_id"]))
+            .values(media={"items": items})
+        )
+
+    def photo_message(self, state: ChatState, photos: list[dict[str, Any]]) -> HumanMessage:
+        last = next(m for m in reversed(state["messages"]) if isinstance(m, HumanMessage))
+        return HumanMessage(
+            id=last.id,
+            content=last.content,
+            additional_kwargs={
+                **last.additional_kwargs,
+                "photos": [photo_label(p) for p in photos],
+            },
+        )
+
+    async def describe(
+        self, state: ChatState, photos: list[dict[str, Any]], usage: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        llm, storage, settings = self.deps.llm, self.deps.storage, get_settings()
+        if llm is None or storage is None or not photos:
+            return []
+        try:
+            images = [
+                ImagePart(await read_photo(storage, self.tenant(state), uuid.UUID(p["photo_id"])))
+                for p in photos
+            ]
+            response, entry = await call_llm(
+                llm,
+                "look",
+                settings.llm_model_vision,
+                look_messages(images, last_human(state)),
+                schema=PhotoLook,
+                thinking=settings.llm_thinking_vision or None,
+            )
+        except (LLMError, PhotoError) as exc:
+            log.warning("agent.look_failed", error=str(exc))
+            return []
+        usage.append(entry)
+        if not isinstance(response.parsed, PhotoLook):
+            return []
+        return [
+            {**photo, **described(item)}
+            for photo, item in zip(photos, response.parsed.photos, strict=False)
+        ]
+
+    async def look(self, state: ChatState) -> dict[str, Any]:
+        items, caption = list(state.get("media", [])), last_human(state)
+        saved = [i for i in items if i.get("kind") == "image" and i.get("photo_id")]
+        usage = list(state.get("usage", []))
+        photos = await self.describe(state, saved[:MAX_LOOK], usage)
+        outcome = outcome_of(photos, caption)
+        seen = {p["photo_id"]: p for p in photos}
+        items = [seen.get(str(i.get("photo_id")), i) for i in items]
+        async with tenant_session(self.tenant(state)) as session:
+            await self.keep_media(session, state, items)
+        return {
+            "media": items,
+            "photos": photos,
+            "photo_outcome": outcome,
+            "photo_reply": outcome == "receipt"
+            or (outcome != "product" and says_nothing_more(caption)),
+            "messages": [self.photo_message(state, [i for i in items if i.get("kind") == "image"])],
+            "usage": usage,
+            "trace": step(
+                state,
+                "look",
+                outcome=outcome,
+                photos=[{"shot": p["shot"], "title": p.get("title")} for p in photos],
+            ),
+        }
+
+    async def photo_reply(self, state: ChatState) -> dict[str, Any]:
+        """Ответ без модели: чек она не должна ни подтвердить, ни опровергнуть."""
+        outcome = str(state.get("photo_outcome"))
+        lang = detect_lang(last_human(state)) or state.get("lang") or "ru"
+        human_mode = bool(state.get("human_mode"))
+        if outcome == "receipt":
+            await self.toolbox(state).handoff("покупатель прислал чек об оплате, проверьте её")
+            human_mode = True
+        return {
+            "messages": [AIMessage(REPLIES[outcome]["kk" if lang == "kk" else "ru"])],
+            "human_mode": human_mode,
+            "intent": None,
+            "lang": lang,
+            "trace": step(state, "photo_reply", outcome=outcome),
         }
 
     async def guard_in(self, state: ChatState) -> dict[str, Any]:
@@ -483,7 +659,18 @@ class AgentNodes:
         text = last_human(state)[:MAX_INPUT_CHARS]
         usage = list(state.get("usage", []))
         source = "llm"
-        if state.get("flagged"):
+        photos = [p for p in state.get("photos", []) if p.get("shot") == "product"]
+        on_photo = "; ".join(dict.fromkeys(photo_label(p) for p in photos))
+        if photos and says_nothing_more(text):
+            result = heuristic(text).model_copy(
+                update={
+                    "lang": detect_lang(text) or state.get("lang") or "ru",
+                    "intent": "product",
+                    "search_query": photos[0]["search_query"],
+                }
+            )
+            source = "photo"
+        elif state.get("flagged"):
             result = heuristic(text).model_copy(update={"intent": "offtopic"})
             source = "guard"
         elif not state.get("media") and SMALLTALK_SHORTCUT.fullmatch(text.strip()):
@@ -497,7 +684,7 @@ class AgentNodes:
                     self.deps.llm,
                     "understand",
                     settings.llm_model_router,
-                    router_messages(state.get("messages", []), text, page_title(state)),
+                    router_messages(state.get("messages", []), text, page_title(state), on_photo),
                     schema=Understanding,
                     thinking=settings.llm_thinking_router or None,
                 )
@@ -510,6 +697,8 @@ class AgentNodes:
             except LLMError as exc:
                 log.warning("agent.understand_failed", error=str(exc))
                 result, source = heuristic(text), "heuristic"
+        if photos and source == "heuristic":
+            result = result.model_copy(update={"search_query": photos[0]["search_query"]})
         slots = merge_slots(state.get("slots"), result.slots)
         return {
             "lang": result.lang,
@@ -517,7 +706,7 @@ class AgentNodes:
             "complexity": result.complexity,
             "slots": slots,
             "search_query": (result.search_query or text)
-            if source == "llm"
+            if source in ("llm", "photo") or photos
             else page_search_query(result.search_query or text, text, page_title(state)),
             "kb_query": result.kb_query if result.intent in ("product", "order") else None,
             "follow_up": result.follow_up,
@@ -554,12 +743,20 @@ class AgentNodes:
         if slots.get("sku"):
             context = merge_context(context, (await box.get_product(str(slots["sku"]))).context)
         query = state.get("search_query") or last_human(state)
+        photos = state.get("photos", [])
+        for code in dict.fromkeys(p["sku"] for p in photos if p.get("sku")):
+            context = merge_context(context, (await box.get_product(code)).context)
         found = await box.search_products(query, budget_max=slots.get("budget_max"))
         context = merge_context(context, found.context)
+        products = [p for p in photos if p.get("shot") == "product"]
+        for photo in products[1:]:
+            more = await box.search_products(photo["search_query"])
+            context = merge_context(context, more.context)
         skus = [c.get("sku") for c in context if c["type"] == "product"]
         return {
             "context": context,
             "search_notes": found.notes,
+            "photos": [self.match_photo(p, context) for p in photos],
             "trace": step(
                 state,
                 "retrieve",
@@ -569,6 +766,12 @@ class AgentNodes:
                 relaxed=found.notes,
             ),
         }
+
+    def match_photo(self, photo: dict[str, Any], context: list[dict[str, Any]]) -> dict[str, Any]:
+        same = next(
+            (c["name"] for c in context if c["type"] == "product" and is_exact(photo, c)), None
+        )
+        return {**photo, "exact": same}
 
     async def kb(self, state: ChatState) -> dict[str, Any]:
         query = state.get("kb_query") or state.get("search_query") or last_human(state)
@@ -607,6 +810,10 @@ class AgentNodes:
                 "Голосовое сообщение покупателя не удалось разобрать:"
                 " вежливо попроси написать текстом или записать ещё раз."
             )
+        images = sum(i.get("kind") == "image" for i in state.get("media", []))
+        notes += photo_notes(
+            state.get("photo_outcome"), state.get("photos", []), extra=images - MAX_LOOK
+        )
         if state.get("human_mode"):
             notes.append("Диалог передан менеджеру: скажи, что менеджер скоро подключится.")
         if intent == "product" and not self.found_new(state):
@@ -738,6 +945,7 @@ class AgentNodes:
         reply = str(last.content or "") if isinstance(last, AIMessage) else ""
         async with tenant_session(self.tenant(state)) as session:
             profile = await load_profile(session, self.tenant(state))
+        photos = state.get("photos", [])
         result = check_reply(
             reply,
             state.get("context", []),
@@ -746,6 +954,7 @@ class AgentNodes:
             state.get("slots", {}),
             lang=state.get("lang"),
         )
+        result.errors.extend(photo_errors(reply, photos))
         trace = step(
             state,
             "guard_out",
@@ -960,7 +1169,7 @@ class AgentNodes:
                 question = Unanswered(
                     tenant_id=self.tenant(state),
                     conversation_id=conversation_id,
-                    question=last_human(state),
+                    question=asked(state),
                     answer=reply,
                 )
                 session.add(question)

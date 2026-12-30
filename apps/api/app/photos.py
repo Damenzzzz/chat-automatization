@@ -12,14 +12,13 @@ from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.images import ImageRejectedError, open_image, to_jpeg
+from app.core.images import PHOTO_MAX_BYTES, open_image, to_jpeg
 from app.core.storage import Storage
 from app.db.session import get_sessionmaker, tenant_session
 from app.models import Photo
 
 log = structlog.get_logger()
 
-PHOTO_MAX_BYTES = 10 * 1024 * 1024
 PHOTO_SIDE = 1600
 PHOTOS_PER_HOUR = 40
 SWEEP_LIMIT = 5000
@@ -100,13 +99,17 @@ async def too_many_photos(session: AsyncSession, conversation_id: uuid.UUID) -> 
 
 async def read_photo(storage: Storage, tenant_id: uuid.UUID, photo_id: uuid.UUID) -> bytes:
     async with tenant_session(tenant_id) as session:
-        key = await session.scalar(select(Photo.storage_key).where(Photo.id == photo_id))
-    if key is None:
+        photo = await session.get(Photo, photo_id)
+    if photo is None:
         raise PhotoError("photo_not_found")
+    return await fetch_photo(storage, photo)
+
+
+async def fetch_photo(storage: Storage, photo: Photo) -> bytes:
     try:
-        return await storage.get(key)
+        return await storage.get(photo.storage_key)
     except STORAGE_ERRORS as exc:
-        log.warning("photo.read_failed", photo_id=str(photo_id), error=type(exc).__name__)
+        log.warning("photo.read_failed", photo_id=str(photo.id), error=type(exc).__name__)
         raise PhotoError("storage_unavailable") from None
 
 
@@ -130,16 +133,3 @@ async def purge_photos(storage: Storage, keep_days: int) -> int:
             await session.execute(delete(Photo).where(Photo.id == row.id))
         removed += 1
     return removed
-
-
-__all__ = [
-    "PHOTO_MAX_BYTES",
-    "ImageRejectedError",
-    "PhotoError",
-    "attach_photos",
-    "photo_id_for",
-    "purge_photos",
-    "read_photo",
-    "save_photo",
-    "too_many_photos",
-]

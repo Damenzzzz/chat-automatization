@@ -5,6 +5,8 @@ from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, Field
 
+PHOTO_TYPES = ("image/jpeg", "image/png", "image/webp")
+
 ChannelType = Literal["telegram", "whatsapp", "web", "instagram"]
 
 
@@ -13,8 +15,9 @@ class ChannelError(Exception):
 
 
 class Media(BaseModel):
-    kind: Literal["audio"] = "audio"
+    kind: Literal["audio", "image"] = "audio"
     file_id: str
+    photo_id: str | None = None
     mime_type: str | None = None
     size: int | None = None
 

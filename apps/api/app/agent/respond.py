@@ -7,6 +7,7 @@ from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, ToolMes
 
 from app.agent.prompt import ShopProfile, context_block, system_prompt
 from app.agent.session import session_start
+from app.agent.understand import said_with_photos
 from app.core.config import Settings
 from app.llm import LLMResponse, Message, ToolCall
 
@@ -65,7 +66,7 @@ def _calls(message: AIMessage) -> tuple[ToolCall, ...]:
 
 def _convert(message: AnyMessage) -> Message | None:
     if isinstance(message, HumanMessage):
-        return Message("user", str(message.content))
+        return Message("user", said_with_photos(message))
     if isinstance(message, AIMessage):
         return Message("model", str(message.content or ""), tool_calls=_calls(message))
     if isinstance(message, ToolMessage):
@@ -139,7 +140,9 @@ def build_messages(
                 notes=notes,
                 service=profile.service,
             )
-            out.append(Message("user", f"{block}\n\nСообщение покупателя:\n{message.content}"))
+            out.append(
+                Message("user", f"{block}\n\nСообщение покупателя:\n{said_with_photos(message)}")
+            )
         elif converted := _convert(message):
             out.append(converted)
     return out
