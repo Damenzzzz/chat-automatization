@@ -12,6 +12,7 @@ import {
   type FollowupSettings,
   type Kind,
   type LeadReminderSettings,
+  type SelfCheckSettings,
   type StockSettings,
   type TenderSettings,
 } from "./catalog";
@@ -418,6 +419,13 @@ export function SettingsForm({
       )}
       {kind === "tenders" && (
         <TendersForm value={value as TenderSettings} onChange={change} disabled={disabled} />
+      )}
+      {kind === "self_check" && (
+        <Recipients
+          value={(value as SelfCheckSettings).recipients}
+          onChange={(recipients) => change({ ...value, recipients })}
+          disabled={disabled}
+        />
       )}
       {kind === "booking_reminders" && (
         <BookingRemindersForm
