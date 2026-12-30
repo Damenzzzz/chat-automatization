@@ -38,6 +38,10 @@ ORDER_BEFORE = re.compile(
     r"(?:заказ|покупк)\w*\s+(?:на|в|за|стоимостью|суммой)\s+(?:сумму\s+)?$", re.IGNORECASE
 )
 ORDER_AFTER = re.compile(r"\s*(?:₸|тг|тенге|теңге)?\w*\s*(?:тапсырыс|сомаға)", re.IGNORECASE)
+DENIED_BEFORE = re.compile(r"\bне\s+(?:за\s+|по\s+)?$", re.IGNORECASE)
+DENIED_AFTER = re.compile(
+    r"\s*(?:не\s+(?:могу|можем|сможем|смогу|получится|отда\w+|прода\w+)|емес)", re.IGNORECASE
+)
 MINIMUM = re.compile(r"миним|кемінде|ең аз", re.IGNORECASE)
 # «3 дня», «256 ГБ», «42 размер» — не количество товара: на них цену не умножают.
 NOT_A_COUNT = (
@@ -83,6 +87,14 @@ TOPICS = {
     "гарантию": re.compile(r"гаранти|кепілдік", re.I),
     "рассрочку": re.compile(r"рассрочк|кредит|бөліп төле", re.I),
 }
+PERCENT = re.compile(r"(?<![\w.,])(?P<num>\d+(?:[.,]\d+)?)\s*(?:%|процент\w*|пайыз\w*)", re.I)
+DISCOUNT = re.compile(r"скидк|дешевле|жеңілдік|арзан", re.I)
+NO_PERCENT = "процента «{}» нет в правилах магазина: не обещай его"
+REFUSAL = re.compile(
+    r"не\s+(?:можем|могу|сможем|смогу|делаем|даём|даем|предусмотрен\w*|действу\w+|предоставля\w+)"
+    r"|к сожалению|мүмкін емес|қарастырылмаған|өкінішке|бере алмай|жасай алмай",
+    re.I,
+)
 # Покупатель назвал модель, которой нет: «Galaxy S24 у нас нет» — не выдуманный артикул.
 ABSENT = re.compile(
     r"\bнет\s+в\s+(?:наличии|каталоге|продаже|ассортименте)|\bнет\s*(?:[,.;]|$)"
@@ -315,13 +327,22 @@ def _about_order(amount: Amount) -> bool:
     return bool(ORDER_BEFORE.search(before) or ORDER_AFTER.match(after))
 
 
+def _denied(amount: Amount) -> bool:
+    """«Стоит 52 000 ₸, а не 5 000 ₸», «за 8 000 ₸ не отдадим»: отрицание стоит вплотную к сумме."""
+    before, _, after = amount.sentence.partition(amount.text)
+    return bool(DENIED_BEFORE.search(before) or DENIED_AFTER.match(after))
+
+
 def _is_allowed(amount: Amount, allowed: Allowed, sums: set[int], only_rules: bool) -> bool:
-    """Число покупателя можно повторить как бюджет или, в ответе по правилам, как сумму заказа."""
+    """Число покупателя можно повторить как бюджет, в отказе или, в ответе по правилам,
+    как сумму заказа."""
     if amount.value in sums:
         return True
     if amount.value not in allowed.budget:
         return False
-    return bool(BUDGET_WORDS.search(amount.sentence)) or (only_rules and _about_order(amount))
+    if BUDGET_WORDS.search(amount.sentence) or _denied(amount):
+        return True
+    return only_rules and _about_order(amount)
 
 
 def quantities(text: str) -> set[float]:
@@ -363,6 +384,17 @@ def sources_text(
     return "\n".join(parts)
 
 
+def rules_text(context: list[dict[str, Any]], profile: ShopProfile) -> str:
+    kb = [
+        f"{item.get('title') or ''} {item.get('text') or ''}"
+        for item in context
+        if item.get("type") == "kb"
+    ]
+    return "\n".join(
+        [profile.tone or "", profile.greeting or "", *map(str, profile.rules.values()), *kb]
+    )
+
+
 def shop_text(context: list[dict[str, Any]], profile: ShopProfile) -> str:
     names = [str(item.get("name") or "") for item in context if item.get("type") == "product"]
     return "\n".join([sources_text(context, profile), *names])
@@ -371,6 +403,25 @@ def shop_text(context: list[dict[str, Any]], profile: ShopProfile) -> str:
 def codes(text: str) -> set[str | None]:
     """Обозначения, похожие на артикул: «Galaxy A55» и «цемент М500» из названий — не артикулы."""
     return {sku_norm(token) for token in SKU_LIKE.findall(text)}
+
+
+def percents(text: str) -> set[float]:
+    return {float(m["num"].replace(",", ".")) for m in PERCENT.finditer(text)}
+
+
+def check_percents(
+    reply: str, context: list[dict[str, Any]], profile: ShopProfile, customer_text: str
+) -> list[str]:
+    """Процент скидки или предоплаты — только из данных магазина; чужой — лишь в отказе."""
+    known, asked = percents(shop_text(context, profile)), percents(customer_text)
+    errors = []
+    for sentence in SENTENCE.split(reply):
+        refused = bool(REFUSAL.search(sentence))
+        for match in PERCENT.finditer(sentence):
+            value = float(match["num"].replace(",", "."))
+            if value not in known and not (refused and value in asked):
+                errors.append(f"{NO_PERCENT.format(match.group(0).strip())}")
+    return errors
 
 
 def check_facts(
@@ -407,6 +458,7 @@ def check_facts(
         for topic, pattern in TOPICS.items():
             if pattern.search(reply) and not pattern.search(shop_data):
                 errors.append(f"{NO_TERMS} {topic}: не придумывай, предложи уточнить у менеджера")
+    errors += check_percents(reply, context, profile, customer_text)
     if profile.booking:
         errors += check_times(reply, context, profile, customer_text)
     words = WORD.findall(reply)
@@ -414,6 +466,20 @@ def check_facts(
     if lang == "kk" and kk_shop and len(words) >= KK_CHECK_WORDS and detect_lang(reply) == "ru":
         errors.append("покупатель пишет по-казахски, а ответ на русском")
     return errors
+
+
+def discounted(values: set[int], rules: str) -> set[int]:
+    """Доля цены по проценту из правил магазина или базы знаний; цена за вычетом доли —
+    только если правило говорит о скидке, а не о предоплате."""
+    found: set[int] = set()
+    for sentence in SENTENCE.split(rules):
+        off = bool(DISCOUNT.search(sentence))
+        for percent in percents(sentence):
+            if 0 < percent < 100:
+                found |= {round(v * percent / 100) for v in values}
+                if off:
+                    found |= {round(v * (100 - percent) / 100) for v in values}
+    return found
 
 
 def counts(reply: str, customer_text: str, earlier: Iterable[str] = ()) -> set[float]:
@@ -442,7 +508,7 @@ def check_reply(
     lines = {
         round(price * count) for price in prices for count in counts(reply, customer_text, earlier)
     }
-    allowed = sources.sums(lines)
+    allowed = sources.sums(lines) | discounted(prices | lines, rules_text(context, profile))
     only_rules = bool(context) and all(item.get("type") == "kb" for item in context)
     for amount in amounts(reply):
         result.amounts.append(amount.value)
