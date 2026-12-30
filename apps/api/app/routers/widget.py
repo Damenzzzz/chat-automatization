@@ -8,9 +8,12 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from redis.asyncio import Redis
+from starlette.datastructures import UploadFile
 
 from app.agent.understand import is_injection
+from app.channels.gateway import Gateway
 from app.channels.http import read_body
+from app.channels.http import read_form as read_multipart
 from app.channels.orders import (
     ContactFields,
     OrderIn,
@@ -22,7 +25,7 @@ from app.channels.orders import (
 )
 from app.channels.registry import get_adapters
 from app.channels.store import load_channel_by_key
-from app.channels.types import ChannelAdapter, ChannelConfig
+from app.channels.types import ChannelAdapter, ChannelConfig, IncomingMessage
 from app.channels.web import (
     customer_id,
     new_session,
@@ -32,11 +35,14 @@ from app.channels.web import (
 )
 from app.channels.widget import widget_config as build_config
 from app.core.config import get_settings
+from app.core.images import PHOTO_MAX_BYTES, ImageRejectedError
 from app.core.net import client_ip
 from app.core.queue import Queue, get_queue
 from app.core.ratelimit import limit
 from app.core.redis import get_redis
+from app.core.storage import Storage, get_storage
 from app.db.session import tenant_session
+from app.photos import PhotoError, photo_id_for, save_photo
 from app.routers.webhooks import GatewayDep
 
 router = APIRouter(prefix="/widget", tags=["widget"])
@@ -48,12 +54,15 @@ SESSION_PER_MINUTE = 20
 IP_PER_MINUTE = 60
 FORMS_PER_HOUR = 10
 FORMS_PER_IP_HOUR = 30
+PHOTOS_PER_HOUR = 20
+PHOTOS_PER_IP_HOUR = 60
 SSE_BLOCK_MS = 15_000
 SSE_MAX_SECONDS = 300
 
 RedisDep = Annotated[Redis, Depends(get_redis)]
 AdaptersDep = Annotated[dict[str, ChannelAdapter], Depends(get_adapters)]
 QueueDep = Annotated[Queue, Depends(get_queue)]
+StorageDep = Annotated[Storage, Depends(get_storage)]
 OriginHeader = Annotated[str | None, Header(alias="Origin")]
 SessionHeader = Annotated[str | None, Header(alias="X-Widget-Session")]
 
@@ -69,6 +78,12 @@ class WidgetPage(BaseModel):
     model_config = ConfigDict(extra="forbid")
     url: str = Field(max_length=500)
     title: str = Field(max_length=200)
+
+
+class WidgetPhotoIn(BaseModel):
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")
+    text: str = Field(default="", max_length=2000)
+    page: WidgetPage | None = None
 
 
 def cors_headers(origin: str) -> dict[str, str]:
@@ -175,15 +190,91 @@ async def post_message(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "message_empty", headers=cors_headers(origin)
         )
-    page = clean_page(body.page.model_dump(), channel.domain) if body.page else None
-    if page:
-        messages[0].page = page
-    accepted = await gateway.accept(channel, messages[0])
+    return await take_message(gateway, channel, messages[0], body.page, origin)
+
+
+async def take_message(
+    gateway: Gateway,
+    channel: ChannelConfig,
+    message: IncomingMessage,
+    page: WidgetPage | None,
+    origin: str,
+) -> JSONResponse:
+    message.page = clean_page(page.model_dump(), channel.domain) if page else None
+    accepted = await gateway.accept(channel, message)
     return JSONResponse(
         {"accepted": accepted},
         status_code=status.HTTP_202_ACCEPTED,
         headers=cors_headers(origin),
     )
+
+
+async def read_photo_form(request: Request) -> tuple[WidgetPhotoIn, bytes]:
+    form = await read_multipart(request, PHOTO_MAX_BYTES + MAX_BODY)
+    try:
+        file = form.get("file")
+        if not isinstance(file, UploadFile):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "photo_missing")
+        url = form.get("page_url")
+        fields = WidgetPhotoIn.model_validate(
+            {
+                "id": form.get("id"),
+                "text": form.get("text") or "",
+                "page": {"url": url, "title": form.get("page_title") or ""} if url else None,
+            }
+        )
+        return fields, await file.read(PHOTO_MAX_BYTES + 1)
+    finally:
+        await form.close()
+
+
+@router.post("/{public_key}/photos")
+async def post_photo(
+    request: Request,
+    channel: ChannelDep,
+    gateway: GatewayDep,
+    adapters: AdaptersDep,
+    redis: RedisDep,
+    storage: StorageDep,
+    origin: OriginHeader = None,
+    session: SessionHeader = None,
+) -> JSONResponse:
+    origin = origin or ""
+    customer = await buyer(request, channel, redis, session, origin)
+    client = client_ip(request)
+    await enforce_limit(redis, f"widget-photo:{customer}", PHOTOS_PER_HOUR, origin, 3600)
+    await enforce_limit(
+        redis, f"widget-photo-ip:{channel.id}:{client}", PHOTOS_PER_IP_HOUR, origin, 3600
+    )
+    try:
+        body, data = await read_photo_form(request)
+        photo = await save_photo(
+            storage, channel.tenant_id, photo_id_for(channel.id, customer, body.id), data
+        )
+    except ValidationError:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "message_invalid", headers=cors_headers(origin)
+        ) from None
+    except ImageRejectedError as exc:
+        too_large = str(exc) == "image_too_large"
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE
+            if too_large
+            else status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            str(exc),
+            headers=cors_headers(origin),
+        ) from None
+    except PhotoError as exc:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, str(exc), headers=cors_headers(origin)
+        ) from None
+    except HTTPException as exc:
+        raise HTTPException(exc.status_code, exc.detail, headers=cors_headers(origin)) from None
+    [message] = adapters["web"].parse(
+        channel,
+        {"session": session, "id": body.id, "text": body.text, "photo_id": photo["photo_id"]},
+    )
+    return await take_message(gateway, channel, message, body.page, origin)
 
 
 async def read_form[Form: BaseModel](model: type[Form], request: Request, origin: str) -> Form:
