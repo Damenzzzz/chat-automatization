@@ -12,6 +12,17 @@ const PROBLEMS = {
   failed: "Фото не загрузилось из канала",
 };
 
+const MAX_HEIGHT = 320;
+
+/** Место под фото занято до загрузки: иначе диалог уезжает от последнего сообщения. */
+function frame({ width, height }: Photo) {
+  if (!width || !height) return undefined;
+  return {
+    aspectRatio: `${width} / ${height}`,
+    width: Math.round(Math.min(width, (MAX_HEIGHT * width) / height)),
+  };
+}
+
 export function CustomerPhoto({ photo, conversationId }: { photo: Photo; conversationId: string }) {
   const [broken, setBroken] = useState(false);
   if (!photo.id || photo.problem || broken) {
@@ -30,11 +41,9 @@ export function CustomerPhoto({ photo, conversationId }: { photo: Photo; convers
         <img
           src={src}
           alt={photo.alt}
-          width={photo.width ?? undefined}
-          height={photo.height ?? undefined}
-          loading="lazy"
+          style={frame(photo)}
           onError={() => setBroken(true)}
-          className="h-auto max-h-80 w-auto max-w-full rounded-lg"
+          className="h-auto max-w-full rounded-lg"
         />
       </a>
       {photo.shot === "receipt" && (

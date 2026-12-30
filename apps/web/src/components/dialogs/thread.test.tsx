@@ -169,6 +169,7 @@ describe("Thread", () => {
 
     const image = await screen.findByAltText("Фото: букет роз");
     expect(image).toHaveAttribute("src", "/api/conversations/conv-1/photos/ph-1");
+    expect(image).toHaveStyle({ aspectRatio: "800 / 600", width: "427px" });
     expect(screen.getByText("Есть такой?")).toBeInTheDocument();
     expect(screen.getByText(/Похоже на чек/)).toBeInTheDocument();
     expect(screen.getByText("Фото удалено: срок хранения вышел")).toBeInTheDocument();
