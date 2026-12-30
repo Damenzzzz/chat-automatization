@@ -28,6 +28,7 @@ from app.agent.state import ChatState, step
 from app.agent.tools import TOOLS, WAIT_TOOL, ToolBox, merge_context, product_item
 from app.agent.understand import (
     MAX_INPUT_CHARS,
+    SEARCH_LANG,
     SMALLTALK_SHORTCUT,
     Understanding,
     heuristic,
@@ -50,7 +51,7 @@ from app.llm import LLM, LLMError, Tool, ToolCall
 from app.mlclient import MLError, Transcript
 from app.models import BotProfile, Channel, Conversation, Message, Product, Tenant, Unanswered
 from app.niches import SHOP_OWNED_RULES
-from app.search.lang import detect_lang, question_lang
+from app.search.lang import catalog_lang, detect_lang, question_lang
 from app.search.types import SearchML
 
 GENERIC_PRODUCT_QUESTION = re.compile(
@@ -77,6 +78,7 @@ log = structlog.get_logger()
 
 VOICE_PLACEHOLDER = "[голосовое сообщение]"
 MAX_RECENT = 8
+CATALOG_SAMPLE = 30
 EARLIER_MESSAGES = 6
 MAX_RECENT_SLOTS = 60
 BOOKING_ITEMS = ("slot", "appointment")
@@ -167,6 +169,7 @@ class AgentNodes:
         external_id = state.get("external_id")
         duplicate: str | None = None
         fresh_session = new_session(state.get("messages", []))
+        catalog: str | None = None
         rules: dict[str, Any] | None = None
         recalled: list[dict[str, Any]] = []
         booking: list[dict[str, Any]] = []
@@ -220,6 +223,10 @@ class AgentNodes:
                 )
                 session.add(message)
                 await session.flush()
+                names = await session.scalars(
+                    select(Product.name).where(Product.is_active).limit(CATALOG_SAMPLE)
+                )
+                catalog = catalog_lang(list(names))
                 rules = await session.scalar(select(BotProfile.rules).where(BotProfile.is_active))
                 if not fresh_session:
                     recalled = await self.recall(session, state.get("recent_products", []))
@@ -253,6 +260,7 @@ class AgentNodes:
             "recent_products": [c["id"] for c in recalled],
             "recent_slots": [{k: v for k, v in c.items() if k != "recent"} for c in booking],
             "follow_up": False,
+            "catalog_lang": catalog,
             "shop_terms": {
                 k: str(v) for k, v in (rules or {}).items() if k in SHOP_OWNED_RULES and v
             },
@@ -484,7 +492,12 @@ class AgentNodes:
                     self.deps.llm,
                     "understand",
                     settings.llm_model_router,
-                    router_messages(state.get("messages", []), text, page_title(state)),
+                    router_messages(
+                        state.get("messages", []),
+                        text,
+                        page_title(state),
+                        search_lang=self.search_lang(state, text),
+                    ),
                     schema=Understanding,
                     thinking=settings.llm_thinking_router or None,
                 )
@@ -526,6 +539,11 @@ class AgentNodes:
                 terms=[item["source"] for item in terms],
             ),
         }
+
+    def search_lang(self, state: ChatState, text: str) -> str | None:
+        """Язык каталога, если покупатель пишет на другом: иначе поиск почти ничего не находит."""
+        catalog = state.get("catalog_lang")
+        return catalog if catalog and detect_lang(text) not in (None, catalog) else None
 
     def toolbox(self, state: ChatState) -> ToolBox:
         customer_message_id = state.get("customer_message_id")
@@ -641,6 +659,11 @@ class AgentNodes:
                 "Товары с пометкой [?] поиск нашёл с низкой уверенностью: сверь название и"
                 " описание с запросом. Если это не то, что просили, так и скажи и предложи их"
                 " как альтернативу."
+            )
+        if catalog := self.search_lang(state, last_human(state)):
+            notes.append(
+                f"Каталог и база знаний на {SEARCH_LANG.get(catalog, catalog)} языке: запросы"
+                " к search_products и search_kb пиши на нём."
             )
         if state.get("tool_hops", 0) >= MAX_TOOL_HOPS:
             notes.append("Инструменты больше недоступны: ответь по уже найденным данным.")

@@ -88,6 +88,7 @@ PAGE_PROMPT = """
 диалога, о чём речь, заголовок не учитывай."""
 
 
+SEARCH_LANG = {"ru": "русском", "kk": "казахском"}
 RULE_TITLES = {"delivery": "Доставка", "payment": "Оплата", "discounts": "Скидки"}
 RULE_TOPICS = {
     "delivery": re.compile(r"доставк|достав[ия]|привез|привоз|курьер|самовывоз|жеткіз|апар", re.I),
@@ -113,7 +114,9 @@ def shop_terms(rules: dict[str, str], asked: str) -> list[dict[str, str]]:
     ]
 
 
-def router_messages(history: list[AnyMessage], text: str, page: str = "") -> list[Message]:
+def router_messages(
+    history: list[AnyMessage], text: str, page: str = "", *, search_lang: str | None = None
+) -> list[Message]:
     lines = []
     for message in history[-8:-1]:
         if message.type in ("human", "ai") and isinstance(message.content, str) and message.content:
@@ -126,6 +129,12 @@ def router_messages(history: list[AnyMessage], text: str, page: str = "") -> lis
             "user",
             f"Диалог:\n{dialog}\n\n"
             + (f"Заголовок открытой страницы: {page}\n\n" if page else "")
+            + (
+                f"Каталог магазина на {SEARCH_LANG[search_lang]} языке: search_query и kb_query"
+                " пиши на нём.\n\n"
+                if search_lang in SEARCH_LANG
+                else ""
+            )
             + f"Последнее сообщение покупателя:\n{text}",
         ),
     ]
