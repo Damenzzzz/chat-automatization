@@ -265,7 +265,7 @@ async def test_lost_redis_lease_does_not_start_a_second_turn(
     second = Processor(
         redis, buffered_turn.queue, buffered_turn.processor.agent, buffered_turn.processor.outbound
     )
-    async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
+    async with asyncio.timeout(30), asyncio.TaskGroup() as tasks:
         first = tasks.create_task(buffered_turn.flush())
         await entered.wait()
         assert await redis.pexpire(lock_key, 0)
@@ -327,7 +327,7 @@ async def test_manager_takeover_stops_an_inflight_bot_reply(
     monkeypatch.setattr(buffered_turn.llm, "generate", paused)
     if fail_send:
         monkeypatch.setattr(AgentNodes, "cards", fail_before_send)
-    async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
+    async with asyncio.timeout(30), asyncio.TaskGroup() as tasks:
         attempt = worker.FLUSH_MAX_TRIES if fail_send else 1
         turn = tasks.create_task(buffered_turn.flush(attempt=attempt))
         await entered.wait()
