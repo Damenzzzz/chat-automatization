@@ -4,7 +4,8 @@ import pytest
 from fastapi import FastAPI, UploadFile
 from httpx import AsyncClient
 
-from app.core.body_limit import MAX_BODY, UPLOAD_PATHS
+from app.core.body_limit import MAX_BODY, PHOTO_PATHS, UPLOAD_PATHS, body_limit
+from app.core.images import PHOTO_MAX_BYTES
 from tests.conftest import RecordingQueue
 from tests.route_helpers import api_routes
 
@@ -51,4 +52,12 @@ def test_upload_routes_have_file_limit(app: FastAPI) -> None:
         for route in api_routes(app)
         if any(f.field_info.annotation is UploadFile for f in route.dependant.body_params)
     }
-    assert takes_file == {r.path for r in api_routes(app) if UPLOAD_PATHS.match(r.path)}
+    by_hand = {"/widget/{public_key}/photos"}
+    assert takes_file | by_hand == {
+        r.path for r in api_routes(app) if UPLOAD_PATHS.match(r.path) or PHOTO_PATHS.match(r.path)
+    }
+
+
+@pytest.mark.parametrize("path", ["/sandbox/photo", "/widget/key/photos"])
+def test_photo_limit_leaves_room_for_the_largest_photo(path: str) -> None:
+    assert PHOTO_MAX_BYTES < body_limit(path) < 2 * PHOTO_MAX_BYTES

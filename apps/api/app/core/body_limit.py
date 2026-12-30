@@ -8,17 +8,21 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.config import get_settings
+from app.core.images import PHOTO_MAX_BYTES
 from app.tenders.documents import MAX_BYTES as DOCUMENT_BYTES
 
 MAX_BODY = 2 * 1024 * 1024
 FORM_OVERHEAD = 1024 * 1024
 UPLOAD_PATHS = re.compile(r"^/(catalog/uploads|tenders/documents|posts/[^/]+/image/upload)$")
+PHOTO_PATHS = re.compile(r"^/(sandbox/photo|widget/[^/]+/photos)$")
 TOO_LARGE = "body_too_large"
 
 
 def body_limit(path: str) -> int:
     if UPLOAD_PATHS.match(path):
         return max(get_settings().catalog_max_upload_bytes, DOCUMENT_BYTES) + FORM_OVERHEAD
+    if PHOTO_PATHS.match(path):
+        return PHOTO_MAX_BYTES + FORM_OVERHEAD
     return MAX_BODY
 
 
