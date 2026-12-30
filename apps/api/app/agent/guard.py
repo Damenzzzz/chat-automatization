@@ -72,6 +72,13 @@ TOPICS = {
     "гарантию": re.compile(r"гаранти|кепілдік", re.I),
     "рассрочку": re.compile(r"рассрочк|кредит|бөліп төле", re.I),
 }
+# Покупатель назвал модель, которой нет: «Galaxy S24 у нас нет» — не выдуманный артикул.
+ABSENT = re.compile(
+    r"\bнет\s+в\s+(?:наличии|каталоге|продаже|ассортименте)|\bнет\s*(?:[,.;]|$)"
+    r"|не\s+(?:найден\w*|нашл\w+|нашёл|продаём|продаем)|отсутству\w+|к сожалению"
+    r"|жоқ|табылмады|өкінішке",
+    re.I,
+)
 DEFER = re.compile(r"уточн|менеджер|нақтыла|узна[юе]", re.I)
 NO_TERMS = "в данных магазина нет условий про"
 PROMISE = re.compile(
@@ -328,6 +335,16 @@ def sources_text(
     return "\n".join(parts)
 
 
+def shop_text(context: list[dict[str, Any]], profile: ShopProfile) -> str:
+    names = [str(item.get("name") or "") for item in context if item.get("type") == "product"]
+    return "\n".join([sources_text(context, profile), *names])
+
+
+def codes(text: str) -> set[str | None]:
+    """Обозначения, похожие на артикул: «Galaxy A55» и «цемент М500» из названий — не артикулы."""
+    return {sku_norm(token) for token in SKU_LIKE.findall(text)}
+
+
 def check_facts(
     reply: str,
     context: list[dict[str, Any]],
@@ -401,10 +418,15 @@ def check_reply(
     for match in WORD_AMOUNT.finditer(reply):
         result.errors.append(f"сумма прописью «{match.group(0)}»: пиши цену цифрами из каталога")
     known = {item.get("sku_norm") for item in context if item.get("type") == "product"}
-    for token in SKU_LIKE.findall(reply):
-        code = sku_norm(token)
-        result.skus.append(code or token)
-        if code not in known:
-            result.errors.append(f"артикула «{token}» нет среди найденных товаров")
+    known |= {sku_norm(str(item["number"])) for item in context if item.get("number")}
+    named = codes(shop_text(context, profile))
+    asked = codes(customer_text)
+    for sentence in SENTENCE.split(reply):
+        for token in SKU_LIKE.findall(sentence):
+            code = sku_norm(token)
+            result.skus.append(code or token)
+            refused = code in asked and bool(ABSENT.search(sentence))
+            if code not in known and code not in named and not refused:
+                result.errors.append(f"артикула «{token}» нет среди найденных товаров")
     result.errors += check_facts(reply, context, profile, customer_text, lang)
     return result
