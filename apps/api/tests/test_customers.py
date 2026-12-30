@@ -143,7 +143,7 @@ async def test_list_customers_aggregates_order_and_single_query(
     sync_engine = get_engine().sync_engine
 
     def record_select(_conn: object, _cursor: object, statement: str, *_args: object) -> None:
-        if statement.lstrip().upper().startswith("SELECT"):
+        if statement.lstrip().upper().startswith(("SELECT", "WITH")):
             statements.append(statement)
 
     event.listen(sync_engine, "before_cursor_execute", record_select)
