@@ -37,6 +37,13 @@ function localToday(): string {
   return `${now.getFullYear()}-${month}-${day}`;
 }
 
+/** День из адреса; опечатка в ссылке открывает сегодняшний. */
+function readDay(value: string | null, today: string): string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return today;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value) ? value : today;
+}
+
 function Tabs({ tab, onChange }: { tab: string; onChange: (next: string) => void }) {
   const items = [
     ["calendar", "Расписание"],
@@ -69,7 +76,7 @@ export function ScheduleView() {
   const tab = params.get("tab") === "settings" ? "settings" : "calendar";
   const mode = params.get("view") === "week" ? "week" : "day";
   const today = localToday();
-  const day = params.get("day") || today;
+  const day = readDay(params.get("day"), today);
   const days = mode === "week" ? weekOf(day) : [day];
   const first = days[0];
   const last = days[days.length - 1];
