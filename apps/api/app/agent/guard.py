@@ -42,12 +42,18 @@ DENIED_BEFORE = re.compile(r"\bне\s+(?:за\s+|по\s+)?$", re.IGNORECASE)
 DENIED_AFTER = re.compile(
     r"\s*(?:не\s+(?:могу|можем|сможем|смогу|получится|отда\w+|прода\w+)|емес)", re.IGNORECASE
 )
-NONE_BEFORE = re.compile(r"(?:^\s*|[,;:—–]\s*|\b(?:а|но|и)\s+)(?:за|по)\s+$", re.IGNORECASE)
+AGREES = (
+    r"(?:отда|прода|сдела|оформ|уступ|можно|можем|могу|готов"
+    r"|ваш|берите|забирайте|договор|согласн)\w*"
+)
+CLAUSE = re.compile(r"[,;:—–]")
+NONE_BEFORE = re.compile(r"\b(?:за|по)\s+$", re.IGNORECASE)
 NONE_AFTER = re.compile(
-    r"(?![^,;:—–]*\b(?:отда|прода|сдела|оформ|уступ|можно|можем|могу)\w*)"
-    r"[^,;:—–]*?\b(?:нет|не\s+найд\w+|не\s+бывает|отсутству\w+|жоқ)\b",
+    rf"(?![^,;:—–]*\b{AGREES})(?:\s+[^\s,;:—–]+){{0,7}}?\s+"
+    r"(?:нет|не\s+найд\w+|не\s+бывает|отсутству\w+|жоқ)\b",
     re.IGNORECASE,
 )
+SAYS_YES = re.compile(rf"\b{AGREES}", re.IGNORECASE)
 MINIMUM = re.compile(r"миним|кемінде|ең аз", re.IGNORECASE)
 # «3 дня», «256 ГБ», «42 размер» — не количество товара: на них цену не умножают.
 NOT_A_COUNT = (
@@ -339,7 +345,10 @@ def _denied(amount: Amount) -> bool:
     before, _, after = amount.sentence.partition(amount.text)
     if DENIED_BEFORE.search(before) or DENIED_AFTER.match(after):
         return True
-    return bool(NONE_BEFORE.search(before) and NONE_AFTER.match(after))
+    clause = CLAUSE.split(before)[-1]
+    if SAYS_YES.search(clause):
+        return False
+    return bool(NONE_BEFORE.search(clause) and NONE_AFTER.match(after))
 
 
 def _is_allowed(amount: Amount, allowed: Allowed, sums: set[int], only_rules: bool) -> bool:

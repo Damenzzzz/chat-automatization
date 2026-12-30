@@ -70,4 +70,7 @@ def test_nothing_for_buyer_price_is_a_denial() -> None:
     assert not ok("За 5 000 ₸ отдадим, вопросов нет.", [ROSES], asked)
     assert not ok("За 5 000 ₸ можем отдать букет, которого нет на витрине.", [ROSES], asked)
     assert not ok("Отдадим за 5 000 ₸ если возражений нет.", [ROSES], asked)
+    assert ok("К сожалению, букетов из роз за 5 000 ₸ сейчас нет в наличии.", [ROSES], asked)
+    assert not ok("Этот букет за 5 000 ₸ ваш и вопросов нет.", [ROSES], asked)
+    assert not ok("Букет за 5 000 ₸ берите, возражений нет.", [ROSES], asked)
     assert not ok("За 6 000 ₸ букетов в каталоге нет.", [ROSES], asked)
