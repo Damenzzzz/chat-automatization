@@ -154,7 +154,7 @@ function ChainStepRow({ step, editable }: { step: Step; editable: boolean }) {
 }
 
 function leadHref(lead: LeadRow): string {
-  return lead.conversation_id ? `/dialogs?id=${lead.conversation_id}` : "/leads";
+  return lead.conversation_id ? `/dialogs?id=${lead.conversation_id}` : `/leads?id=${lead.id}`;
 }
 
 /** Что требует человека прямо сейчас: сверху то, что останавливает продажи. */

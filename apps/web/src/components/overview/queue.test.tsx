@@ -284,4 +284,21 @@ describe("Queue", () => {
     );
     expect(screen.queryByText(/Бот отвечает сам/)).toBeNull();
   });
+
+  it("напоминание о заявке без диалога ведёт к самой заявке", async () => {
+    session.me = { demo: false };
+    const lead = { id: "lead-7", number: 7, status: "in_progress", contact_name: "Дана" };
+    getMock.mockImplementation((path, options) => {
+      const query = (options as { params?: { query?: { due?: boolean } } } | undefined)?.params
+        ?.query;
+      const items = path === "/leads" && query?.due ? [{ ...lead, conversation_id: null }] : [];
+      return Promise.resolve({
+        data: { items, groups: [], total: 0 },
+        response: new Response(null, { status: 200 }),
+      }) as never;
+    });
+    renderQueue();
+    const row = (await screen.findByText("Пора напомнить: Дана")).closest("li")!;
+    expect(within(row).getByRole("link")).toHaveAttribute("href", "/leads?id=lead-7");
+  });
 });
