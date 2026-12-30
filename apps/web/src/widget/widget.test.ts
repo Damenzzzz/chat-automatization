@@ -519,6 +519,25 @@ describe("widget.js", () => {
     expect(bubbles(root).at(-1)).toContain("Есть такой букет?");
   });
 
+  it("после загрузки картинки остаётся внизу, но не сдвигает того, кто листает выше", async () => {
+    const root = mount();
+    await vi.waitFor(() => expect(get(root, ".launcher")).toBeTruthy());
+    attach(root, PHOTO);
+    write(root, "Есть такой?");
+    const log = get(root, ".log");
+    let height = 900;
+    Object.defineProperty(log, "scrollHeight", { get: () => height });
+    Object.defineProperty(log, "clientHeight", { value: 400 });
+    get(root, ".bubble img").dispatchEvent(new Event("load"));
+    expect(log.scrollTop).toBe(900);
+
+    log.scrollTop = 100;
+    log.dispatchEvent(new Event("scroll"));
+    height = 1200;
+    get(root, ".bubble img").dispatchEvent(new Event("load"));
+    expect(log.scrollTop).toBe(100);
+  });
+
   it("берёт картинку из буфера, а текст вставляет как обычно", async () => {
     const root = mount();
     await vi.waitFor(() => expect(get(root, ".launcher")).toBeTruthy());

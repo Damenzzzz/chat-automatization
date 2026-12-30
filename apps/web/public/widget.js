@@ -167,6 +167,7 @@
     let typingTimer = null;
     let awaiting = false;
     let peeking = false;
+    let pinned = true;
     let rateTimer = null;
     let sheetFor = null;
     let sheetOpener = null;
@@ -320,8 +321,11 @@
     sheetCancel.addEventListener("click", () => closeSheet(true));
     fields.qty.input.addEventListener("input", showTotal);
     log.addEventListener("scroll", () => {
-      if (atBottom()) down.hidden = true;
+      pinned = atBottom();
+      if (pinned) down.hidden = true;
     });
+    // Картинка получает высоту после загрузки: свежий ответ не должен уехать за край.
+    log.addEventListener("load", () => pinned && scrollDown(true), true);
     root.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && !panel.hidden) {
         event.stopPropagation();
@@ -1151,6 +1155,7 @@
     function scrollDown(force) {
       if (!force && !atBottom()) return;
       log.scrollTop = log.scrollHeight;
+      pinned = true;
       down.hidden = true;
     }
 
