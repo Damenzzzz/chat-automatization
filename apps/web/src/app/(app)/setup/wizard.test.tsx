@@ -89,4 +89,26 @@ describe("SetupWizard", () => {
       await screen.findByRole("button", { name: "Задать боту 20 вопросов" }),
     ).toBeInTheDocument();
   });
+
+  it("на первом шаге говорит, почему не перешли дальше", async () => {
+    const user = userEvent.setup();
+    searchParamsMock.value = "step=1";
+    onboardingStep.value = 1;
+    const answer = (status: number, body: object) =>
+      ({ ...body, response: new Response(null, { status }) }) as never;
+    vi.mocked(api.GET).mockResolvedValue(answer(200, { data: [] }));
+    patchMock
+      .mockResolvedValueOnce(
+        answer(200, { data: { onboarding_step: 1, name: "Цветы Пион", links: {} } }),
+      )
+      .mockResolvedValueOnce(answer(500, { error: { detail: "internal" } }));
+    render(
+      <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
+        <SetupWizard />
+      </SWRConfig>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Сохранить и продолжить" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Сервер не ответил.");
+    expect(pushMock).not.toHaveBeenCalled();
+  });
 });

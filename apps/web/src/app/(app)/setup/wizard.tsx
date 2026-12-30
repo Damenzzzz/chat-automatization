@@ -201,6 +201,9 @@ export function SetupWizard() {
                   void go(2);
                 }}
               />
+              <div className="mt-3 max-w-2xl empty:hidden">
+                <FormError error={error} />
+              </div>
               {isOwner && (
                 <section className="mt-10 max-w-2xl border-t border-line pt-6">
                   <h2 className="text-xl">Есть сайт? Бот прочитает его сам</h2>
