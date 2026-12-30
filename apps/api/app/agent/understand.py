@@ -88,6 +88,31 @@ PAGE_PROMPT = """
 диалога, о чём речь, заголовок не учитывай."""
 
 
+RULE_TITLES = {"delivery": "Доставка", "payment": "Оплата", "discounts": "Скидки"}
+RULE_TOPICS = {
+    "delivery": re.compile(r"доставк|достав[ия]|привез|привоз|курьер|самовывоз|жеткіз|апар", re.I),
+    "payment": re.compile(
+        r"оплат|плат[иёя]|kaspi|каспи|налич|картой|рассроч|кредит|предоплат|төле|бөліп", re.I
+    ),
+    "discounts": re.compile(r"скидк|скидочк|уступ|акци[яиюй]|промокод|жеңілдік|арзандат", re.I),
+}
+
+
+def shop_terms(rules: dict[str, str], asked: str) -> list[dict[str, str]]:
+    """Условия, которые магазин вписал в профиль, — такие же данные для ответа, как база знаний."""
+    return [
+        {
+            "type": "kb",
+            "id": f"rule:{key}",
+            "source": f"rule:{key}",
+            "title": RULE_TITLES[key],
+            "text": rules[key],
+        }
+        for key, topic in RULE_TOPICS.items()
+        if rules.get(key) and topic.search(asked)
+    ]
+
+
 def router_messages(history: list[AnyMessage], text: str, page: str = "") -> list[Message]:
     lines = []
     for message in history[-8:-1]:

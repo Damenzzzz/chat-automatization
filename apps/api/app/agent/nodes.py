@@ -34,6 +34,7 @@ from app.agent.understand import (
     is_injection,
     merge_slots,
     router_messages,
+    shop_terms,
 )
 from app.billing.alerts import NOTIFY_OWNER, balance_alert
 from app.billing.ledger import charge_reply, estimated_reply_price, get_balance, reply_cost
@@ -47,7 +48,8 @@ from app.core.queue import Queue
 from app.db.session import tenant_session
 from app.llm import LLM, LLMError, Tool, ToolCall
 from app.mlclient import MLError, Transcript
-from app.models import Channel, Conversation, Message, Product, Tenant, Unanswered
+from app.models import BotProfile, Channel, Conversation, Message, Product, Tenant, Unanswered
+from app.niches import SHOP_OWNED_RULES
 from app.search.lang import detect_lang, question_lang
 from app.search.types import SearchML
 
@@ -165,6 +167,7 @@ class AgentNodes:
         external_id = state.get("external_id")
         duplicate: str | None = None
         fresh_session = new_session(state.get("messages", []))
+        rules: dict[str, Any] | None = None
         recalled: list[dict[str, Any]] = []
         booking: list[dict[str, Any]] = []
         async with tenant_session(self.tenant(state)) as session:
@@ -217,6 +220,7 @@ class AgentNodes:
                 )
                 session.add(message)
                 await session.flush()
+                rules = await session.scalar(select(BotProfile.rules).where(BotProfile.is_active))
                 if not fresh_session:
                     recalled = await self.recall(session, state.get("recent_products", []))
                     booking = [{**c, "recent": True} for c in state.get("recent_slots", [])]
@@ -249,6 +253,9 @@ class AgentNodes:
             "recent_products": [c["id"] for c in recalled],
             "recent_slots": [{k: v for k, v in c.items() if k != "recent"} for c in booking],
             "follow_up": False,
+            "shop_terms": {
+                k: str(v) for k, v in (rules or {}).items() if k in SHOP_OWNED_RULES and v
+            },
             "smalltalk_shortcut": False,
             "kb_query": None,
             "search_notes": [],
@@ -491,7 +498,10 @@ class AgentNodes:
                 log.warning("agent.understand_failed", error=str(exc))
                 result, source = heuristic(text), "heuristic"
         slots = merge_slots(state.get("slots"), result.slots)
+        asked = " ".join(x for x in (text, result.kb_query, result.search_query) if x)
+        terms = shop_terms(state.get("shop_terms") or {}, asked)
         return {
+            "context": merge_context(list(state.get("context", [])), terms),
             "lang": result.lang,
             "intent": result.intent,
             "complexity": result.complexity,
@@ -513,6 +523,7 @@ class AgentNodes:
                 follow_up=result.follow_up,
                 kb_query=result.kb_query,
                 slots=slots,
+                terms=[item["source"] for item in terms],
             ),
         }
 
@@ -604,8 +615,8 @@ class AgentNodes:
         asked_kb = intent == "policy" or bool(state.get("kb_query"))
         if asked_kb and not any(c["type"] == "kb" for c in context):
             notes.append(
-                "В базе знаний нет ответа на вопрос об условиях магазина. Не выдумывай:"
-                " предложи уточнить у менеджера."
+                "В базе знаний нет ответа на вопрос об условиях магазина. Если его нет и"
+                " в правилах магазина, не выдумывай: предложи уточнить у менеджера."
                 + (
                     " Если покупатель хочет записаться или спрашивает свободное время, база знаний"
                     " не нужна: вызови find_slots."
