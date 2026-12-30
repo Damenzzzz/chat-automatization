@@ -3,7 +3,7 @@
 import { useId, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
-import { focusFirstError, TextArea, TextField } from "@/components/ui/field";
+import { focusFirstError, focusWhenReady, TextArea, TextField } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { Notice } from "@/components/ui/notice";
 import { FormError } from "@/components/ui/page";
@@ -189,7 +189,7 @@ export function ProductForm({
         setDraft({ ...INITIAL, category: draft.category });
         setSaving(false);
         onAdded?.();
-        requestAnimationFrame(() => form.current?.querySelector("input")?.focus());
+        focusWhenReady(() => form.current?.querySelector("input"));
         return;
       }
       onDone();

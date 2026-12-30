@@ -134,6 +134,36 @@ describe("ProductForm", () => {
     expect(sku).not.toHaveAttribute("aria-invalid");
   });
 
+  it("ставит курсор в поле, даже если кадр наступил раньше разблокировки формы", async () => {
+    const user = userEvent.setup();
+    const nextFrame = window.requestAnimationFrame.bind(window);
+    post.mockResolvedValue({
+      error: { detail: "sku_taken" },
+      response: new Response(null, { status: 409 }),
+    } as never);
+    render(<ProductForm onDone={vi.fn()} onAdded={vi.fn()} onClose={vi.fn()} />);
+    await user.type(screen.getByLabelText("Название"), "Пионы");
+    await user.type(screen.getByLabelText("Артикул"), "P-1");
+
+    const frame = vi.spyOn(window, "requestAnimationFrame");
+    const early = (run: FrameRequestCallback) => {
+      run(0);
+      return 0;
+    };
+    frame.mockImplementationOnce(early).mockImplementation(nextFrame);
+    await user.click(screen.getByRole("button", { name: "Добавить товар" }));
+    await waitFor(() => expect(screen.getByLabelText("Артикул")).toHaveFocus());
+
+    post.mockResolvedValue({
+      data: product,
+      response: new Response(null, { status: 201 }),
+    } as never);
+    frame.mockImplementationOnce(early);
+    await user.click(screen.getByRole("button", { name: "Добавить и создать ещё" }));
+    await waitFor(() => expect(screen.getByLabelText("Название")).toHaveFocus());
+    frame.mockRestore();
+  });
+
   it("подставляет данные товара и отправляет только изменённые поля", async () => {
     const user = userEvent.setup();
     patch.mockResolvedValue({
