@@ -204,4 +204,19 @@ describe("AppShell", () => {
     expect(screen.getByText("Содержимое страницы")).toBeInTheDocument();
     expect(screen.queryByText("Попробовать снова")).toBeNull();
   });
+
+  it("говорит, если выйти не получилось, и даёт повторить", async () => {
+    const user = userEvent.setup();
+    const request = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.stubGlobal("fetch", request);
+    renderShell();
+    const [button] = await screen.findAllByRole("button", { name: "Выйти" });
+    await user.click(button);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Выйти не получилось");
+    request.mockResolvedValue(new Response(null, { status: 503 }));
+    await user.click(button);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(button).toBeEnabled();
+    vi.unstubAllGlobals();
+  });
 });
