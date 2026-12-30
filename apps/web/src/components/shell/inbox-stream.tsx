@@ -7,18 +7,19 @@ import { api } from "@/lib/api/client";
 
 const RECONNECT_MS = 3000;
 const MAX_RECONNECT_MS = 30_000;
-const NAME = "satushy:inbox";
 
 type Change = { leads: boolean; conversations?: string[]; missed?: boolean };
 
 /**
  * Живые события кабинета. Поток один на браузер: по HTTP/1.1 он занимает соединение, и с шестой
- * вкладкой кабинет перестал бы отвечать. Поток держит одна вкладка и пересказывает остальным.
+ * вкладкой кабинет перестал бы отвечать. Поток держит одна вкладка и пересказывает остальным
+ * вкладкам того же магазина: после входа в другой магазин старый поток о нём не знает.
  */
-export function InboxStream() {
+export function InboxStream({ shop }: { shop: string }) {
   const { mutate } = useSWRConfig();
 
   useEffect(() => {
+    const name = `satushy:inbox:${shop}`;
     let source: EventSource | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
@@ -28,7 +29,7 @@ export function InboxStream() {
     let queued = false;
     let resign: (() => void) | null = null;
     const quit = new AbortController();
-    const tabs = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(NAME);
+    const tabs = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(name);
 
     function apply({ leads, conversations = [], missed = false }: Change) {
       if (conversations.length > 0 || missed) {
@@ -71,12 +72,12 @@ export function InboxStream() {
           void checkAndConnect(true);
         });
       navigator.locks
-        .request(NAME, { ifAvailable: true }, async (lock) => {
+        .request(name, { ifAvailable: true }, async (lock) => {
           if (lock) await hold(false);
           return lock !== null;
         })
         .then((had) => {
-          if (!had) return navigator.locks.request(NAME, { signal: quit.signal }, () => hold(true));
+          if (!had) return navigator.locks.request(name, { signal: quit.signal }, () => hold(true));
         })
         .catch(() => {})
         .finally(() => {
@@ -162,7 +163,7 @@ export function InboxStream() {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("online", reconnectIfNeeded);
     };
-  }, [mutate]);
+  }, [mutate, shop]);
 
   return null;
 }

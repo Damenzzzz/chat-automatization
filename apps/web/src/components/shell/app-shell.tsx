@@ -482,7 +482,7 @@ function Frame({ children }: { children: ReactNode }) {
         <MobileTabs dark={dark} />
       </Suspense>
       <CommandPalette />
-      {me && !isAdmin && <InboxStream />}
+      {me && !isAdmin && <InboxStream shop={me.tenant_id} />}
     </div>
   );
 }
