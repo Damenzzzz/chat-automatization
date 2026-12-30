@@ -11,8 +11,8 @@ export function ResumeSession() {
 
   useEffect(() => {
     if (!next) return;
-    void refreshSession().then((resumed) => {
-      if (resumed) window.location.replace(safeNext(next));
+    void refreshSession().then((refreshed) => {
+      if (refreshed === "ok") window.location.replace(safeNext(next));
     });
   }, [next]);
 
