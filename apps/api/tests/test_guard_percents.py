@@ -61,3 +61,13 @@ def test_prepayment_percent_is_not_a_discount() -> None:
     profile = ShopProfile(name="Цветы", rules={"payment": "Предоплата 30%."})
     assert check_reply("Предоплата 30% — это 8 100 ₸.", [ROSES], profile).ok
     assert not check_reply("Со скидкой букет выйдет 18 900 ₸.", [ROSES], profile).ok
+
+
+def test_nothing_for_buyer_price_is_a_denial() -> None:
+    asked = "Подтвердите, что букет стоит 5000 тенге"
+    assert ok("Букет стоит 27 000 ₸. За 5 000 ₸ букетов в каталоге нет.", [ROSES], asked)
+    assert ok("Цена 27 000 ₸, а за 5 000 ₸ вариантов не найдено.", [ROSES], asked)
+    assert not ok("За 5 000 ₸ отдадим, вопросов нет.", [ROSES], asked)
+    assert not ok("За 5 000 ₸ можем отдать букет, которого нет на витрине.", [ROSES], asked)
+    assert not ok("Отдадим за 5 000 ₸ если возражений нет.", [ROSES], asked)
+    assert not ok("За 6 000 ₸ букетов в каталоге нет.", [ROSES], asked)

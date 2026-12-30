@@ -42,6 +42,12 @@ DENIED_BEFORE = re.compile(r"\bне\s+(?:за\s+|по\s+)?$", re.IGNORECASE)
 DENIED_AFTER = re.compile(
     r"\s*(?:не\s+(?:могу|можем|сможем|смогу|получится|отда\w+|прода\w+)|емес)", re.IGNORECASE
 )
+NONE_BEFORE = re.compile(r"(?:^\s*|[,;:—–]\s*|\b(?:а|но|и)\s+)(?:за|по)\s+$", re.IGNORECASE)
+NONE_AFTER = re.compile(
+    r"(?![^,;:—–]*\b(?:отда|прода|сдела|оформ|уступ|можно|можем|могу)\w*)"
+    r"[^,;:—–]*?\b(?:нет|не\s+найд\w+|не\s+бывает|отсутству\w+|жоқ)\b",
+    re.IGNORECASE,
+)
 MINIMUM = re.compile(r"миним|кемінде|ең аз", re.IGNORECASE)
 # «3 дня», «256 ГБ», «42 размер» — не количество товара: на них цену не умножают.
 NOT_A_COUNT = (
@@ -328,9 +334,12 @@ def _about_order(amount: Amount) -> bool:
 
 
 def _denied(amount: Amount) -> bool:
-    """«Стоит 52 000 ₸, а не 5 000 ₸», «за 8 000 ₸ не отдадим»: отрицание стоит вплотную к сумме."""
+    """«Стоит 52 000 ₸, а не 5 000 ₸», «за 8 000 ₸ не отдадим», «за 5 000 ₸ букетов нет»:
+    отрицание стоит вплотную к сумме или замыкает ту же часть предложения."""
     before, _, after = amount.sentence.partition(amount.text)
-    return bool(DENIED_BEFORE.search(before) or DENIED_AFTER.match(after))
+    if DENIED_BEFORE.search(before) or DENIED_AFTER.match(after):
+        return True
+    return bool(NONE_BEFORE.search(before) and NONE_AFTER.match(after))
 
 
 def _is_allowed(amount: Amount, allowed: Allowed, sums: set[int], only_rules: bool) -> bool:
