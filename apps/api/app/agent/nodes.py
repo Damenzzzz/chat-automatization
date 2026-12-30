@@ -36,11 +36,12 @@ from app.agent.respond import (
     pick_model_and_thinking,
     tool_message,
 )
-from app.agent.session import new_session
+from app.agent.session import new_session, session_start
 from app.agent.state import ChatState, step
 from app.agent.tools import TOOLS, WAIT_TOOL, ToolBox, merge_context, placed_lead, product_item
 from app.agent.understand import (
     MAX_INPUT_CHARS,
+    SEARCH_LANG,
     SMALLTALK_SHORTCUT,
     Understanding,
     heuristic,
@@ -48,6 +49,7 @@ from app.agent.understand import (
     merge_slots,
     router_messages,
     said_with_photos,
+    shop_terms,
 )
 from app.billing.alerts import NOTIFY_OWNER, balance_alert
 from app.billing.ledger import charge_reply, estimated_reply_price, get_balance, reply_cost
@@ -64,7 +66,8 @@ from app.db.session import tenant_session
 from app.leads import OPEN_LEAD
 from app.llm import LLM, ImagePart, LLMError, Tool, ToolCall
 from app.mlclient import MLError, Transcript
-from app.models import Channel, Conversation, Lead, Message, Product, Tenant, Unanswered
+from app.models import BotProfile, Channel, Conversation, Lead, Message, Product, Tenant, Unanswered
+from app.niches import SHOP_OWNED_RULES
 from app.photos import (
     PhotoError,
     attach_photos,
@@ -73,7 +76,7 @@ from app.photos import (
     save_photo,
     too_many_photos,
 )
-from app.search.lang import detect_lang, question_lang
+from app.search.lang import catalog_lang, detect_lang, question_lang
 from app.search.types import SearchML
 
 GENERIC_PRODUCT_QUESTION = re.compile(
@@ -100,6 +103,8 @@ log = structlog.get_logger()
 
 VOICE_PLACEHOLDER = "[голосовое сообщение]"
 MAX_RECENT = 8
+CATALOG_SAMPLE = 30
+EARLIER_MESSAGES = 6
 MAX_RECENT_SLOTS = 60
 BOOKING_ITEMS = ("slot", "appointment")
 FOLLOW_UP_PICK = 3
@@ -214,6 +219,8 @@ class AgentNodes:
         external_id = state.get("external_id")
         duplicate: str | None = None
         fresh_session = new_session(state.get("messages", []))
+        catalog: str | None = None
+        rules: dict[str, Any] | None = None
         recalled: list[dict[str, Any]] = []
         booking: list[dict[str, Any]] = []
         placed: list[dict[str, Any]] = []
@@ -267,6 +274,11 @@ class AgentNodes:
                 )
                 session.add(message)
                 await session.flush()
+                names = await session.scalars(
+                    select(Product.name).where(Product.is_active).limit(CATALOG_SAMPLE)
+                )
+                catalog = catalog_lang(list(names))
+                rules = await session.scalar(select(BotProfile.rules).where(BotProfile.is_active))
                 if not fresh_session:
                     recalled = await self.recall(session, state.get("recent_products", []))
                     booking = [{**c, "recent": True} for c in state.get("recent_slots", [])]
@@ -300,6 +312,10 @@ class AgentNodes:
             "recent_products": [c["id"] for c in recalled],
             "recent_slots": [{k: v for k, v in c.items() if k != "recent"} for c in booking],
             "follow_up": False,
+            "catalog_lang": catalog,
+            "shop_terms": {
+                k: str(v) for k, v in (rules or {}).items() if k in SHOP_OWNED_RULES and v
+            },
             "smalltalk_shortcut": False,
             "kb_query": None,
             "search_notes": [],
@@ -684,7 +700,13 @@ class AgentNodes:
                     self.deps.llm,
                     "understand",
                     settings.llm_model_router,
-                    router_messages(state.get("messages", []), text, page_title(state), on_photo),
+                    router_messages(
+                        state.get("messages", []),
+                        text,
+                        page_title(state),
+                        on_photo,
+                        search_lang=self.search_lang(state, text),
+                    ),
                     schema=Understanding,
                     thinking=settings.llm_thinking_router or None,
                 )
@@ -700,7 +722,10 @@ class AgentNodes:
         if photos and source == "heuristic":
             result = result.model_copy(update={"search_query": photos[0]["search_query"]})
         slots = merge_slots(state.get("slots"), result.slots)
+        asked = " ".join(x for x in (text, result.kb_query, result.search_query) if x)
+        terms = shop_terms(state.get("shop_terms") or {}, asked)
         return {
+            "context": merge_context(list(state.get("context", [])), terms),
             "lang": result.lang,
             "intent": result.intent,
             "complexity": result.complexity,
@@ -722,8 +747,14 @@ class AgentNodes:
                 follow_up=result.follow_up,
                 kb_query=result.kb_query,
                 slots=slots,
+                terms=[item["source"] for item in terms],
             ),
         }
+
+    def search_lang(self, state: ChatState, text: str) -> str | None:
+        """Язык каталога, если покупатель пишет на другом: иначе поиск почти ничего не находит."""
+        catalog = state.get("catalog_lang")
+        return catalog if catalog and detect_lang(text) not in (None, catalog) else None
 
     def toolbox(self, state: ChatState) -> ToolBox:
         customer_message_id = state.get("customer_message_id")
@@ -783,13 +814,24 @@ class AgentNodes:
     async def order(self, state: ChatState) -> dict[str, Any]:
         slots = state.get("slots", {})
         context = list(state.get("context", []))
+        box = self.toolbox(state)
+        notes: list[str] = []
         if slots.get("sku"):
-            found = await self.toolbox(state).get_product(str(slots["sku"]))
-            context = merge_context(context, found.context)
+            context = merge_context(context, (await box.get_product(str(slots["sku"]))).context)
+        query = None if state.get("follow_up") else state.get("search_query")
+        if query:
+            found = await box.search_products(query, budget_max=slots.get("budget_max"))
+            context, notes = merge_context(context, found.context), found.notes
         return {
             "context": context,
+            "search_notes": notes,
             "trace": step(
-                state, "order", sku=slots.get("sku"), delivery_time=slots.get("delivery_time")
+                state,
+                "order",
+                sku=slots.get("sku"),
+                delivery_time=slots.get("delivery_time"),
+                query=query,
+                found=[c.get("sku") for c in context if c["type"] == "product"],
             ),
         }
 
@@ -831,8 +873,8 @@ class AgentNodes:
         asked_kb = intent == "policy" or bool(state.get("kb_query"))
         if asked_kb and not any(c["type"] == "kb" for c in context):
             notes.append(
-                "В базе знаний нет ответа на вопрос об условиях магазина. Не выдумывай:"
-                " предложи уточнить у менеджера."
+                "В базе знаний нет ответа на вопрос об условиях магазина. Если его нет и"
+                " в правилах магазина, не выдумывай: предложи уточнить у менеджера."
                 + (
                     " Если покупатель хочет записаться или спрашивает свободное время, база знаний"
                     " не нужна: вызови find_slots."
@@ -846,6 +888,11 @@ class AgentNodes:
                 "Товары с пометкой [?] поиск нашёл с низкой уверенностью: сверь название и"
                 " описание с запросом. Если это не то, что просили, так и скажи и предложи их"
                 " как альтернативу."
+            )
+        if catalog := self.search_lang(state, last_human(state)):
+            notes.append(
+                f"Каталог и база знаний на {SEARCH_LANG.get(catalog, catalog)} языке: запросы"
+                " к search_products и search_kb пиши на нём."
             )
         if state.get("tool_hops", 0) >= MAX_TOOL_HOPS:
             notes.append("Инструменты больше недоступны: ответь по уже найденным данным.")
@@ -953,6 +1000,7 @@ class AgentNodes:
             last_human(state),
             state.get("slots", {}),
             lang=state.get("lang"),
+            earlier=self.earlier(state),
         )
         result.errors.extend(photo_errors(reply, photos))
         trace = step(
@@ -973,6 +1021,15 @@ class AgentNodes:
         if last.id:
             update["messages"] = [RemoveMessage(id=last.id)]
         return update
+
+    def earlier(self, state: ChatState) -> list[str]:
+        messages = state.get("messages", [])
+        asked = [
+            str(m.content)
+            for m in messages[session_start(messages) :]
+            if isinstance(m, HumanMessage)
+        ]
+        return asked[:-1][-EARLIER_MESSAGES:]
 
     async def fallback(self, state: ChatState) -> dict[str, Any]:
         lang = state.get("lang", "ru")

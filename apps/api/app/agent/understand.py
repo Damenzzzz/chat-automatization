@@ -95,8 +95,39 @@ PHOTO_PROMPT = """
 товар, но чёрный)."""
 
 
+SEARCH_LANG = {"ru": "русском", "kk": "казахском"}
+RULE_TITLES = {"delivery": "Доставка", "payment": "Оплата", "discounts": "Скидки"}
+RULE_TOPICS = {
+    "delivery": re.compile(r"доставк|достав[ия]|привез|привоз|курьер|самовывоз|жеткіз|апар", re.I),
+    "payment": re.compile(
+        r"оплат|плат[иёя]|kaspi|каспи|налич|картой|рассроч|кредит|предоплат|төле|бөліп", re.I
+    ),
+    "discounts": re.compile(r"скидк|скидочк|уступ|акци[яиюй]|промокод|жеңілдік|арзандат", re.I),
+}
+
+
+def shop_terms(rules: dict[str, str], asked: str) -> list[dict[str, str]]:
+    """Условия, которые магазин вписал в профиль, — такие же данные для ответа, как база знаний."""
+    return [
+        {
+            "type": "kb",
+            "id": f"rule:{key}",
+            "source": f"rule:{key}",
+            "title": RULE_TITLES[key],
+            "text": rules[key],
+        }
+        for key, topic in RULE_TOPICS.items()
+        if rules.get(key) and topic.search(asked)
+    ]
+
+
 def router_messages(
-    history: list[AnyMessage], text: str, page: str = "", photo: str = ""
+    history: list[AnyMessage],
+    text: str,
+    page: str = "",
+    photo: str = "",
+    *,
+    search_lang: str | None = None,
 ) -> list[Message]:
     lines = []
     for message in history[-8:-1]:
@@ -115,6 +146,12 @@ def router_messages(
             f"Диалог:\n{dialog}\n\n"
             + (f"Заголовок открытой страницы: {page}\n\n" if page else "")
             + (f"На фото покупателя: {photo}\n\n" if photo else "")
+            + (
+                f"Каталог магазина на {SEARCH_LANG[search_lang]} языке: search_query и kb_query"
+                " пиши на нём.\n\n"
+                if search_lang in SEARCH_LANG
+                else ""
+            )
             + f"Последнее сообщение покупателя:\n{text}",
         ),
     ]

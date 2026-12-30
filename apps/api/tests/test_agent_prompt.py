@@ -27,6 +27,16 @@ def test_system_prompt_uses_profile() -> None:
     assert "посторонние темы вежливо откажи" in prompt
 
 
+def test_system_prompt_asks_for_total_and_own_answer() -> None:
+    prompt = system_prompt(PROFILE)
+    assert "посчитай итог сам: цена × количество" in prompt
+    assert "Ограничений на количество, которых нет в данных, не придумывай." in prompt
+    assert "Если ответ есть в данных, ответь сам и handoff не вызывай." in prompt
+    service = system_prompt(SALON)
+    assert "сложи их цены сам" in service
+    assert "доставка по правилам магазина" not in service
+
+
 def test_system_prompt_is_stable() -> None:
     assert system_prompt(PROFILE) == system_prompt(PROFILE)
 

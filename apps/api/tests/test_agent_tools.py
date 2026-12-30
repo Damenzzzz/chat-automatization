@@ -49,7 +49,10 @@ async def test_search_products_tool(
 ) -> None:
     tools, _ = box(shop)
     outcome = await tools.search_products("розовые пионы", budget_max=30000)
-    assert all(p["price"] <= 30000 for p in outcome.result["products"])
+    first, *rest = outcome.result["products"]
+    assert first["sku"] == "PN-001"
+    assert "ничего не нашлось" in outcome.result["note"]
+    assert all(p["price"] <= 30000 for p in rest)
     assert outcome.context and outcome.context[0]["type"] == "product"
     assert await _count(owner_engine, "search_log", shop[0]) == 1
 
