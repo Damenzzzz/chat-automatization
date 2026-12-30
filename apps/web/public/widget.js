@@ -256,10 +256,10 @@
     sheet.append(
       sheetTitle,
       ...Object.keys(fields).map((name) => fields[name].box),
-      sheetTotal,
       sheetError,
       sheetRow,
     );
+    fields.qty.box.after(sheetTotal);
 
     const tail = el("div", "tail");
 
