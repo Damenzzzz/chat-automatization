@@ -1,7 +1,14 @@
 "use client";
 
-import { CircleCheck, CircleX, RotateCcw, SendHorizontal } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { CircleCheck, CircleX, ImagePlus, RotateCcw, SendHorizontal, X } from "lucide-react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import useSWR, { useSWRConfig } from "swr";
 
 import { HowBotFound } from "@/components/dialogs/trace";
@@ -11,14 +18,33 @@ import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
 import { TextArea } from "@/components/ui/field";
 import { FormError } from "@/components/ui/page";
-import { api } from "@/lib/api/client";
+import { api, apiFetch, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { fullDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { tryQuestions } from "./try-questions";
 
-type Line = { from: "me" | "bot" | "note"; text: string; steps?: TraceStep[] };
+type Line = { from: "me" | "bot" | "note"; text: string; photo?: string; steps?: TraceStep[] };
+type Picked = { file: File; url: string };
+
+async function sendPhoto(
+  file: File,
+  message: string,
+  session: string,
+): Promise<Schemas["ChatOut"]> {
+  const body = new FormData();
+  body.append("session_id", session);
+  body.append("message", message);
+  body.append("file", file);
+  const response = await apiFetch(new Request("/api/sandbox/photo", { method: "POST", body }));
+  const json: unknown = await response.json().catch(() => ({}));
+  return unwrap(
+    Promise.resolve(
+      response.ok ? { data: json as Schemas["ChatOut"], response } : { error: json, response },
+    ),
+  );
+}
 
 export function SandboxChat({
   stage = false,
@@ -32,27 +58,45 @@ export function SandboxChat({
   const [session, setSession] = useState(() => crypto.randomUUID().replaceAll("-", ""));
   const [lines, setLines] = useState<Line[]>([]);
   const [text, setText] = useState("");
+  const [picked, setPicked] = useState<Picked | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const log = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const suggestions = tryQuestions(niche);
 
   useEffect(() => {
     log.current?.scrollTo({ top: log.current.scrollHeight });
   }, [lines, busy]);
 
-  async function send(message: string) {
+  function pick(file: File | undefined) {
+    if (!file) return;
+    setPicked({ file, url: URL.createObjectURL(file) });
+    inputRef.current?.focus();
+  }
+
+  function paste(event: ClipboardEvent) {
+    const file = [...event.clipboardData.files].find((item) => item.type.startsWith("image/"));
+    if (!file) return;
+    event.preventDefault();
+    pick(file);
+  }
+
+  async function send(message: string, photo: Picked | null = null) {
     const value = message.trim();
-    if (!value || busy) return;
+    if ((!value && !photo) || busy) return;
     setText("");
+    setPicked(null);
     setError(null);
-    setLines((current) => [...current, { from: "me", text: value }]);
+    setLines((current) => [...current, { from: "me", text: value, photo: photo?.url }]);
     setBusy(true);
     try {
-      const turn = await unwrap(
-        api.POST("/sandbox/chat", { body: { message: value, session_id: session } }),
-      );
+      const turn = photo
+        ? await sendPhoto(photo.file, value, session)
+        : await unwrap(
+            api.POST("/sandbox/chat", { body: { message: value, session_id: session } }),
+          );
       setLines((current) => [
         ...current,
         turn.reply
@@ -71,13 +115,14 @@ export function SandboxChat({
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    void send(text);
+    void send(text, picked);
     inputRef.current?.focus();
   }
 
   function restart() {
     setSession(crypto.randomUUID().replaceAll("-", ""));
     setLines([]);
+    setPicked(null);
     setError(null);
     inputRef.current?.focus();
   }
@@ -174,7 +219,7 @@ export function SandboxChat({
               </div>
             </div>
           ) : (
-            <p
+            <div
               key={index}
               className={cn(
                 "max-w-[85%] break-words whitespace-pre-wrap",
@@ -185,8 +230,16 @@ export function SandboxChat({
                 line.from === "note" && "max-w-full self-center text-center text-sm text-steel",
               )}
             >
+              {line.photo && (
+                // eslint-disable-next-line @next/next/no-img-element -- снимок из памяти браузера
+                <img
+                  src={line.photo}
+                  alt="Ваше фото"
+                  className={cn("max-h-56 max-w-full rounded-lg", line.text && "mb-2")}
+                />
+              )}
               {line.text}
-            </p>
+            </div>
           ),
         )}
         {busy && (
@@ -213,11 +266,47 @@ export function SandboxChat({
       ) : null}
       <form
         onSubmit={submit}
+        onPaste={paste}
         className={cn(
-          "flex gap-2",
+          "flex flex-wrap gap-2",
           stage ? "border-t border-line p-3 sm:px-6 sm:py-4" : "border-t border-line p-2",
         )}
       >
+        {picked && (
+          <div className="flex basis-full items-center gap-2">
+            {/* eslint-disable-next-line @next/next/no-img-element -- снимок из памяти браузера */}
+            <img src={picked.url} alt="Выбранное фото" className="h-16 max-w-32 rounded-md" />
+            <Button
+              variant="ghost"
+              aria-label="Убрать фото"
+              onClick={() => {
+                setPicked(null);
+                inputRef.current?.focus();
+              }}
+            >
+              <X aria-hidden />
+            </Button>
+          </div>
+        )}
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          aria-label="Фото для бота"
+          hidden
+          onChange={(event) => {
+            pick(event.target.files?.[0]);
+            event.target.value = "";
+          }}
+        />
+        <Button
+          variant="ghost"
+          aria-label="Прикрепить фото"
+          onClick={() => fileRef.current?.click()}
+          className={stage ? "min-h-12 px-3" : "px-3"}
+        >
+          <ImagePlus aria-hidden />
+        </Button>
         <label htmlFor="sandbox-message" className="sr-only">
           Сообщение боту
         </label>
@@ -236,7 +325,7 @@ export function SandboxChat({
         <Button
           type="submit"
           aria-label="Отправить"
-          disabled={!text.trim() || busy}
+          disabled={(!text.trim() && !picked) || busy}
           className={stage ? "min-h-12 px-4" : "px-3"}
         >
           <SendHorizontal aria-hidden />

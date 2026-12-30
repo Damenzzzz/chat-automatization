@@ -56,6 +56,13 @@ const UNDERSTAND_SOURCES: Record<string, string> = {
   heuristic: "разобрано по ключевым словам, без модели",
   guard: "определено фильтром, без модели",
   llm: "разобрано моделью",
+  photo: "взято с фото",
+};
+
+const SHOTS: Record<string, string> = {
+  product: "товар",
+  receipt: "чек об оплате",
+  other: "не товар",
 };
 
 const TOOLS: Record<string, string> = {
@@ -163,6 +170,35 @@ export function describeStep(step: TraceStep, { sandbox = false } = {}): TraceLi
       );
       const langNote = langs.length ? ` — ${langs.join(", ")}` : "";
       return { text: `${base}${counts}${langNote}.`, tone: "normal" };
+    }
+    case "receive_photos": {
+      const total = asNumber(step.total) ?? 0;
+      const saved = asNumber(step.saved) ?? 0;
+      if (saved < total) {
+        return { text: `Фото сохранены не все: ${saved} из ${total}.`, tone: "error" };
+      }
+      return null;
+    }
+    case "look": {
+      const photos = Array.isArray(step.photos) ? step.photos.map(asRecord) : [];
+      if (photos.length === 0) {
+        return { text: "Не удалось рассмотреть фото.", tone: "error" };
+      }
+      const seen = photos.map((photo) => {
+        const shot = asText(photo?.shot);
+        const title = asText(photo?.title);
+        const kind = shot ? (SHOTS[shot] ?? shot) : "неизвестно что";
+        return title ? `${kind} «${title}»` : kind;
+      });
+      return { text: `Рассмотрел фото: ${seen.join(", ")}.`, tone: "normal" };
+    }
+    case "photo_reply": {
+      return step.outcome === "receipt"
+        ? {
+            text: "Это похоже на чек: оплату бот не подтверждает, диалог передан сотруднику.",
+            tone: "warn",
+          }
+        : { text: "Товара на фото нет, бот попросил уточнить.", tone: "muted" };
     }
     case "guard_in": {
       if (step.flagged === true) {
