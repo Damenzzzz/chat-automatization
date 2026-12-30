@@ -57,7 +57,6 @@ def demo_read_only(principal: Principal, request: Request) -> bool:
     return (
         principal.tenant_id == DEMO_TENANT_ID
         and principal.actor_id is None
-        and get_settings().demo_enabled
         and request.method not in SAFE_METHODS
         and not DEMO_WRITABLE.match(request.url.path)
     )

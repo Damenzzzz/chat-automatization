@@ -179,3 +179,14 @@ async def test_demo_visitor_does_not_see_contacts_of_another(
     assert first.context[-1]["id"] in shown
     for secret in ("5554433", "555 44 33", "Сапарова", "Абая 10, кв. 5", "домофон"):
         assert secret not in shown
+
+
+@pytest.mark.usefixtures("demo_on")
+async def test_demo_session_stays_read_only_after_demo_is_off(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await client.post("/demo/login")
+    monkeypatch.setattr(get_settings(), "demo_enabled", False)
+    response = await client.patch("/shop", json={"name": "Захвачено"})
+    assert response.status_code == 403
+    assert response.json()["detail"] == "demo_read_only"
