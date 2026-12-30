@@ -304,10 +304,18 @@ describe("CustomersView", () => {
       body: { name: "Айгерим К.", phone: "+77015559988" },
     });
 
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await user.type(nameInput, " (опт)");
+    await user.click(within(dialog).getByRole("button", { name: "Закрыть карточку" }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(nameInput).toHaveValue("Айгерим К. (опт)");
+
+    confirm.mockReturnValue(true);
     await user.click(within(dialog).getByRole("button", { name: "Закрыть карточку" }));
     expect(replaceMock).toHaveBeenCalledWith("/customers", { scroll: false });
     expect(openButton).toHaveFocus();
     expect(screen.queryByRole("dialog")).toBeNull();
+    confirm.mockRestore();
   });
 
   it("открывает карточку по ссылке и говорит, если покупателя нет", async () => {
