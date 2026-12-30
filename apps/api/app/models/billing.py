@@ -73,6 +73,7 @@ class LedgerEntry(IdMixin, TimestampMixin, Base):
         CheckConstraint("type <> 'topup' OR amount_kzt > 0", name="topup_sign"),
         Index("ix_ledger_tenant_id_type_created_at", "tenant_id", "type", "created_at"),
         Index("ix_ledger_tenant_id_created_at_id", "tenant_id", "created_at", "id"),
+        Index("ix_ledger_tenant_id_amount", "tenant_id", postgresql_include=["amount_kzt"]),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(

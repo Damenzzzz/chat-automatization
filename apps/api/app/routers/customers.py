@@ -89,8 +89,8 @@ class CustomerDetail(CustomerRow):
     leads: list[LeadBrief]
 
 
-def customer_base_query(q: str | None = None, tag: str | None = None) -> Select[Any]:
-    conv_stats = (
+def _conversation_stats() -> Any:
+    return (
         select(
             Conversation.customer_id.label("customer_id"),
             func.count(Conversation.id).label("dialogs"),
@@ -100,6 +100,33 @@ def customer_base_query(q: str | None = None, tag: str | None = None) -> Select[
         .group_by(Conversation.customer_id)
         .subquery()
     )
+
+
+def _newest_first(last_message_at: Any) -> tuple[Any, ...]:
+    return last_message_at.desc().nulls_last(), Customer.created_at.desc(), Customer.id.desc()
+
+
+def found_customers(q: str | None = None, tag: str | None = None) -> Select[Any]:
+    stats = _conversation_stats()
+    query = select(Customer.id, stats.c.dialogs, stats.c.last_message_at).join(
+        stats, stats.c.customer_id == Customer.id
+    )
+    if q and q.strip():
+        text = q.strip()
+        like = like_pattern(text)
+        digits = "".join(ch for ch in text if ch.isdigit())
+        found = [Customer.name.ilike(like)]
+        if len(digits) >= 3:
+            found.append(Customer.phone.like(f"%{digits}%"))
+        query = query.where(or_(*found))
+    if tag:
+        query = query.where(Customer.tags.contains([tag]))
+    return query.order_by(*_newest_first(stats.c.last_message_at))
+
+
+def customer_rows(found: Select[Any]) -> Select[Any]:
+    """Заявки и последний диалог считаются только для выбранных покупателей."""
+    page = found.add_columns(func.count().over().label("total")).cte("page")
     lead_stats = (
         select(
             Conversation.customer_id.label("customer_id"),
@@ -116,7 +143,7 @@ def customer_base_query(q: str | None = None, tag: str | None = None) -> Select[
         )
         .select_from(Lead)
         .join(Conversation, Conversation.id == Lead.conversation_id)
-        .where(Conversation.sandbox.is_(False))
+        .where(Conversation.sandbox.is_(False), Conversation.customer_id.in_(select(page.c.id)))
         .group_by(Conversation.customer_id)
         .subquery()
     )
@@ -127,33 +154,20 @@ def customer_base_query(q: str | None = None, tag: str | None = None) -> Select[
         .limit(1)
         .lateral("last_conv")
     )
-    query = (
+    return (
         select(
             Customer,
-            conv_stats.c.dialogs,
-            conv_stats.c.last_message_at,
+            page.c.dialogs,
+            page.c.last_message_at,
             last_conv.c.id,
             func.coalesce(lead_stats.c.leads_count, 0),
             func.coalesce(lead_stats.c.leads_total_kzt, 0),
+            page.c.total,
         )
-        .join(conv_stats, conv_stats.c.customer_id == Customer.id)
+        .join(page, page.c.id == Customer.id)
         .outerjoin(lead_stats, lead_stats.c.customer_id == Customer.id)
         .outerjoin(last_conv, true())
-    )
-    if q and q.strip():
-        text = q.strip()
-        like = like_pattern(text)
-        digits = "".join(ch for ch in text if ch.isdigit())
-        found = [Customer.name.ilike(like)]
-        if len(digits) >= 3:
-            found.append(Customer.phone.like(f"%{digits}%"))
-        query = query.where(or_(*found))
-    if tag:
-        query = query.where(Customer.tags.contains([tag]))
-    return query.order_by(
-        conv_stats.c.last_message_at.desc().nulls_last(),
-        Customer.created_at.desc(),
-        Customer.id.desc(),
+        .order_by(*_newest_first(page.c.last_message_at))
     )
 
 
@@ -184,12 +198,8 @@ async def list_customers(
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> CustomerList:
-    base = customer_base_query(q=q, tag=tag)
-    rows = (
-        await db.execute(
-            base.add_columns(func.count().over().label("total")).limit(limit).offset(offset)
-        )
-    ).all()
+    base = found_customers(q=q, tag=tag)
+    rows = (await db.execute(customer_rows(base.limit(limit).offset(offset)))).all()
     if rows:
         total = int(rows[0][-1])
     elif offset > 0:
@@ -206,7 +216,9 @@ async def export_customers(
     q: Annotated[str | None, Query(max_length=100)] = None,
     tag: Annotated[str | None, Query(max_length=TAG_LENGTH)] = None,
 ) -> Response:
-    rows = (await db.execute(customer_base_query(q=q, tag=tag).limit(EXPORT_LIMIT))).all()
+    rows = (
+        await db.execute(customer_rows(found_customers(q=q, tag=tag).limit(EXPORT_LIMIT)))
+    ).all()
     buffer = io.StringIO()
     writer = csv.writer(buffer, delimiter=";")
     writer.writerow(
@@ -300,7 +312,9 @@ async def visit_summary(
 
 
 async def customer_detail(db: AsyncSession, customer_id: uuid.UUID) -> CustomerDetail:
-    row = (await db.execute(customer_base_query().where(Customer.id == customer_id))).first()
+    row = (
+        await db.execute(customer_rows(found_customers().where(Customer.id == customer_id)))
+    ).first()
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "customer_not_found")
     customer: Customer = row[0]

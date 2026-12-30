@@ -8,7 +8,7 @@ from app.assemble.apply import ApplyIn, ApplyOut, apply_draft
 from app.assemble.draft import AssembleOut
 from app.assemble.fetch import SiteError, check_url
 from app.assemble.service import AssembleRunningError, clear_state, load_state, start
-from app.auth.deps import Principal, TenantDb, require_role
+from app.auth.deps import Principal, TenantDb, audit_impersonation, require_role
 from app.core.queue import Queue, enqueue_reindex, get_queue
 from app.core.ratelimit import limit
 from app.core.redis import get_redis
@@ -17,6 +17,7 @@ router = APIRouter(prefix="/bot-assemble", tags=["bot-assemble"])
 
 Owner = Annotated[Principal, Depends(require_role("owner"))]
 RedisDep = Annotated[Redis, Depends(get_redis)]
+AUDIT = Depends(audit_impersonation)
 RUNS_PER_HOUR = 5
 RUNS_PER_DAY = 15
 
@@ -27,7 +28,7 @@ class AssembleIn(BaseModel):
     url: str = Field(min_length=3, max_length=500)
 
 
-@router.post("", status_code=status.HTTP_202_ACCEPTED)
+@router.post("", status_code=status.HTTP_202_ACCEPTED, dependencies=[AUDIT])
 async def start_assemble(
     body: AssembleIn,
     principal: Owner,
@@ -71,7 +72,7 @@ async def apply_assemble(
     return result
 
 
-@router.delete("", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("", status_code=status.HTTP_204_NO_CONTENT, dependencies=[AUDIT])
 async def clear_assemble(principal: Owner, redis: RedisDep) -> Response:
     await clear_state(redis, principal.tenant_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

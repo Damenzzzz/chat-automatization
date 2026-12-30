@@ -1,13 +1,13 @@
 from datetime import timedelta
+from functools import partial
 from typing import ClassVar
 
 from pydantic import BaseModel, Field
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.prompt import money
 from app.automations.base import ROLES, Context, Recipients, web_url
 from app.automations.lead_reminders import REMEMBER_SECONDS
-from app.chains.base import Chain, Missing, Plan, no_owner_telegram
+from app.chains.base import Chain, Plan, no_owner_telegram
 from app.chains.steps import finish
 from app.leads import lead_number
 from app.models import ChainStep, Lead, ShopEvent
@@ -31,9 +31,7 @@ class SlowLead(Chain[SlowLeadSettings]):
     default_enabled = True
     marketing = False
     settings_model = SlowLeadSettings
-
-    async def missing(self, session: AsyncSession) -> list[Missing]:
-        return await no_owner_telegram(session, ROLES["team"])
+    needs = (partial(no_owner_telegram, roles=ROLES["team"]),)
 
     async def plan(
         self, ctx: Context, event: ShopEvent, settings: SlowLeadSettings

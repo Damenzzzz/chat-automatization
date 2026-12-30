@@ -1,5 +1,6 @@
 import uuid
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -97,3 +98,14 @@ async def test_preset_for_new_shop_and_unknown_niche(client: AsyncClient, owner:
     created = await client.post("/bot-profile/preset", json={"niche": "clothing"})
     assert created.json()["version"] == 1
     assert created.json()["languages"] == ["ru", "kk"]
+
+
+@pytest.mark.usefixtures("owner")
+async def test_profile_rules_have_size_limit(client: AsyncClient) -> None:
+    """Правила целиком уходят в каждый запрос к модели."""
+    for field in ("rules", "model_policy"):
+        response = await client.put("/bot-profile", json={field: {"a": "я" * 30_000}})
+        assert response.status_code == 422, field
+    assert (await client.put("/bot-profile", json={"languages": ["ru"] * 1000})).status_code == 422
+    fits = await client.put("/bot-profile", json={"rules": {"a": "я" * 15_000}})
+    assert fits.status_code == 200

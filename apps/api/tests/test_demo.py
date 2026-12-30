@@ -1,4 +1,5 @@
 import uuid
+from typing import Any
 
 import pytest
 from fastapi import FastAPI, HTTPException
@@ -6,6 +7,8 @@ from httpx import AsyncClient
 from redis.asyncio import Redis
 from sqlalchemy import func, select
 
+from app.agent.sandbox import sandbox_conversation
+from app.agent.tools import ToolBox
 from app.core.config import get_settings
 from app.core.ratelimit import limit
 from app.db.session import tenant_session
@@ -151,3 +154,39 @@ async def test_demo_mentioned_products_uses_inflection_and_order(queue: Recordin
     )
     assert [c.sku for c in cards] == ["PN-004", "PN-001", "PN-002"]
     assert await mentioned_products("У нас большой выбор пионов!") == []
+
+
+@pytest.mark.usefixtures("demo_on")
+async def test_demo_visitor_does_not_see_contacts_of_another(
+    client: AsyncClient, queue: RecordingQueue
+) -> None:
+    await client.post("/demo/login")
+    conversation_id = await sandbox_conversation(DEMO_TENANT_ID, "landing-visitor-1")
+    tools = ToolBox(DEMO_TENANT_ID, conversation_id, FakeML(), queue, sandbox=True)
+    order: dict[str, Any] = {
+        "items": [{"sku": "PN-001", "qty": 1}],
+        "contact_phone": "+7 701 555 44 33",
+        "contact_name": "Айгерим Сапарова",
+        "address": "Абая 10, кв. 5",
+        "comment": "домофон 1234",
+    }
+    first = await tools.create_lead(**order)
+    assert "lead_number" in first.result
+    again = await tools.create_lead(**order)
+    assert again.result["lead_number"] == first.result["lead_number"]
+
+    shown = (await client.get("/leads")).text + (await client.get("/leads/export")).text
+    assert first.context[-1]["id"] in shown
+    for secret in ("5554433", "555 44 33", "Сапарова", "Абая 10, кв. 5", "домофон"):
+        assert secret not in shown
+
+
+@pytest.mark.usefixtures("demo_on")
+async def test_demo_session_stays_read_only_after_demo_is_off(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await client.post("/demo/login")
+    monkeypatch.setattr(get_settings(), "demo_enabled", False)
+    response = await client.patch("/shop", json={"name": "Захвачено"})
+    assert response.status_code == 403
+    assert response.json()["detail"] == "demo_read_only"

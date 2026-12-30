@@ -1,4 +1,5 @@
 import asyncio
+import codecs
 import re
 import time
 from collections.abc import Awaitable, Callable
@@ -20,6 +21,7 @@ XML_TYPES = ("application/xml", "text/xml")
 REDIRECTS = {301, 302, 303, 307, 308}
 CHARSET = re.compile(rb"""<meta[^>]+charset\s*=\s*["']?([\w-]+)""", re.IGNORECASE)
 LOC = re.compile(r"<loc>\s*([^<\s]+)\s*</loc>", re.IGNORECASE)
+SLOW_CHARSETS = {"punycode", "idna"}
 SKIP_EXT = re.compile(
     r"\.(?:jpe?g|png|gif|webp|svg|ico|pdf|zip|rar|docx?|xlsx?|mp4|mp3|css|js|json|xml)$",
     re.IGNORECASE,
@@ -117,7 +119,8 @@ def _decode(body: bytes, content_type: str) -> str:
     elif meta := CHARSET.search(body[:4096]):
         charset = meta.group(1).decode("ascii", "ignore")
     try:
-        return body.decode(charset or "utf-8", errors="replace")
+        name = codecs.lookup(charset or "utf-8").name
+        return body.decode("utf-8" if name in SLOW_CHARSETS else name, errors="replace")
     except LookupError:
         return body.decode("utf-8", errors="replace")
 

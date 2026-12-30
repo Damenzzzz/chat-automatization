@@ -118,8 +118,8 @@ async def chain_stats(db: AsyncSession) -> dict[str, ChainStats]:
     return {chain: ChainStats(done_30d=done, waiting=waiting) for chain, done, waiting in rows}
 
 
-async def chain_out(
-    db: AsyncSession, chain: Chain[Any], row: ChainRow | None, stats: ChainStats | None
+def chain_out(
+    chain: Chain[Any], row: ChainRow | None, stats: ChainStats | None, missing: list[Missing]
 ) -> ChainOut:
     return ChainOut(
         kind=chain.kind,
@@ -129,7 +129,7 @@ async def chain_out(
         enabled=is_enabled(chain, row),
         settings=read_settings(chain, row).model_dump(mode="json"),
         defaults=chain.settings_model().model_dump(mode="json"),
-        missing=await chain.missing(db),
+        missing=missing,
         stats=stats or ChainStats(done_30d=0, waiting=0),
     )
 
@@ -163,8 +163,15 @@ def step_out(step: ChainStep, customer_name: str | None) -> StepOut:
 @router.get("")
 async def list_chains(principal: Member, db: TenantDb) -> list[ChainOut]:
     rows, stats = await chain_rows(db), await chain_stats(db)
+    needs = dict.fromkeys(need for chain in CHAINS.values() for need in chain.needs)
+    gaps = {need: await need(db) for need in needs}
     return [
-        await chain_out(db, chain, rows.get(kind), stats.get(kind))
+        chain_out(
+            chain,
+            rows.get(kind),
+            stats.get(kind),
+            [gap for need in chain.needs for gap in gaps[need]],
+        )
         for kind, chain in CHAINS.items()
     ]
 
@@ -189,7 +196,7 @@ async def update_chain(kind: ChainKind, body: ChainIn, principal: Owner, db: Ten
     row.settings = settings.model_dump(mode="json")
     row.updated_at = datetime.now(UTC)
     await db.flush()
-    return await chain_out(db, chain, row, (await chain_stats(db)).get(kind))
+    return chain_out(chain, row, (await chain_stats(db)).get(kind), await chain.missing(db))
 
 
 @router.get("/steps")

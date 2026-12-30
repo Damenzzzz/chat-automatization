@@ -28,34 +28,39 @@ class Metrics:
     helpful_share: float | None = None
 
 
-def _customer_messages(period: Period) -> Any:
-    return and_(
-        Message.role == "customer",
-        Message.created_at >= period.start,
-        Message.created_at < period.end,
-        Conversation.sandbox.is_(False),
-    )
+def _in_period(period: Period) -> Any:
+    return and_(Message.created_at >= period.start, Message.created_at < period.end)
 
 
 async def collect_metrics(session: AsyncSession, period: Period) -> Metrics:
     manager = aliased(Message)
+    by_bot = and_(Message.role == "bot", Message.model.is_not(None))
+    # Сначала сворачиваем сообщения периода до диалогов, потом смотрим сами диалоги.
     active = (
-        select(Conversation.id, Conversation.mode)
-        .join(Message, Message.conversation_id == Conversation.id)
-        .where(_customer_messages(period))
-        .distinct()
+        select(
+            Message.conversation_id.label("id"),
+            func.bool_or(Message.role == "customer").label("asked"),
+            func.sum(Message.latency_ms).filter(by_bot).label("latency"),
+            func.count(Message.latency_ms).filter(by_bot).label("answers"),
+        )
+        .where(_in_period(period))
+        .group_by(Message.conversation_id)
         .subquery()
     )
     without_human = and_(
-        active.c.mode == "bot",
+        active.c.asked,
+        Conversation.mode == "bot",
         ~exists().where(manager.conversation_id == active.c.id, manager.role == "manager"),
     )
-    dialogs, resolved = (
+    dialogs, resolved, latency = (
         await session.execute(
             select(
-                func.count(active.c.id),
-                func.coalesce(func.sum(case((without_human, 1), else_=0)), 0),
+                func.count(case((active.c.asked, 1))),
+                func.count(case((without_human, 1))),
+                func.sum(active.c.latency) / func.nullif(func.sum(active.c.answers), 0),
             )
+            .join(Conversation, Conversation.id == active.c.id)
+            .where(Conversation.sandbox.is_(False))
         )
     ).one()
 
@@ -76,17 +81,6 @@ async def collect_metrics(session: AsyncSession, period: Period) -> Metrics:
         )
     ).one()
 
-    latency = await session.scalar(
-        select(func.avg(Message.latency_ms))
-        .join(Conversation, Conversation.id == Message.conversation_id)
-        .where(
-            Message.role == "bot",
-            Message.model.is_not(None),
-            Message.created_at >= period.start,
-            Message.created_at < period.end,
-            Conversation.sandbox.is_(False),
-        )
-    )
     spent = await session.scalar(
         select(func.coalesce(-func.sum(LedgerEntry.amount_kzt), 0)).where(
             LedgerEntry.type == "charge",
@@ -142,12 +136,18 @@ def compare(current: Metrics, previous: Metrics) -> dict[str, float | None]:
 
 
 async def dialogs_by_day(session: AsyncSession, period: Period) -> list[tuple[date, int]]:
-    day = cast(func.timezone(str(timezone()), Message.created_at), Date)
+    day = cast(func.timezone(str(timezone()), Message.created_at), Date).label("day")
+    active = (
+        select(day, Message.conversation_id.label("id"))
+        .where(Message.role == "customer", _in_period(period))
+        .distinct()
+        .subquery()
+    )
     rows = await session.execute(
-        select(day.label("day"), func.count(func.distinct(Message.conversation_id)))
-        .join(Conversation, Conversation.id == Message.conversation_id)
-        .where(_customer_messages(period))
-        .group_by("day")
+        select(active.c.day, func.count())
+        .join(Conversation, Conversation.id == active.c.id)
+        .where(Conversation.sandbox.is_(False))
+        .group_by(active.c.day)
     )
     counts = {row[0]: int(row[1]) for row in rows}
     return [(d, counts.get(d, 0)) for d in period.dates()]

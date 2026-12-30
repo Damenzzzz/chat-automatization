@@ -411,3 +411,30 @@ async def test_manager_can_work_with_dialogs(
     await login(client, sender, phone)
 
     assert (await client.post(f"/conversations/{conversation_id}/takeover")).status_code == 200
+
+
+async def test_search_finds_by_message_name_and_phone(
+    client: AsyncClient, owner: uuid.UUID, owner_engine: AsyncEngine
+) -> None:
+    first, second = await _dialog(owner_engine, owner), await _dialog(owner_engine, owner)
+    async with owner_engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE messages SET content = 'Есть гортензия?' WHERE conversation_id = :c"),
+            {"c": first},
+        )
+        await conn.execute(
+            text(
+                "UPDATE customers SET name = 'Жанель', phone = '+77019998877' "
+                "WHERE id = (SELECT customer_id FROM conversations WHERE id = :c)"
+            ),
+            {"c": second},
+        )
+
+    async def found(q: str) -> list[str]:
+        items = (await client.get("/conversations", params={"q": q})).json()["items"]
+        return [item["id"] for item in items]
+
+    assert await found("ГОРТЕНЗИЯ") == [str(first)]
+    assert await found("жанель") == [str(second)]
+    assert await found("999-88") == [str(second)]
+    assert await found("орхидея") == []

@@ -14,6 +14,7 @@ from app.core.poke import poke
 from app.core.queue import Queue
 from app.integrations.events import enqueue_leads
 from app.models import Conversation, Lead, Product
+from app.seed import DEMO_TENANT_ID
 
 NOTIFY = "notify_manager"
 REPEAT_WINDOW = timedelta(minutes=30)
@@ -53,6 +54,13 @@ def basket(items: list[Any]) -> set[tuple[str | None, int]]:
     }
 
 
+def hide_contacts(phone: str, details: dict[str, str | None]) -> tuple[str, dict[str, str | None]]:
+    """Демо-магазин общий: заявки из чата видит каждый гость, чужие контакты — никто."""
+    hidden = {"contact_name": "Гость демо", "address": "Адрес скрыт", "comment": None}
+    masked = {k: hidden.get(k, v) if v else None for k, v in details.items()}
+    return f"{phone[:5]}•••••{phone[-2:]}", masked
+
+
 async def recent_lead(
     session: AsyncSession, conversation_id: uuid.UUID, phone: str, items: list[dict[str, Any]]
 ) -> Lead | None:
@@ -82,6 +90,8 @@ async def save_lead(
     sandbox: bool = False,
 ) -> SavedLead:
     """Цены — из базы. Та же корзина с того же телефона за полчаса — та же заявка."""
+    if sandbox and tenant_id == DEMO_TENANT_ID:
+        phone, details = hide_contacts(phone, details)
     await session.scalar(
         select(Conversation.id)
         .where(Conversation.id == conversation_id)

@@ -57,7 +57,6 @@ def demo_read_only(principal: Principal, request: Request) -> bool:
     return (
         principal.tenant_id == DEMO_TENANT_ID
         and principal.actor_id is None
-        and get_settings().demo_enabled
         and request.method not in SAFE_METHODS
         and not DEMO_WRITABLE.match(request.url.path)
     )
@@ -112,6 +111,13 @@ def impersonation_audit(principal: Principal, request: Request) -> AuditLog | No
         action=f"{request.method} {request.url.path}",
         details={"impersonation": True},
     )
+
+
+async def audit_impersonation(principal: CurrentUser, request: Request) -> None:
+    """Для изменяющих ручек без TenantDb: он пишет запись сам."""
+    if audit := impersonation_audit(principal, request):
+        async with tenant_session(principal.tenant_id) as session:
+            session.add(audit)
 
 
 async def tenant_db(principal: CurrentUser, request: Request) -> AsyncIterator[AsyncSession]:

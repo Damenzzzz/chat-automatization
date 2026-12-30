@@ -3,7 +3,7 @@ import asyncio
 import httpx
 import pytest
 
-from app.assemble.fetch import Limits, SiteError, SiteReader, check_url
+from app.assemble.fetch import Limits, SiteError, SiteReader, _decode, check_url
 from app.assemble.page import parse_html
 from tests.assemble_helpers import FakeSite, fake_dns, html
 
@@ -240,3 +240,11 @@ def test_parse_html_skips_scripts_and_reads_jsonld() -> None:
     assert page.text.startswith("Букеты")
     assert page.links == [("/x", "Ссылка")]
     assert page.jsonld == [{"@type": "Product", "name": "Роза"}]
+
+
+def test_slow_charset_from_site_is_ignored() -> None:
+    """punycode разбирается за квадрат длины: страница на 1,5 МБ вешала воркер на минуты."""
+    page = "<p>Пионы</p>".encode() + b"-" + b"zz9" * 5000
+    for charset in ("punycode", "Punycode", "idna"):
+        assert _decode(page, f"text/html; charset={charset}").startswith("<p>Пионы</p>")
+    assert _decode("Пионы".encode("cp1251"), "text/html; charset=windows-1251") == "Пионы"

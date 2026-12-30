@@ -2,12 +2,10 @@ import uuid
 from typing import ClassVar
 
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.automations.base import Context
 from app.chains.base import (
     Chain,
-    Missing,
     Plan,
     TextSettings,
     empty_catalog,
@@ -42,9 +40,7 @@ class BackInStock(Chain[BackInStockSettings]):
     # Покупатель сам попросил написать: это не реклама.
     marketing = False
     settings_model = BackInStockSettings
-
-    async def missing(self, session: AsyncSession) -> list[Missing]:
-        return await empty_catalog(session) + await no_channel(session)
+    needs = (empty_catalog, no_channel)
 
     async def plan(
         self, ctx: Context, event: ShopEvent, settings: BackInStockSettings

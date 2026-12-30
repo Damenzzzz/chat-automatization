@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.automations.base import Context
 from app.catalog.normalize import name_hash, sku_norm
-from app.chains.base import Chain, Missing, Plan, TextSettings, no_channel, text_field
+from app.chains.base import Chain, Plan, TextSettings, no_channel, text_field
 from app.chains.lookup import add_tag, lead_customer
 from app.chains.steps import finish, localized, message_step
 from app.models import ChainStep, Customer, Lead, Product, ShopEvent
@@ -60,9 +60,7 @@ class AfterPurchase(Chain[AfterPurchaseSettings]):
     events = frozenset({"lead.done"})
     steps: ClassVar[dict[str, str]] = {"tag": "Метка покупателю", "review": "Просьба об отзыве"}
     settings_model = AfterPurchaseSettings
-
-    async def missing(self, session: AsyncSession) -> list[Missing]:
-        return await no_channel(session)
+    needs = (no_channel,)
 
     async def plan(
         self, ctx: Context, event: ShopEvent, settings: AfterPurchaseSettings

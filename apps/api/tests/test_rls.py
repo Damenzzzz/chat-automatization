@@ -96,20 +96,78 @@ async def test_app_role_cannot_change_ledger(shops: tuple[Shop, Shop]) -> None:
             await session.execute(text("UPDATE ledger SET amount_kzt = 1"))
 
 
-async def test_every_table_has_rls(owner_engine: AsyncEngine) -> None:
+INSERT_ONLY = {"ledger", "audit_log"}
+
+
+async def test_every_table_isolates_tenants(owner_engine: AsyncEngine) -> None:
+    """Обход идёт по самой базе: таблица без модели или с чужим условием тоже должна попасться."""
     async with owner_engine.connect() as conn:
-        rows = await conn.execute(
+        tables = await conn.execute(
             text(
-                "SELECT c.relname FROM pg_class c JOIN pg_policies p "
-                "ON p.tablename = c.relname AND p.policyname = 'tenant_isolation' "
-                "WHERE c.relrowsecurity AND c.relnamespace = 'public'::regnamespace"
+                "SELECT c.relname, c.relrowsecurity, r.rolname AS owner FROM pg_class c "
+                "JOIN pg_roles r ON r.oid = c.relowner "
+                "WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') "
+                "AND c.relnamespace = 'public'::regnamespace AND c.relname <> 'alembic_version'"
             )
         )
-        protected = {r[0] for r in rows}
+        found = {t.relname: t for t in tables}
+        rows = await conn.execute(
+            text(
+                "SELECT tablename, policyname, permissive, cmd, roles::text[] AS roles, "
+                "qual, with_check FROM pg_policies WHERE schemaname = 'public'"
+            )
+        )
+        policies: dict[str, list[tuple[object, ...]]] = {}
+        for p in rows:
+            policies.setdefault(p.tablename, []).append(tuple(p)[1:])
         bypass = await conn.scalar(
             text("SELECT rolbypassrls OR rolsuper FROM pg_roles WHERE rolname = :r"),
             {"r": APP_USER},
         )
 
-    assert protected == set(Base.metadata.tables)
     assert bypass is False
+    assert set(found) == set(Base.metadata.tables)
+    for name, table in found.items():
+        column = "id" if name == "tenants" else "tenant_id"
+        own = f"({column} = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)"
+        assert table.relrowsecurity, name
+        assert table.owner != APP_USER, name
+        assert policies.get(name) == [
+            ("tenant_isolation", "PERMISSIVE", "ALL", ["public"], own, own)
+        ], name
+
+
+async def test_app_role_grants(owner_engine: AsyncEngine) -> None:
+    async with owner_engine.connect() as conn:
+        rows = await conn.execute(
+            text(
+                "SELECT table_name, array_agg(privilege_type::text) AS granted "
+                "FROM information_schema.role_table_grants "
+                "WHERE grantee = :r AND table_schema = 'public' GROUP BY table_name"
+            ),
+            {"r": APP_USER},
+        )
+        grants = {r.table_name: set(r.granted) for r in rows}
+
+    assert set(grants) == set(Base.metadata.tables)
+    for name, granted in grants.items():
+        assert {"SELECT", "INSERT"} <= granted <= {"SELECT", "INSERT", "UPDATE", "DELETE"}, name
+        if name in INSERT_ONLY:
+            assert granted == {"SELECT", "INSERT"}, name
+
+
+async def test_definer_functions_are_locked_down(owner_engine: AsyncEngine) -> None:
+    async with owner_engine.connect() as conn:
+        rows = await conn.execute(
+            text(
+                "SELECT p.proname, p.proconfig, "
+                "has_function_privilege('public', p.oid, 'EXECUTE') AS open_to_all "
+                "FROM pg_proc p WHERE p.prosecdef AND p.pronamespace = 'public'::regnamespace"
+            )
+        )
+        functions = list(rows)
+
+    assert functions
+    for f in functions:
+        assert f.proconfig == ["search_path=public, pg_temp"], f.proname
+        assert f.open_to_all is False, f.proname

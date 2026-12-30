@@ -267,11 +267,11 @@ def row_values(row: Any) -> dict[str, Any]:
 
 
 async def conversation_counts(db: AsyncSession, user_id: uuid.UUID) -> Counts:
-    has_lead = (
-        select(Lead.id)
-        .where(Lead.conversation_id == Conversation.id)
-        .exists()
-        .correlate(Conversation)
+    with_lead = (
+        select(func.count(Lead.conversation_id.distinct()))
+        .join(Conversation, Conversation.id == Lead.conversation_id)
+        .where(Conversation.sandbox.is_(False))
+        .scalar_subquery()
     )
     last_role = (
         select(Message.role)
@@ -288,7 +288,7 @@ async def conversation_counts(db: AsyncSession, user_id: uuid.UUID) -> Counts:
                 func.count(),
                 func.count(case((Conversation.mode == "bot", 1))),
                 func.count(case((Conversation.mode == "human", 1))),
-                func.count(case((has_lead, 1))),
+                with_lead,
                 func.count(case(((Conversation.mode == "human") & (last_role == "customer"), 1))),
                 func.count(case((human & (Conversation.assignee_id == user_id), 1))),
                 func.count(case((human & Conversation.assignee_id.is_(None), 1))),
@@ -309,15 +309,14 @@ async def conversation_counts(db: AsyncSession, user_id: uuid.UUID) -> Counts:
 def matches(q: str) -> Any:
     like = like_pattern(q)
     digits = "".join(ch for ch in q if ch.isdigit())
-    found = [
-        Customer.name.ilike(like),
-        select(Message.id)
-        .where(Message.conversation_id == Conversation.id, Message.content.ilike(like))
-        .exists(),
-    ]
+    person = [Customer.name.ilike(like)]
     if len(digits) >= 3:
-        found.append(Customer.phone.like(f"%{digits}%"))
-    return or_(*found)
+        person.append(Customer.phone.like(f"%{digits}%"))
+    # Оба условия — по самому диалогу: один проход по сообщениям и один по покупателям.
+    return or_(
+        Conversation.customer_id.in_(select(Customer.id).where(or_(*person))),
+        Conversation.id.in_(select(Message.conversation_id).where(Message.content.ilike(like))),
+    )
 
 
 @router.get("")

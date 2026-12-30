@@ -4,11 +4,12 @@ import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
 from redis.asyncio import Redis
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.automations.base import Deps
 from app.core.config import get_settings
+from app.db.session import get_engine
 from app.routers.automations import get_deps, get_light_deps
 from tests.chain_helpers import FakeOutbound, customer_dialog, insert_step
 from tests.channel_helpers import make_channel
@@ -47,6 +48,23 @@ async def test_chain_list_shows_defaults_and_what_is_missing(
     assert chains["tender_won"]["missing"] == []
     assert chains["freed_slot"]["stats"] == {"done_30d": 0, "waiting": 0}
     assert chains["after_visit"]["when"] and chains["after_visit"]["then"]
+
+
+@pytest.mark.usefixtures("owner")
+async def test_chain_list_does_not_repeat_queries(client: AsyncClient) -> None:
+    seen: list[str] = []
+
+    def record(_c: object, _cur: object, sql: str, params: object, *_: object) -> None:
+        if "set_config" not in sql:
+            seen.append(f"{sql} {params}")
+
+    engine = get_engine().sync_engine
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        assert (await client.get("/chains")).status_code == 200
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+    assert seen and len(seen) == len(set(seen))
 
 
 async def test_owner_changes_settings_and_manager_cannot(
