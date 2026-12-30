@@ -1133,6 +1133,11 @@
     return bm > am || (bm === am && bs > as) ? b : a;
   }
 
+  /** Сумма не рвётся между строками. */
+  function glue(text) {
+    return text.replace(/\b\d{1,3}(?: \d{3})+\b(?: ₸)?|\d ₸/g, (sum) => sum.replace(/ /g, "\u00a0"));
+  }
+
   /** Ссылки и телефоны собираются узлами: текст ответа никогда не становится разметкой. */
   function rich(text) {
     const box = document.createDocumentFragment();
@@ -1142,7 +1147,7 @@
     let match;
     while ((match = pattern.exec(text))) {
       const value = match[0].replace(/[.,;:!?)\]]+$/, "");
-      box.appendChild(document.createTextNode(text.slice(from, match.index)));
+      box.appendChild(document.createTextNode(glue(text.slice(from, match.index))));
       const link = el("a");
       if (/^https?:/.test(value)) {
         link.href = value;
@@ -1156,7 +1161,7 @@
       from = match.index + value.length;
       pattern.lastIndex = from;
     }
-    box.appendChild(document.createTextNode(text.slice(from)));
+    box.appendChild(document.createTextNode(glue(text.slice(from))));
     return box;
   }
 

@@ -168,6 +168,19 @@ describe("widget.js", () => {
     ).toEqual(["https://pion.kz/a", "tel:+77015550011"]);
   });
 
+  it("не разрывает сумму между строками", async () => {
+    const root = await opened();
+    write(root, "Привет");
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    await vi.waitFor(() => expect(push).toBeTypeOf("function"));
+    push("Букет за 1 018 500 ₸, лента 500 ₸, осталось 4 шт.");
+    await vi.waitFor(() =>
+      expect(bubbles(root)).toContain(
+        "Букет за 1\u00a0018\u00a0500\u00a0₸, лента 500\u00a0₸, осталось 4 шт.",
+      ),
+    );
+  });
+
   it("считает непрочитанные в свёрнутом чате и не показывает одно событие дважды", async () => {
     const root = await opened();
     write(root, "Привет");
