@@ -46,6 +46,7 @@ from app.marketing.sender import (
     resume_stalled_campaigns,
 )
 from app.mlclient import get_ml_client
+from app.photos import purge_photos
 from app.posts.publisher import PUBLISH_POST, PublishDeps, handle_due_posts, process_post
 
 _settings = get_settings()
@@ -139,7 +140,13 @@ async def meter_delivered_turn(
 async def startup(ctx: dict[str, Any]) -> None:
     queue = get_queue()
     outbound = Outbound(get_adapters())
-    deps = AgentDeps(llm=get_llm(), ml=get_ml_client(), queue=queue, channels=outbound)
+    deps = AgentDeps(
+        llm=get_llm(),
+        ml=get_ml_client(),
+        queue=queue,
+        channels=outbound,
+        storage=get_storage(),
+    )
     agent = Agent(deps, await get_checkpointer())
     ctx["agent"] = agent
     ctx["processor"] = Processor(get_redis(), queue, agent, outbound)
@@ -159,18 +166,21 @@ async def housekeeping(ctx: dict[str, Any]) -> dict[str, int]:
     purged = await purge_search_log(_settings.search_log_keep_days)
     runs = await purge_runs(_settings.search_log_keep_days)
     events = await purge_events(EVENTS_KEEP_DAYS)
+    photos = await purge_photos(get_storage(), _settings.photo_keep_days)
     log.info(
         "housekeeping.done",
         retired=len(retired),
         search_log=purged,
         automation_runs=runs,
         shop_events=events,
+        photos=photos,
     )
     return {
         "retired": len(retired),
         "search_log": purged,
         "automation_runs": runs,
         "shop_events": events,
+        "photos": photos,
     }
 
 

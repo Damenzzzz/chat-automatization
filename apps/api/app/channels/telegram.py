@@ -5,9 +5,10 @@ from typing import Any
 
 import httpx
 
-from app.channels.http import MAX_AUDIO_BYTES, ChannelHttp
+from app.channels.http import MEDIA_LIMITS, ChannelHttp
 from app.channels.outgoing import button_text, clip, split_text
 from app.channels.types import (
+    PHOTO_TYPES,
     Button,
     ChannelConfig,
     ChannelError,
@@ -55,6 +56,30 @@ def _keyboard(buttons: list[Button]) -> dict[str, Any]:
 def _full_name(sender: dict[str, Any]) -> str | None:
     parts = [sender.get("first_name"), sender.get("last_name")]
     return " ".join(p for p in parts if p) or None
+
+
+def _photo(message: dict[str, Any]) -> Media | None:
+    """Самый большой из размеров, что присылает Telegram, или картинка, отправленная файлом."""
+    sizes = [
+        s for s in message.get("photo") or [] if (s.get("file_size") or 0) <= MEDIA_LIMITS["image"]
+    ]
+    if sizes:
+        best = max(sizes, key=lambda s: s.get("width", 0) * s.get("height", 0))
+        return Media(
+            kind="image",
+            file_id=best["file_id"],
+            mime_type="image/jpeg",
+            size=best.get("file_size"),
+        )
+    document = message.get("document") or {}
+    if document.get("mime_type") in PHOTO_TYPES:
+        return Media(
+            kind="image",
+            file_id=document["file_id"],
+            mime_type=document["mime_type"],
+            size=document.get("file_size"),
+        )
+    return None
 
 
 class TelegramAdapter:
@@ -114,6 +139,8 @@ class TelegramAdapter:
                     size=audio.get("file_size"),
                 )
             )
+        if photo := _photo(message):
+            media.append(photo)
         if text.startswith("/start"):
             text = "Здравствуйте"
         if not text and not media:
@@ -227,10 +254,11 @@ class TelegramAdapter:
 
     async def download(self, channel: ChannelConfig, media: Media) -> bytes:
         token = channel.credentials["token"]
-        if media.size and media.size > MAX_AUDIO_BYTES:
+        limit = MEDIA_LIMITS[media.kind]
+        if media.size and media.size > limit:
             raise ChannelError("telegram: файл слишком большой")
         info = await self.call(token, "getFile", file_id=media.file_id)
-        return await self.http.download(f"{API}/file/bot{token}/{info['file_path']}")
+        return await self.http.download(f"{API}/file/bot{token}/{info['file_path']}", limit=limit)
 
     async def typing(
         self, channel: ChannelConfig, customer_external_id: str, message_id: str | None = None

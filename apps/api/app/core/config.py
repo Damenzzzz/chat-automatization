@@ -34,9 +34,11 @@ class Settings(BaseSettings):
     llm_model_router: str = "gemini-3.1-flash-lite"
     llm_model_reply: str = "gemini-3.5-flash-lite"
     llm_model_complex: str = "gemini-3.6-flash"
+    llm_model_vision: str = "gemini-3.5-flash-lite"
     llm_thinking_router: ThinkingLevel = "minimal"
     llm_thinking_reply: ThinkingLevel = "minimal"
     llm_thinking_complex: ThinkingLevel = ""
+    llm_thinking_vision: ThinkingLevel = "minimal"
     llm_timeout: float = 30.0
     llm_max_retries: int = 3
     llm_turn_budget: float = 60.0
@@ -96,6 +98,7 @@ class Settings(BaseSettings):
     conversation_idle_close_days: int = 30
     sandbox_keep_days: int = 7
     search_log_keep_days: int = 90
+    photo_keep_days: int = 90
     lead_reminder_hours: int = 2
     unanswered_group_threshold: float = 0.85
 

@@ -7,15 +7,17 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from redis.asyncio import Redis
 from sqlalchemy import case, func, or_, select, true, update
+from sqlalchemy import false as sql_false
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
 
 from app.agent.draft import NothingToAnswerError, draft_reply
+from app.agent.look import photo_label
 from app.agent.runtime import Agent, get_agent
 from app.auth.deps import CurrentUser, Principal, TenantDb, impersonation_audit, require_role
 from app.channels.outbound import Outbound
@@ -24,6 +26,7 @@ from app.channels.types import ChannelError, OutgoingMessage
 from app.core.poke import cabinet_channel, poke
 from app.core.ratelimit import limit
 from app.core.redis import get_redis
+from app.core.storage import Storage, get_storage
 from app.customers import TAG_LENGTH, CustomerIn, LeadBrief, apply_customer_patch
 from app.db.session import tenant_session
 from app.llm import LLM, LLMError, get_llm
@@ -35,10 +38,12 @@ from app.models import (
     Customer,
     Lead,
     Message,
+    Photo,
     Product,
     Staff,
     User,
 )
+from app.photos import PhotoError, fetch_photo
 from app.routers.leads import (
     USER_LABEL,
     LeadOut,
@@ -80,6 +85,7 @@ class ConversationRow(BaseModel):
     last_message_at: datetime | None
     preview: str | None
     preview_role: str | None
+    preview_photo: bool
     waiting: bool
     lead_status: str | None
     assignee_id: uuid.UUID | None
@@ -112,11 +118,21 @@ class CardOut(BaseModel):
     image: str | None
 
 
+class PhotoOut(BaseModel):
+    id: uuid.UUID | None
+    alt: str
+    shot: str | None
+    width: int | None
+    height: int | None
+    problem: Literal["expired", "failed"] | None
+
+
 class MessageOut(BaseModel):
     id: uuid.UUID
     role: str
     content: str | None
     voice: bool
+    photos: list[PhotoOut]
     created_at: datetime
     delivered: bool | None
     lang: str | None
@@ -184,7 +200,13 @@ class ReplyIn(BaseModel):
 
 def row_query() -> Select[Any]:
     last = (
-        select(Message.content.label("content"), Message.role.label("role"))
+        select(
+            Message.content.label("content"),
+            Message.role.label("role"),
+            func.coalesce(Message.media["items"].contains([{"kind": "image"}]), sql_false()).label(
+                "photo"
+            ),
+        )
         .where(Message.conversation_id == Conversation.id)
         .order_by(Message.created_at.desc())
         .limit(1)
@@ -209,6 +231,7 @@ def row_query() -> Select[Any]:
             lead.c.status,
             Customer.tags,
             USER_LABEL,
+            last.c.photo,
         )
         .join(Customer, Customer.id == Conversation.customer_id)
         .outerjoin(Channel, Channel.id == Conversation.channel_id)
@@ -221,7 +244,7 @@ def row_query() -> Select[Any]:
 
 def row_values(row: Any) -> dict[str, Any]:
     conversation, name, phone, channel, channel_name, content, role, lead_status = row[:8]
-    tags, assignee_name = row[8:]
+    tags, assignee_name, photo = row[8:]
     return {
         "id": conversation.id,
         "channel": channel,
@@ -234,6 +257,7 @@ def row_values(row: Any) -> dict[str, Any]:
         "last_message_at": conversation.last_message_at,
         "preview": content,
         "preview_role": role,
+        "preview_photo": bool(photo),
         "waiting": conversation.mode == "human" and role == "customer",
         "lead_status": lead_status,
         "assignee_id": conversation.assignee_id,
@@ -410,7 +434,20 @@ async def load_row(db: AsyncSession, conversation_id: uuid.UUID) -> Any:
     return row
 
 
-def message_out(message: Message, products: dict[str, Product]) -> MessageOut:
+def photo_out(item: dict[str, Any], stored: set[str]) -> PhotoOut:
+    photo_id = item.get("photo_id")
+    kept = photo_id in stored
+    return PhotoOut(
+        id=uuid.UUID(photo_id) if photo_id and kept else None,
+        alt=photo_label(item),
+        shot=item.get("shot"),
+        width=item.get("width"),
+        height=item.get("height"),
+        problem=None if kept else "expired" if photo_id else "failed",
+    )
+
+
+def message_out(message: Message, products: dict[str, Product], stored: set[str]) -> MessageOut:
     trace = message.trace or {}
     steps = list(trace.get("steps", []))
     llm_calls = trace.get("llm_calls")
@@ -432,6 +469,7 @@ def message_out(message: Message, products: dict[str, Product]) -> MessageOut:
         role=message.role,
         content=message.content,
         voice=any(item.get("kind") == "audio" for item in media),
+        photos=[photo_out(item, stored) for item in media if item.get("kind") == "image"],
         created_at=message.created_at,
         delivered=send.get("delivered") if send else None,
         lang=trace.get("lang"),
@@ -473,6 +511,8 @@ async def detail(db: AsyncSession, conversation_id: uuid.UUID) -> ConversationDe
     )
     messages.reverse()
     products = await load_products(db, messages)
+    kept = await db.scalars(select(Photo.id).where(Photo.conversation_id == conversation_id))
+    stored = {str(photo_id) for photo_id in kept}
     leads = list(
         await db.scalars(
             select(Lead)
@@ -498,7 +538,7 @@ async def detail(db: AsyncSession, conversation_id: uuid.UUID) -> ConversationDe
     )
     return ConversationDetail(
         **row_values(row),
-        messages=[message_out(m, products) for m in messages],
+        messages=[message_out(m, products, stored) for m in messages],
         leads=[
             lead_out(
                 lead,
@@ -561,6 +601,33 @@ async def get_conversation(
     conversation_id: uuid.UUID, principal: Member, db: TenantDb
 ) -> ConversationDetail:
     return await detail(db, conversation_id)
+
+
+@router.get("/{conversation_id}/photos/{photo_id}", response_class=Response)
+async def get_photo(
+    conversation_id: uuid.UUID,
+    photo_id: uuid.UUID,
+    principal: Member,
+    db: TenantDb,
+    storage: Annotated[Storage, Depends(get_storage)],
+) -> Response:
+    photo = await db.get(Photo, photo_id)
+    if photo is None or photo.conversation_id != conversation_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "photo_not_found")
+    try:
+        data = await fetch_photo(storage, photo)
+    except PhotoError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from None
+    return Response(
+        content=data,
+        media_type="image/jpeg",
+        headers={
+            "Cache-Control": "private, max-age=3600",
+            "Content-Disposition": f'inline; filename="photo-{photo.id}.jpg"',
+            "Content-Security-Policy": "default-src 'none'",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 def own_user(principal: Principal) -> uuid.UUID | None:
@@ -664,7 +731,7 @@ async def reply(
     await poke(principal.tenant_id)
     if step["delivered"]:
         await agent.remember_manager_reply(conversation_id, text)
-    return message_out(message, {})
+    return message_out(message, {}, set())
 
 
 @router.patch("/{conversation_id}")

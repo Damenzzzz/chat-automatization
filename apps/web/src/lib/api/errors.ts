@@ -175,7 +175,10 @@ const MESSAGES: Record<string, string> = {
   telegram_bot_missing: "Сначала подключите Telegram-бота магазина в разделе «Каналы».",
   product_image_missing: "У товара нет фото в каталоге.",
   image_invalid_type: "Подойдёт фото в JPEG, PNG или WEBP.",
-  image_too_large: "Фото больше 8 МБ. Уменьшите его и загрузите снова.",
+  image_too_large: "Фото слишком большое. Уменьшите его и загрузите снова.",
+  image_empty: "Файл пустой. Выберите другое фото.",
+  storage_unavailable: "Хранилище фото не отвечает. Попробуйте ещё раз через минуту.",
+  photo_not_found: "Этого фото уже нет.",
   post_owner_not_linked:
     "Привяжите свой Telegram в настройках: туда придёт напоминание для Instagram.",
   plan_start_invalid: "План можно составить с сегодняшнего дня и не дальше трёх месяцев.",

@@ -48,10 +48,10 @@ async def make_conversation(
 
 
 async def make_agent(
-    llm: Any = None, ml: Any = None, channels: Any = None
+    llm: Any = None, ml: Any = None, channels: Any = None, storage: Any = None
 ) -> tuple[Agent, RecordingQueue]:
     queue = RecordingQueue()
-    deps = AgentDeps(llm=llm, ml=ml or FakeML(), queue=queue, channels=channels)
+    deps = AgentDeps(llm=llm, ml=ml or FakeML(), queue=queue, channels=channels, storage=storage)
     return Agent(deps, await get_checkpointer()), queue
 
 

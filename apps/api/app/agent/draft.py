@@ -1,10 +1,11 @@
 import uuid
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from app.agent.guard import check_reply
 from app.agent.llmcall import call_llm
+from app.agent.look import photo_label
 from app.agent.prompt import context_block, load_profile, system_prompt
 from app.agent.tools import kb_item, product_item
 from app.core.config import get_settings
@@ -36,6 +37,13 @@ class NothingToAnswerError(Exception):
     pass
 
 
+def said(message: StoredMessage) -> str:
+    """Фото без подписи — тоже вопрос, если бот успел его описать."""
+    items = (message.media or {}).get("items", [])
+    photos = [f"[Фото: {photo_label(i)}]" for i in items if i.get("shot")]
+    return "\n".join(part for part in (message.content, *photos) if part)
+
+
 async def draft_reply(
     tenant_id: uuid.UUID,
     conversation_id: uuid.UUID,
@@ -49,13 +57,13 @@ async def draft_reply(
                 .where(
                     StoredMessage.conversation_id == conversation_id,
                     StoredMessage.role.in_(tuple(ROLES)),
-                    StoredMessage.content.is_not(None),
+                    or_(StoredMessage.content.is_not(None), StoredMessage.media.is_not(None)),
                 )
                 .order_by(StoredMessage.created_at.desc())
                 .limit(HISTORY)
             )
         )
-        question = next((m.content for m in rows if m.role == "customer"), None)
+        question = next((said(m) for m in rows if m.role == "customer" and said(m)), None)
         if not question:
             raise NothingToAnswerError
         profile = await load_profile(session, tenant_id)
@@ -74,7 +82,7 @@ async def draft_reply(
     )
     messages = [
         Message("system", system_prompt(profile)),
-        *(Message(ROLES[m.role], m.content or "") for m in rows),  # type: ignore[arg-type]
+        *(Message(ROLES[m.role], said(m)) for m in rows if said(m)),  # type: ignore[arg-type]
         Message("user", data),
     ]
     response, _ = await call_llm(llm, "draft", get_settings().llm_model_reply, messages)

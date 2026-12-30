@@ -19,8 +19,11 @@ INTENT_ROUTES = {
 NODES = (
     "ingest",
     "transcribe",
+    "receive_photos",
     "guard_in",
     "gate",
+    "look",
+    "photo_reply",
     "understand",
     "retrieve",
     "kb",
@@ -39,26 +42,45 @@ class Node(Protocol):
     async def __call__(self, state: ChatState) -> dict[str, Any]: ...
 
 
+def has_media(state: ChatState, kind: str) -> bool:
+    return any(item.get("kind", "audio") == kind for item in state.get("media", []))
+
+
 def after_ingest(state: ChatState) -> str:
     if state.get("duplicate") == "done":
         return END
     if state.get("duplicate") == "sent":
         return "meter"
-    return "transcribe" if state.get("media") else "guard_in"
+    return "transcribe" if has_media(state, "audio") else after_transcribe(state)
+
+
+def after_transcribe(state: ChatState) -> str:
+    return "receive_photos" if has_media(state, "image") else "guard_in"
+
+
+def to_understanding(state: ChatState) -> str:
+    return "look" if has_media(state, "image") and not state.get("flagged") else "understand"
 
 
 def after_guard_in(state: ChatState) -> str:
     if state.get("human_mode"):
         return END
-    return "understand" if state.get("sandbox") else "gate"
+    return to_understanding(state) if state.get("sandbox") else "gate"
 
 
 def after_gate(state: ChatState) -> str:
-    return "send" if state.get("paused") else "understand"
+    return "send" if state.get("paused") else to_understanding(state)
+
+
+def after_look(state: ChatState) -> str:
+    return "photo_reply" if state.get("photo_reply") else "understand"
 
 
 def after_understand(state: ChatState) -> str:
-    return INTENT_ROUTES.get(state.get("intent", ""), "respond")
+    intent = state.get("intent", "")
+    if intent == "order" and state.get("photo_outcome") == "product":
+        return "retrieve"
+    return INTENT_ROUTES.get(intent, "respond")
 
 
 def after_lookup(state: ChatState) -> str:
@@ -88,10 +110,15 @@ def build_graph(
         g.add_node(name, getattr(nodes, name))
 
     g.add_edge(START, "ingest")
-    g.add_conditional_edges("ingest", after_ingest, [END, "meter", "transcribe", "guard_in"])
-    g.add_edge("transcribe", "guard_in")
-    g.add_conditional_edges("guard_in", after_guard_in, [END, "gate", "understand"])
-    g.add_conditional_edges("gate", after_gate, ["send", "understand"])
+    g.add_conditional_edges(
+        "ingest", after_ingest, [END, "meter", "transcribe", "receive_photos", "guard_in"]
+    )
+    g.add_conditional_edges("transcribe", after_transcribe, ["receive_photos", "guard_in"])
+    g.add_edge("receive_photos", "guard_in")
+    g.add_conditional_edges("guard_in", after_guard_in, [END, "gate", "look", "understand"])
+    g.add_conditional_edges("gate", after_gate, ["send", "look", "understand"])
+    g.add_conditional_edges("look", after_look, ["photo_reply", "understand"])
+    g.add_edge("photo_reply", "send")
     g.add_conditional_edges("understand", after_understand, sorted(set(INTENT_ROUTES.values())))
     for name in ("retrieve", "order"):
         g.add_conditional_edges(name, after_lookup, ["kb", "respond"])

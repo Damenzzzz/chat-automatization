@@ -89,6 +89,19 @@ describe("summarizeTrace", () => {
 });
 
 describe("describeStep", () => {
+  it("объясняет, что бот увидел на фото", () => {
+    const photos = [{ shot: "product", title: "букет роз" }];
+    expect(describeStep({ node: "look", outcome: "product", photos })?.text).toBe(
+      "Рассмотрел фото: товар «букет роз».",
+    );
+    expect(describeStep({ node: "look", outcome: "failed", photos: [] })?.tone).toBe("error");
+    expect(describeStep({ node: "photo_reply", outcome: "receipt" })?.text).toContain(
+      "оплату бот не подтверждает",
+    );
+    expect(describeStep({ node: "receive_photos", total: 1, saved: 1 })).toBeNull();
+    expect(describeStep({ node: "receive_photos", total: 2, saved: 1 })?.tone).toBe("error");
+  });
+
   it("называет голос с подсказками каталога и без них", () => {
     expect(describeStep({ node: "transcribe", hinted: true })?.text).toBe(
       "Голос распознан с подсказками каталога.",

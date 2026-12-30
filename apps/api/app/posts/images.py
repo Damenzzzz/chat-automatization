@@ -1,20 +1,18 @@
 import asyncio
-import io
 import zlib
 from pathlib import Path
 
 import httpx
-from PIL import Image, ImageDraw, ImageFont, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from app.agent.prompt import money
+from app.core.images import ImageRejectedError, open_image, to_jpeg
 from app.integrations.transport import UnsafeWebhookUrlError, pinned_request, resolve_target
 
 FONTS = Path(__file__).resolve().parent / "fonts"
 CARD_SIZE = (1080, 1350)
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024
-MAX_PIXELS = 40_000_000
 MAX_SIDE = 2160
-ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP"}
 FETCH_TIMEOUT = 5.0
 
 PAPER = (255, 255, 255)
@@ -28,45 +26,11 @@ LAYOUTS = ("sheet", "frame", "night")
 MARGIN = 72
 
 
-class ImageRejectedError(ValueError):
-    pass
-
-
-def _open(data: bytes) -> Image.Image:
-    if not data:
-        raise ImageRejectedError("image_empty")
-    if len(data) > MAX_UPLOAD_BYTES:
-        raise ImageRejectedError("image_too_large")
-    try:
-        with Image.open(io.BytesIO(data)) as probe:
-            fmt = probe.format
-            width, height = probe.size
-            probe.verify()
-    except (UnidentifiedImageError, OSError, Image.DecompressionBombError, SyntaxError):
-        raise ImageRejectedError("image_invalid_type") from None
-    if fmt not in ALLOWED_FORMATS:
-        raise ImageRejectedError("image_invalid_type")
-    if width * height > MAX_PIXELS:
-        raise ImageRejectedError("image_too_large")
-    try:
-        image = Image.open(io.BytesIO(data))
-        image.load()
-    except (OSError, Image.DecompressionBombError):
-        raise ImageRejectedError("image_invalid_type") from None
-    return ImageOps.exif_transpose(image).convert("RGB")
-
-
-def _jpeg(image: Image.Image) -> bytes:
-    out = io.BytesIO()
-    image.save(out, "JPEG", quality=88, optimize=True)
-    return out.getvalue()
-
-
 def normalize_upload(data: bytes) -> bytes:
     """Проверяет тип и размер, убирает метаданные, сохраняет JPEG: Instagram берёт только его."""
-    image = _open(data)
+    image = open_image(data, MAX_UPLOAD_BYTES)
     image.thumbnail((MAX_SIDE, MAX_SIDE))
-    return _jpeg(image)
+    return to_jpeg(image)
 
 
 Color = tuple[int, int, int]
@@ -288,12 +252,12 @@ def render_card(
     picture: Image.Image | None = None
     if photo:
         try:
-            picture = _open(photo)
+            picture = open_image(photo, MAX_UPLOAD_BYTES)
         except ImageRejectedError:
             picture = None
     if picture is None:
         _plain(card, name, price_text, shop)
-        return _jpeg(card)
+        return to_jpeg(card)
     chosen = layout if layout in LAYOUTS else LAYOUTS[zlib.crc32(name.encode()) % len(LAYOUTS)]
     if chosen == "sheet":
         _sheet(card, picture, name, price_text, shop)
@@ -301,7 +265,7 @@ def render_card(
         _framed(card, picture, name, price_text, shop, (SKY, INK, INK))
     else:
         _framed(card, picture, name, price_text, shop, (NIGHT, PAPER, GLOW))
-    return _jpeg(card)
+    return to_jpeg(card)
 
 
 async def fetch_public_image(

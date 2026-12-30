@@ -4,11 +4,11 @@ import httpx
 import pytest
 from PIL import Image
 
+from app.core.images import ImageRejectedError
 from app.posts.images import (
     CARD_SIZE,
     LAYOUTS,
     MAX_UPLOAD_BYTES,
-    ImageRejectedError,
     _font,
     _wrap,
     fetch_public_image,

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { SWRConfig } from "swr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { api } from "@/lib/api/client";
+import { api, apiFetch } from "@/lib/api/client";
 
 import { Autotest, SandboxChat } from "./sandbox";
 
@@ -12,6 +12,7 @@ vi.mock("@/lib/api/client", () => ({
     GET: vi.fn(),
     POST: vi.fn(),
   },
+  apiFetch: vi.fn(),
 }));
 
 describe("SandboxChat", () => {
@@ -20,6 +21,47 @@ describe("SandboxChat", () => {
   beforeEach(() => {
     postMock.mockReset();
     Element.prototype.scrollTo = vi.fn();
+  });
+
+  it("отправляет фото с вопросом и показывает его в переписке", async () => {
+    const user = userEvent.setup();
+    URL.createObjectURL = vi.fn(() => "blob:photo");
+    vi.stubGlobal(
+      "Request",
+      class {
+        constructor(
+          public url: string,
+          public init: RequestInit,
+        ) {}
+      },
+    );
+    vi.mocked(apiFetch).mockResolvedValue(
+      new Response(JSON.stringify({ reply: "Похожий букет есть.", trace: [] })),
+    );
+    render(<SandboxChat />);
+
+    const send = screen.getByRole("button", { name: "Отправить" });
+    expect(send).toBeDisabled();
+    await user.upload(
+      screen.getByLabelText("Фото для бота"),
+      new File(["jpeg"], "a.jpg", { type: "image/jpeg" }),
+    );
+    expect(screen.getByAltText("Выбранное фото")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Сообщение боту"), "Есть такой?");
+    await user.click(send);
+
+    expect(await screen.findByText("Похожий букет есть.")).toBeInTheDocument();
+    expect(screen.getByAltText("Ваше фото")).toBeInTheDocument();
+    expect(screen.queryByAltText("Выбранное фото")).toBeNull();
+    const request = vi.mocked(apiFetch).mock.calls[0]![0] as unknown as {
+      url: string;
+      init: { body: FormData };
+    };
+    expect(request.url).toBe("/api/sandbox/photo");
+    expect(request.init.body.get("message")).toBe("Есть такой?");
+    expect(request.init.body.get("file")).toBeInstanceOf(File);
+    expect(postMock).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 
   it("сохраняет фокус на поле ввода после отправки сообщения и поддерживает размер цели >= 44px", async () => {

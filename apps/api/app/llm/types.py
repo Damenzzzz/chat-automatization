@@ -23,11 +23,18 @@ class ToolCall:
 
 
 @dataclass(frozen=True)
+class ImagePart:
+    data: bytes = field(repr=False)
+    mime_type: str = "image/jpeg"
+
+
+@dataclass(frozen=True)
 class Message:
     role: Role
     text: str
     tool_calls: tuple[ToolCall, ...] = ()
     tool_name: str | None = None
+    images: tuple[ImagePart, ...] = ()
 
 
 @dataclass(frozen=True)

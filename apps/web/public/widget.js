@@ -58,6 +58,10 @@
       yes: "Да",
       no: "Нет",
       thanks: "Спасибо за ответ!",
+      photo: "Фото",
+      attach: "Прикрепить фото",
+      detach: "Убрать фото",
+      photoBad: "Фото не подошло: нужен JPEG, PNG или WebP до 10 МБ.",
     },
     kk: {
       title: "Онлайн-кеңесші",
@@ -112,6 +116,10 @@
       yes: "Иә",
       no: "Жоқ",
       thanks: "Жауабыңызға рақмет!",
+      photo: "Фото",
+      attach: "Фото тіркеу",
+      detach: "Фотоны алып тастау",
+      photoBad: "Фото жарамады: 10 МБ-қа дейінгі JPEG, PNG немесе WebP керек.",
     },
   };
   const CHAT = "M4 5h16v11H10l-5 4v-4H4zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01";
@@ -119,10 +127,12 @@
   const DOWN = "M12 5v14M6 13l6 6 6-6";
   const RESTART = "M4 12a8 8 0 1 0 2.5-5.8M4 4v4.5h4.5";
   const SEND = "M5 12h13M12 5.5l6.5 6.5-6.5 6.5";
+  const PHOTO = "M4 7h3.5L9 5h6l1.5 2H20v12H4zM12 9.5a3.25 3.25 0 1 0 .01 0";
   const DONE = "M5 12.5l4.5 4.5L19 7.5";
   const DEFAULT_COLOR = "#006c82";
   const INK = "#14213d";
   const MAX_HISTORY = 50;
+  const PHOTO_SIDE = 1600;
   const PEEK_MS = 4000;
   const RECENT_MS = 15 * 60 * 1000;
   const KEEP_MS = 3 * 24 * 3600 * 1000;
@@ -157,11 +167,15 @@
     let typingTimer = null;
     let awaiting = false;
     let peeking = false;
+    let pinned = true;
     let rateTimer = null;
     let sheetFor = null;
     let sheetOpener = null;
     let sheetKey = "";
     let sheetId = "";
+    let picked = null;
+    /** Снимки видны до перезагрузки страницы: в историю браузера они не попадают. */
+    const shots = new Map();
 
     const host = el("div");
     host.id = "satushy-widget";
@@ -224,7 +238,15 @@
     const submit = el("button", "send");
     submit.type = "submit";
     submit.appendChild(icon(SEND, 20));
-    form.append(input, submit);
+    const attach = button("attach", icon(PHOTO, 22));
+    const picker = el("input");
+    picker.type = "file";
+    picker.accept = "image/*";
+    picker.hidden = true;
+    const draft = el("div", "draft");
+    draft.hidden = true;
+    const detach = button("attach", icon(CROSS, 18));
+    form.append(draft, picker, attach, input, submit);
 
     const sheet = el("form", "sheet");
     sheet.noValidate = true;
@@ -299,8 +321,11 @@
     sheetCancel.addEventListener("click", () => closeSheet(true));
     fields.qty.input.addEventListener("input", showTotal);
     log.addEventListener("scroll", () => {
-      if (atBottom()) down.hidden = true;
+      pinned = atBottom();
+      if (pinned) down.hidden = true;
     });
+    // Картинка получает высоту после загрузки: свежий ответ не должен уехать за край.
+    log.addEventListener("load", () => pinned && scrollDown(true), true);
     root.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && !panel.hidden) {
         event.stopPropagation();
@@ -315,6 +340,22 @@
       } else if (event.key === "Tab" && !panel.hidden && mobile.matches) {
         trap(event);
       }
+    });
+    attach.addEventListener("click", () => picker.click());
+    picker.addEventListener("change", () => {
+      pick(picker.files[0]);
+      picker.value = "";
+    });
+    detach.addEventListener("click", () => {
+      pick(null);
+      input.focus();
+    });
+    input.addEventListener("paste", (event) => {
+      const files = Array.from((event.clipboardData && event.clipboardData.files) || []);
+      const file = files.find((item) => item.type.indexOf("image/") === 0);
+      if (!file) return;
+      event.preventDefault();
+      pick(file);
     });
     input.addEventListener("input", grow);
     input.addEventListener("keydown", (event) => {
@@ -405,6 +446,8 @@
       label(restart, t.restart);
       label(down, t.down);
       label(submit, t.send);
+      label(attach, t.attach);
+      label(detach, t.detach);
       label(inviteClose, t.dismiss);
       input.placeholder = t.placeholder;
       input.setAttribute("aria-label", t.message);
@@ -602,24 +645,78 @@
 
     function submitForm() {
       const text = input.value.trim();
-      if (!text) return;
+      const file = picked;
+      if (!text && !file) return;
       input.value = "";
       grow();
-      say(text);
+      pick(null);
+      say(text, file);
     }
 
-    function say(text) {
+    function pick(file) {
+      picked = file || null;
+      draft.hidden = !picked;
+      draft.replaceChildren();
+      if (picked) draft.append(shot(URL.createObjectURL(picked)), detach);
+      if (picked) input.focus();
+    }
+
+    function shot(url) {
+      const image = el("img", "shot");
+      image.alt = t.photo;
+      image.src = url;
+      return image;
+    }
+
+    function say(text, file) {
       const id = randomId(16);
-      remember({ id: id, role: "customer", text: text, at: Date.now() });
-      deliver({ id: id, text: text });
+      if (file) shots.set(id, URL.createObjectURL(file));
+      remember({ id: id, role: "customer", text: text, photo: Boolean(file), at: Date.now() });
+      deliver({ id: id, text: text, file: file });
+    }
+
+    /** Меньше трафика покупателю; заодно снимок теряет координаты и модель телефона. */
+    function shrink(file) {
+      return Promise.resolve()
+        .then(() => createImageBitmap(file))
+        .then((image) => {
+          const scale = Math.min(1, PHOTO_SIDE / Math.max(image.width, image.height));
+          const canvas = el("canvas");
+          canvas.width = Math.round(image.width * scale);
+          canvas.height = Math.round(image.height * scale);
+          const paint = canvas.getContext("2d");
+          paint.fillStyle = "#fff";
+          paint.fillRect(0, 0, canvas.width, canvas.height);
+          paint.drawImage(image, 0, 0, canvas.width, canvas.height);
+          return new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.88));
+        })
+        .then((small) => small || file)
+        .catch(() => file);
+    }
+
+    function upload(message) {
+      return shrink(message.file).then((file) => {
+        const data = new FormData();
+        data.append("id", message.id);
+        data.append("text", message.text);
+        if (message.page) data.append("page_url", message.page.url);
+        if (message.page) data.append("page_title", message.page.title);
+        data.append("file", file, "photo");
+        return post("photos", data);
+      });
     }
 
     function deliver(message) {
       if (preview) return;
       showTyping(config.online !== false);
       message.page = page();
-      post("messages", message)
+      (message.file ? upload(message) : post("messages", message))
         .then((response) => {
+          if (response.status === 413 || response.status === 415) {
+            showTyping(false);
+            renderFailure();
+            return;
+          }
           if (!response.ok) throw new Error(String(response.status));
           connect();
         })
@@ -630,13 +727,17 @@
     }
 
     function post(path, data, retried) {
+      const plain = data instanceof FormData;
       return ensureSession()
         .then((session) =>
           fetch(`${base}/${path}`, {
             method: "POST",
             credentials: "omit",
-            headers: { "Content-Type": "application/json", "X-Widget-Session": session },
-            body: JSON.stringify(data),
+            headers: Object.assign(
+              { "X-Widget-Session": session },
+              plain ? {} : { "Content-Type": "application/json" },
+            ),
+            body: plain ? data : JSON.stringify(data),
           }),
         )
         .then((response) =>
@@ -687,6 +788,8 @@
       showTyping(false);
       confirm.hidden = true;
       closeSheet();
+      pick(null);
+      shots.clear();
       state = empty();
       write("localStorage", storageKey, JSON.stringify(state));
       draw();
@@ -795,9 +898,15 @@
     }
 
     function render(message) {
-      if (message.text) {
+      if (message.text || message.photo) {
         const bubble = el("div", `bubble ${message.role}`);
         if (message.role === "done") bubble.appendChild(icon(DONE, 20));
+        if (message.photo) {
+          const url = shots.get(message.id);
+          const mark = el("p");
+          mark.textContent = t.photo;
+          bubble.appendChild(url ? shot(url) : mark);
+        }
         bubble.appendChild(rich(message.text));
         if (message.at) {
           const time = el("time");
@@ -1013,14 +1122,15 @@
       const row = el("div", "failure");
       row.setAttribute("role", "alert");
       const text = el("span");
-      text.textContent = `${t.failed} `;
+      text.textContent = message ? `${t.failed} ` : t.photoBad;
       const again = button("retry");
       again.textContent = t.retry;
       again.addEventListener("click", () => {
         row.remove();
         deliver(message);
       });
-      row.append(text, again);
+      row.append(text);
+      if (message) row.append(again);
       log.appendChild(row);
       scrollDown(true);
     }
@@ -1045,6 +1155,7 @@
     function scrollDown(force) {
       if (!force && !atBottom()) return;
       log.scrollTop = log.scrollHeight;
+      pinned = true;
       down.hidden = true;
     }
 
@@ -1325,9 +1436,11 @@ a[href^="tel:"]{white-space:nowrap}
 .failure{align-self:flex-end;font-size:13px;color:#b3261e}.retry{min-height:32px;text-decoration:underline;font-weight:600}
 .confirm{padding:14px 16px;border-top:1px solid #dde4ec;background:#fff}.row{display:flex;gap:8px;margin-top:10px}
 .solid,.plain{min-height:40px;padding:0 14px;border-radius:12px;font-weight:600}.solid{background:${INK};color:#fff}.plain:hover{background:#f1f5f8}
-.form{display:flex;align-items:flex-end;gap:8px;padding:10px 10px max(10px,env(safe-area-inset-bottom));border-top:1px solid #dde4ec;background:#fff}
-.input{flex:1;resize:none;min-height:44px;max-height:120px;padding:10px 13px;border:1px solid #8a96ab;border-radius:14px;color:${INK};background:#fff;font-size:16px;line-height:22px}
+.form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;padding:10px 10px max(10px,env(safe-area-inset-bottom));border-top:1px solid #dde4ec;background:#fff}
+.input{flex:1;min-width:0;resize:none;min-height:44px;max-height:120px;padding:10px 13px;border:1px solid #8a96ab;border-radius:14px;color:${INK};background:#fff;font-size:16px;line-height:22px}
 .input::placeholder{color:#5f6b82}.input:focus-visible{outline-offset:-1px}
+.attach{flex:none;width:44px;height:44px;display:grid;place-items:center;border-radius:14px;color:#56627a}.attach:hover{background:#f1f5f8}
+.draft{flex:0 0 100%;display:flex;align-items:center;gap:8px}.draft .shot{height:64px}.shot{display:block;max-width:100%;max-height:220px;border-radius:10px}.bubble .shot{margin:2px 0 6px}
 .send{flex:none;width:44px;height:44px;display:grid;place-items:center;border-radius:14px;background:var(--accent);color:var(--on-accent)}
 :host([data-side=left]) .launcher,:host([data-side=left]) .panel{right:auto;left:var(--edge);transform-origin:0 100%}
 :host([data-side=left]) .invite{right:auto;left:calc(var(--edge) + 72px);border-radius:14px 14px 14px 4px}

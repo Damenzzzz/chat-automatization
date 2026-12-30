@@ -6,9 +6,10 @@ from urllib.parse import quote
 
 import httpx
 
-from app.channels.http import MAX_AUDIO_BYTES, ChannelHttp
+from app.channels.http import MEDIA_LIMITS, ChannelHttp
 from app.channels.outgoing import button_text, clip, split_text
 from app.channels.types import (
+    PHOTO_TYPES,
     ChannelConfig,
     ChannelError,
     CheckResult,
@@ -25,7 +26,6 @@ SIGNATURE_PREFIX = "sha256="
 TEXT_LIMIT = 4096
 CAPTION_LIMIT = 1024
 ATTACHMENTS = {
-    "image": "фото",
     "video": "видео",
     "document": "файл",
     "sticker": "стикер",
@@ -126,6 +126,12 @@ class WhatsAppAdapter:
             text = button.get("text", "")
             if button.get("payload") == OPT_OUT_PAYLOAD and text not in OPT_OUT_BUTTONS.values():
                 text = "стоп"
+        elif kind == "image" or (
+            kind == "document" and message["document"].get("mime_type") in PHOTO_TYPES
+        ):
+            photo = message[kind]
+            text = photo.get("caption", "")
+            media.append(Media(kind="image", file_id=photo["id"], mime_type=photo.get("mime_type")))
         elif kind in ATTACHMENTS:
             text = message.get(kind, {}).get("caption", "") if kind != "contacts" else ""
             text = text or f"[покупатель отправил {ATTACHMENTS[kind]}]"
@@ -218,10 +224,13 @@ class WhatsAppAdapter:
 
     async def download(self, channel: ChannelConfig, media: Media) -> bytes:
         info = await self._call(channel, "GET", quote(media.file_id, safe=""))
-        if int(info.get("file_size") or 0) > MAX_AUDIO_BYTES:
+        limit = MEDIA_LIMITS[media.kind]
+        if int(info.get("file_size") or 0) > limit:
             raise ChannelError("whatsapp: файл слишком большой")
         token = channel.credentials["access_token"]
-        return await self.http.download(info["url"], headers={"Authorization": f"Bearer {token}"})
+        return await self.http.download(
+            info["url"], headers={"Authorization": f"Bearer {token}"}, limit=limit
+        )
 
     async def typing(
         self, channel: ChannelConfig, customer_external_id: str, message_id: str | None = None
