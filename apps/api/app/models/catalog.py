@@ -91,13 +91,6 @@ class Product(IdMixin, TimestampMixin, TenantMixin, Base):
         ),
         Index("ix_products_tenant_id_price", "tenant_id", "price"),
         Index("ix_products_tenant_id_stock", "tenant_id", "stock"),
-        Index(
-            "ix_products_tenant_id_name_id",
-            "tenant_id",
-            "name",
-            "id",
-            postgresql_where=sql_text("is_active"),
-        ),
         Index("ix_products_tsv", "tsv", postgresql_using="gin"),
         Index(
             "ix_products_sku_norm_trgm",
