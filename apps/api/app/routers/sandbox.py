@@ -8,7 +8,7 @@ from redis.asyncio import Redis
 from app.agent.checks import last_check, public_usage, run_check
 from app.agent.runtime import Agent, get_agent
 from app.agent.sandbox import sandbox_conversation
-from app.auth.deps import Principal, require_role
+from app.auth.deps import Principal, audit_impersonation, require_role
 from app.core.config import get_settings
 from app.core.ratelimit import limit
 from app.core.redis import get_redis
@@ -19,6 +19,7 @@ router = APIRouter(prefix="/sandbox", tags=["sandbox"])
 Member = Annotated[Principal, Depends(require_role("owner", "manager"))]
 AgentDep = Annotated[Agent, Depends(get_agent)]
 RedisDep = Annotated[Redis, Depends(get_redis)]
+AUDIT = Depends(audit_impersonation)
 
 
 class ChatIn(BaseModel):
@@ -40,7 +41,7 @@ class AutotestIn(BaseModel):
     count: int = Field(20, ge=1, le=30)
 
 
-@router.post("/chat")
+@router.post("/chat", dependencies=[AUDIT])
 async def chat(body: ChatIn, principal: Member, agent: AgentDep, redis: RedisDep) -> ChatOut:
     per_hour = get_settings().sandbox_messages_per_hour
     await limit(redis, f"sandbox:chat:{principal.tenant_id}", per_hour, 3600)
@@ -62,7 +63,7 @@ async def chat(body: ChatIn, principal: Member, agent: AgentDep, redis: RedisDep
     )
 
 
-@router.post("/autotest")
+@router.post("/autotest", dependencies=[AUDIT])
 async def run_autotest(
     principal: Member,
     agent: AgentDep,

@@ -114,6 +114,13 @@ def impersonation_audit(principal: Principal, request: Request) -> AuditLog | No
     )
 
 
+async def audit_impersonation(principal: CurrentUser, request: Request) -> None:
+    """Для изменяющих ручек без TenantDb: он пишет запись сам."""
+    if audit := impersonation_audit(principal, request):
+        async with tenant_session(principal.tenant_id) as session:
+            session.add(audit)
+
+
 async def tenant_db(principal: CurrentUser, request: Request) -> AsyncIterator[AsyncSession]:
     async with tenant_session(principal.tenant_id) as session:
         if audit := impersonation_audit(principal, request):

@@ -5,6 +5,7 @@ from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.auth.deps import SAFE_METHODS, audit_impersonation, current_user, tenant_db
 from app.auth.identity import IdentityIn
 from app.cli import SATUSHY_TENANT_ID, create_admin
 from app.llm import get_llm
@@ -12,6 +13,7 @@ from app.llm.fake import FakeLLM
 from app.mlclient import get_ml_client
 from tests.conftest import FakeSender, create_user, login, random_phone
 from tests.fake_ml import FakeML
+from tests.route_helpers import api_routes, calls
 from tests.test_conversations_api import _dialog
 
 
@@ -115,3 +117,37 @@ async def test_lead_export_by_admin_is_audited(
 
     assert (await client.get("/leads/export")).status_code == 200
     assert ("GET /leads/export", admin_id) in await _audit(owner_engine, shop_id)
+
+
+async def test_sandbox_and_assemble_by_admin_are_audited(
+    client: AsyncClient, sender: FakeSender, owner_engine: AsyncEngine, app: FastAPI
+) -> None:
+    phone = random_phone()
+    admin_id = await create_admin(IdentityIn(phone=phone))
+    shop_id, *_ = await create_user(owner_engine)
+    await login(client, sender, phone)
+    await client.post(f"/admin/impersonate/{shop_id}")
+    app.dependency_overrides[get_ml_client] = FakeML
+
+    chat = await client.post("/sandbox/chat", json={"message": "привет", "session_id": "s-1"})
+    assert chat.status_code == 200
+    assert (await client.delete("/bot-assemble")).status_code == 204
+
+    assert (await _audit(owner_engine, shop_id))[1:] == [
+        ("POST /sandbox/chat", admin_id),
+        ("DELETE /bot-assemble", admin_id),
+    ]
+
+
+def test_every_changing_route_is_audited(app: FastAPI) -> None:
+    own_record = {"/admin/impersonate", "/conversations/{conversation_id}/draft"}
+    silent = [
+        f"{sorted(route.methods or ())} {route.path}"
+        for route in api_routes(app)
+        if (route.methods or set()) - SAFE_METHODS
+        and current_user in (used := calls(route.dependant))
+        and not used & {tenant_db, audit_impersonation}
+        and route.path not in own_record
+        and not route.path.startswith("/admin/")
+    ]
+    assert silent == []
