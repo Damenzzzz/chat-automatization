@@ -150,19 +150,21 @@ async def test_time_outside_hours_or_too_soon_is_refused(
     assert await count(owner_engine, "appointments", salon) == 0
 
 
-async def test_two_customers_race_for_one_slot(salon: uuid.UUID, owner_engine: AsyncEngine) -> None:
+async def test_customers_race_for_one_slot(salon: uuid.UUID, owner_engine: AsyncEngine) -> None:
     await enable_booking(owner_engine, salon)
     await make_staff(owner_engine, salon, "Айгуль")
-    first, _ = await tools(owner_engine, salon)
-    second, _ = await tools(owner_engine, salon)
+    boxes = [(await tools(owner_engine, salon))[0] for _ in range(4)]
     results = await asyncio.gather(
-        first.book_appointment("Стрижка женская", TOMORROW, "15:00", "+77011234567"),
-        second.book_appointment("Стрижка женская", TOMORROW, "15:00", "+77017654321"),
+        *(
+            box.book_appointment("Стрижка женская", TOMORROW, "15:00", f"+7701123456{i}")
+            for i, box in enumerate(boxes)
+        )
     )
     failed = [r for r in results if "error" in r.result]
-    assert len(failed) == 1
-    assert failed[0].result["slots"]
-    assert "15:00" not in [t for s in failed[0].result["slots"] for t in s["times"]]
+    assert len(failed) == 3
+    for refusal in failed:
+        assert refusal.result["slots"]
+        assert "15:00" not in [t for s in refusal.result["slots"] for t in s["times"]]
     assert await count(owner_engine, "appointments", salon) == 1
 
 
