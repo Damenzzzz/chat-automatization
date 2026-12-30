@@ -33,6 +33,32 @@ afterEach(() => {
 });
 
 describe("useContentScroll", () => {
+  it("помнит место и после открытия карточки по ссылке на той же странице", () => {
+    const navigation = Object.assign(new EventTarget(), {
+      currentEntry: { key: "a", url: "http://localhost/leads" },
+    });
+    vi.stubGlobal("navigation", navigation);
+    path = "/leads";
+    const { getByTestId, rerender } = render(<Shell />);
+    const box = getByTestId("box");
+    box.scrollTop = 700;
+    fireEvent.scroll(box);
+
+    const from = navigation.currentEntry;
+    navigation.currentEntry = { key: "b", url: "http://localhost/leads?id=l1" };
+    navigation.dispatchEvent(Object.assign(new Event("currententrychange"), { from }));
+
+    path = "/dialogs";
+    navigation.currentEntry = { key: "c", url: "http://localhost/dialogs" };
+    rerender(<Shell />);
+    expect(box.scrollTop).toBe(0);
+
+    path = "/leads";
+    navigation.currentEntry = { key: "b", url: "http://localhost/leads?id=l1" };
+    rerender(<Shell />);
+    expect(box.scrollTop).toBe(700);
+  });
+
   it("новая страница открывается с начала, «Назад» возвращает на место", () => {
     const { getByTestId, rerender } = render(<Shell />);
     const box = getByTestId("box");
