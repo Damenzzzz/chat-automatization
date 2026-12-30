@@ -11,6 +11,15 @@ from redis.asyncio import Redis
 
 from app.agent.understand import is_injection
 from app.channels.http import read_body
+from app.channels.orders import (
+    ContactFields,
+    OrderIn,
+    OrderRejectedError,
+    RatingIn,
+    leave_contact,
+    place_order,
+    rate_dialog,
+)
 from app.channels.registry import get_adapters
 from app.channels.store import load_channel_by_key
 from app.channels.types import ChannelAdapter, ChannelConfig
@@ -24,6 +33,7 @@ from app.channels.web import (
 from app.channels.widget import widget_config as build_config
 from app.core.config import get_settings
 from app.core.net import client_ip
+from app.core.queue import Queue, get_queue
 from app.core.ratelimit import limit
 from app.core.redis import get_redis
 from app.db.session import tenant_session
@@ -36,11 +46,14 @@ EVENT_ID = re.compile(r"^\d+-\d+$")
 MAX_BODY = 16 * 1024
 SESSION_PER_MINUTE = 20
 IP_PER_MINUTE = 60
+FORMS_PER_HOUR = 10
+FORMS_PER_IP_HOUR = 30
 SSE_BLOCK_MS = 15_000
 SSE_MAX_SECONDS = 300
 
 RedisDep = Annotated[Redis, Depends(get_redis)]
 AdaptersDep = Annotated[dict[str, ChannelAdapter], Depends(get_adapters)]
+QueueDep = Annotated[Queue, Depends(get_queue)]
 OriginHeader = Annotated[str | None, Header(alias="Origin")]
 SessionHeader = Annotated[str | None, Header(alias="X-Widget-Session")]
 
@@ -126,6 +139,19 @@ async def get_config(
     )
 
 
+async def buyer(
+    request: Request, channel: ChannelConfig, redis: Any, session: str | None, origin: str
+) -> str:
+    """Подписанная сессия и общие лимиты для всего, что пишет покупатель."""
+    customer = customer_id(client_session(session, origin))
+    client = client_ip(request)
+    await enforce_limit(redis, f"widget-ip:{channel.id}:{client}", IP_PER_MINUTE, origin)
+    per_hour = get_settings().widget_channel_messages_per_hour
+    await enforce_limit(redis, f"widget-channel:{channel.id}", per_hour, origin, 3600)
+    await enforce_limit(redis, f"widget-session:{customer}", SESSION_PER_MINUTE, origin)
+    return customer
+
+
 @router.post("/{public_key}/messages")
 async def post_message(
     request: Request,
@@ -137,19 +163,14 @@ async def post_message(
     session: SessionHeader = None,
 ) -> JSONResponse:
     origin = origin or ""
-    token = client_session(session, origin)
-    client = client_ip(request)
-    await enforce_limit(redis, f"widget-ip:{channel.id}:{client}", IP_PER_MINUTE, origin)
-    per_hour = get_settings().widget_channel_messages_per_hour
-    await enforce_limit(redis, f"widget-channel:{channel.id}", per_hour, origin, 3600)
-    await enforce_limit(redis, f"widget-session:{customer_id(token)}", SESSION_PER_MINUTE, origin)
+    await buyer(request, channel, redis, session, origin)
     try:
         body = WidgetMessageIn.model_validate_json(await read_body(request, MAX_BODY))
     except ValidationError as exc:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "message_invalid", headers=cors_headers(origin)
         ) from exc
-    messages = adapters["web"].parse(channel, {"session": token, **body.model_dump()})
+    messages = adapters["web"].parse(channel, {"session": session, **body.model_dump()})
     if not messages:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "message_empty", headers=cors_headers(origin)
@@ -163,6 +184,99 @@ async def post_message(
         status_code=status.HTTP_202_ACCEPTED,
         headers=cors_headers(origin),
     )
+
+
+async def read_form[Form: BaseModel](model: type[Form], request: Request, origin: str) -> Form:
+    try:
+        return model.model_validate_json(await read_body(request, MAX_BODY))
+    except ValidationError as exc:
+        wrong_phone = any(error["loc"][:1] == ("phone",) for error in exc.errors())
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "phone_invalid" if wrong_phone else "form_invalid",
+            headers=cors_headers(origin),
+        ) from None
+
+
+async def enforce_forms(
+    redis: Any, channel: ChannelConfig, customer: str, request: Request, origin: str
+) -> None:
+    """Каждая форма будит владельца сообщением, поэтому лимит строже, чем у переписки."""
+    client = client_ip(request)
+    await enforce_limit(redis, f"widget-form:{customer}", FORMS_PER_HOUR, origin, 3600)
+    await enforce_limit(
+        redis, f"widget-form-ip:{channel.id}:{client}", FORMS_PER_IP_HOUR, origin, 3600
+    )
+
+
+def rejected(exc: OrderRejectedError, origin: str) -> JSONResponse:
+    return JSONResponse(
+        {"detail": exc.code, **exc.data},
+        status_code=status.HTTP_409_CONFLICT,
+        headers=cors_headers(origin),
+    )
+
+
+@router.post("/{public_key}/orders")
+async def post_order(
+    request: Request,
+    channel: ChannelDep,
+    redis: RedisDep,
+    queue: QueueDep,
+    origin: OriginHeader = None,
+    session: SessionHeader = None,
+) -> JSONResponse:
+    origin = origin or ""
+    customer = await buyer(request, channel, redis, session, origin)
+    form = await read_form(OrderIn, request, origin)
+    await enforce_forms(redis, channel, customer, request, origin)
+    try:
+        order = await place_order(channel, customer, form, queue)
+    except OrderRejectedError as exc:
+        return rejected(exc, origin)
+    return JSONResponse(
+        order.model_dump(), status_code=status.HTTP_201_CREATED, headers=cors_headers(origin)
+    )
+
+
+@router.post("/{public_key}/contact")
+async def post_contact(
+    request: Request,
+    channel: ChannelDep,
+    redis: RedisDep,
+    queue: QueueDep,
+    origin: OriginHeader = None,
+    session: SessionHeader = None,
+) -> JSONResponse:
+    origin = origin or ""
+    customer = await buyer(request, channel, redis, session, origin)
+    form = await read_form(ContactFields, request, origin)
+    await enforce_forms(redis, channel, customer, request, origin)
+    try:
+        await leave_contact(channel, customer, form, queue)
+    except OrderRejectedError as exc:
+        return rejected(exc, origin)
+    return JSONResponse(
+        {"accepted": True}, status_code=status.HTTP_201_CREATED, headers=cors_headers(origin)
+    )
+
+
+@router.post("/{public_key}/rating")
+async def post_rating(
+    request: Request,
+    channel: ChannelDep,
+    redis: RedisDep,
+    origin: OriginHeader = None,
+    session: SessionHeader = None,
+) -> JSONResponse:
+    origin = origin or ""
+    customer = await buyer(request, channel, redis, session, origin)
+    form = await read_form(RatingIn, request, origin)
+    if not await rate_dialog(channel, customer, helpful=form.helpful):
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "nothing_to_rate", headers=cors_headers(origin)
+        )
+    return JSONResponse({"accepted": True}, headers=cors_headers(origin))
 
 
 def clean_page(page: dict[str, str] | None, domain: str | None) -> dict[str, str] | None:

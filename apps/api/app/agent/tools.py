@@ -1,12 +1,10 @@
 import uuid
 from dataclasses import dataclass, replace
-from datetime import timedelta
 from typing import Any
 
 import structlog
 from pydantic import ValidationError
-from sqlalchemy import and_, func, or_, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import and_, or_, select
 
 from app.agent.args import ARGS, MAX_QTY, explain
 from app.agent.booking import BookingTools
@@ -18,12 +16,11 @@ from app.agent.items import product_item as product_item
 from app.agent.prompt import money
 from app.auth.identity import normalize_phone
 from app.catalog.normalize import name_hash, sku_norm
-from app.chains.events import emit
 from app.chains.waits import add_wait, waits_enabled
-from app.core.poke import poke
 from app.core.queue import Queue
 from app.db.session import tenant_session
-from app.integrations.events import enqueue_leads
+from app.leads import NOTIFY as NOTIFY
+from app.leads import Line, announce_lead, lead_number, save_lead
 from app.llm import Tool, ToolCall
 from app.models import Conversation, Lead, Message, Product
 from app.search import ProductFilters, search_kb, search_products
@@ -31,9 +28,6 @@ from app.search.types import KbHit, ProductHit, SearchML
 
 log = structlog.get_logger()
 
-NOTIFY = "notify_manager"
-REPEAT_WINDOW = timedelta(minutes=30)
-OPEN_LEAD = ("new", "in_progress")
 TOOL_FAILED = (
     "инструмент временно недоступен: ответь по уже найденным данным или предложи позвать менеджера"
 )
@@ -138,10 +132,6 @@ def kb_item(hit: KbHit) -> dict[str, Any]:
     }
 
 
-def _basket(items: list[Any]) -> set[tuple[str | None, int]]:
-    return {(sku_norm(str(i.get("sku") or "")), int(i.get("qty") or 1)) for i in items}
-
-
 def merge_context(
     context: list[dict[str, Any]], items: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
@@ -193,8 +183,18 @@ def relaxations(filters: ProductFilters) -> list[tuple[ProductFilters, str]]:
     return steps
 
 
+def placed_lead(lead: Lead) -> dict[str, Any]:
+    return {
+        "type": "lead",
+        "id": str(lead.id),
+        "number": lead_number(lead.id),
+        "total_kzt": lead.total_kzt or 0,
+        "placed": ", ".join(f"«{i.get('name')}» × {i.get('qty', 1)}" for i in lead.items),
+    }
+
+
 def _lead_outcome(lead: Lead, products: list[Product], *, repeated: bool) -> ToolOutcome:
-    number = str(lead.id)[:8]
+    number = lead_number(lead.id)
     total = lead.total_kzt or 0
     result: dict[str, Any] = {"lead_number": number, "total_kzt": total, "items": lead.items}
     if repeated:
@@ -337,10 +337,11 @@ class ToolBox(BookingTools):
                 return ToolOutcome(
                     {"error": f"нет товаров с артикулами: {', '.join(map(str, missing))}"}
                 )
+            lines = [Line(p, wanted[code]) for code, p in products.items()]
             short = [
-                f"{p.sku or p.name}: в наличии {p.stock}"
-                for code, p in products.items()
-                if p.stock is not None and wanted[code] > p.stock
+                f"{x.product.sku or x.product.name}: в наличии {x.product.stock}"
+                for x in lines
+                if x.short
             ]
             if short:
                 return ToolOutcome(
@@ -350,49 +351,22 @@ class ToolBox(BookingTools):
                         + "): предложи доступное количество или передай диалог менеджеру"
                     }
                 )
-            lines: list[dict[str, Any]] = [
-                {"sku": p.sku, "name": p.name, "qty": wanted[code], "price": p.price}
-                for code, p in products.items()
-            ]
-            total = sum((p.price or 0) * wanted[code] for code, p in products.items())
-            given = {
-                "contact_name": contact_name,
-                "address": address,
-                "delivery_note": delivery_time,
-                "comment": comment,
-            }
-            details = {column: value for column, value in given.items() if value}
-            repeated = await self.recent_lead(session, phone, lines)
-            if repeated is not None:
-                changed = {k: v for k, v in details.items() if getattr(repeated, k) != v}
-                for column, value in changed.items():
-                    setattr(repeated, column, value)
-                lead, created = repeated, False
-            else:
-                changed = {}
-                lead = Lead(
-                    tenant_id=self.tenant_id,
-                    conversation_id=self.conversation_id,
-                    items=lines,
-                    total_kzt=total,
-                    contact_phone=phone,
-                    **details,
-                )
-                session.add(lead)
-                created = True
-                if not self.sandbox:
-                    emit(session, "lead.created", lead)
-            await session.flush()
-            outcome = _lead_outcome(lead, list(products.values()), repeated=not created)
-            payload = {"lead_id": str(lead.id), "total_kzt": lead.total_kzt}
-        if created:
-            if not self.sandbox:
-                await enqueue_leads(self.queue, self.tenant_id, "lead.created", [lead.id])
-            await poke(self.tenant_id)
-            await self.notify("lead.created", payload)
-        elif changed:
-            await poke(self.tenant_id)
-            await self.notify("lead.updated", {**payload, "fields": sorted(changed)})
+            saved = await save_lead(
+                session,
+                self.tenant_id,
+                self.conversation_id,
+                lines,
+                phone,
+                {
+                    "contact_name": contact_name,
+                    "address": address,
+                    "delivery_note": delivery_time,
+                    "comment": comment,
+                },
+                sandbox=self.sandbox,
+            )
+            outcome = _lead_outcome(saved.lead, list(products.values()), repeated=not saved.created)
+        await announce_lead(self.queue, self.tenant_id, saved, sandbox=self.sandbox)
         return outcome
 
     async def notify_when_available(self, sku: str) -> ToolOutcome:
@@ -436,23 +410,6 @@ class ToolBox(BookingTools):
             if added is None:
                 result["note"] = "покупатель уже ждёт этот товар"
         return ToolOutcome(result, [product_item(product)])
-
-    async def recent_lead(
-        self, session: AsyncSession, phone: str, lines: list[dict[str, Any]]
-    ) -> Lead | None:
-        rows = await session.scalars(
-            select(Lead)
-            .where(
-                Lead.conversation_id == self.conversation_id,
-                Lead.contact_phone == phone,
-                Lead.status.in_(OPEN_LEAD),
-                Lead.created_at >= func.now() - REPEAT_WINDOW,
-            )
-            .order_by(Lead.created_at.desc())
-            .with_for_update()
-        )
-        basket = _basket(lines)
-        return next((lead for lead in rows if _basket(lead.items) == basket), None)
 
     async def handoff(self, reason: str, *, paused_reason: str | None = None) -> ToolOutcome:
         async with tenant_session(self.tenant_id) as session:

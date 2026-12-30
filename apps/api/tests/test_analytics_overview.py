@@ -1,9 +1,11 @@
 import uuid
 from datetime import date, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.analytics.overview import change_percent
@@ -98,6 +100,9 @@ async def test_overview_counts_and_compares_with_previous_period(
         "spent_kzt": 0,
         "found_dialogs": 0,
         "leads_done": 0,
+        "ratings": 0,
+        "helpful": 0,
+        "helpful_share": None,
     }
     assert body["previous"]["dialogs"] == 2
     assert body["previous"]["bot_resolved_share"] == 0.5
@@ -198,3 +203,28 @@ async def test_manager_can_read_but_anonymous_cannot(
     assert (await client.get("/analytics/overview")).status_code == 200
     client.cookies.clear()
     assert (await client.get("/analytics/overview")).status_code == 401
+
+
+async def test_helpful_share_needs_five_ratings(
+    client: AsyncClient, owner: uuid.UUID, owner_engine: AsyncEngine
+) -> None:
+    async def rate(helpful: bool, *, sandbox: bool = False) -> None:
+        conversation = await dialog(owner_engine, owner, at(DAY), sandbox=sandbox)
+        async with owner_engine.begin() as conn:
+            await conn.execute(
+                text("UPDATE conversations SET helpful = :h, rated_at = :at WHERE id = :id"),
+                {"h": helpful, "at": at(DAY), "id": conversation},
+            )
+
+    async def current() -> dict[str, Any]:
+        params = {"date_from": str(DAY), "date_to": str(DAY)}
+        body: dict[str, Any] = (await client.get("/analytics/overview", params=params)).json()
+        return dict(body["current"])
+
+    for helpful in (True, True, True, False):
+        await rate(helpful)
+    await rate(True, sandbox=True)
+    few = await current()
+    assert (few["ratings"], few["helpful"], few["helpful_share"]) == (4, 3, None)
+    await rate(True)
+    assert (await current())["helpful_share"] == 0.8

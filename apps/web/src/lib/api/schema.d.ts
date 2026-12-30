@@ -2668,6 +2668,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/widget/{public_key}/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Order */
+        post: operations["post_order_widget__public_key__orders_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/widget/{public_key}/contact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Contact */
+        post: operations["post_contact_widget__public_key__contact_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/widget/{public_key}/rating": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Rating */
+        post: operations["post_rating_widget__public_key__rating_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/widget/{public_key}/stream": {
         parameters: {
             query?: never;
@@ -3985,6 +4036,10 @@ export interface components {
             /** Appointments */
             appointments: components["schemas"]["VisitLink"][];
             customer: components["schemas"]["CustomerOut"];
+            /** Helpful */
+            helpful: boolean | null;
+            /** Rated At */
+            rated_at: string | null;
         };
         /** ConversationList */
         ConversationList: {
@@ -5043,6 +5098,12 @@ export interface components {
             found_dialogs: number;
             /** Leads Done */
             leads_done: number;
+            /** Ratings */
+            ratings: number;
+            /** Helpful */
+            helpful: number;
+            /** Helpful Share */
+            helpful_share: number | null;
         };
         /** Missing */
         Missing: {
@@ -6861,6 +6922,8 @@ export interface components {
             language: "auto" | "ru" | "kk";
             /** Online */
             online: boolean;
+            /** Service */
+            service: boolean;
             /** Texts */
             texts: {
                 [key: string]: components["schemas"]["WidgetTexts"];
@@ -13436,6 +13499,108 @@ export interface operations {
         };
     };
     post_message_widget__public_key__messages_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Origin?: string | null;
+                "X-Widget-Session"?: string | null;
+            };
+            path: {
+                public_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_order_widget__public_key__orders_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Origin?: string | null;
+                "X-Widget-Session"?: string | null;
+            };
+            path: {
+                public_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_contact_widget__public_key__contact_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Origin?: string | null;
+                "X-Widget-Session"?: string | null;
+            };
+            path: {
+                public_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_rating_widget__public_key__rating_post: {
         parameters: {
             query?: never;
             header?: {

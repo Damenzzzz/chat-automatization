@@ -17,6 +17,7 @@ from app.chains.events import emit
 from app.core.poke import poke
 from app.core.queue import Queue, get_queue
 from app.integrations.events import enqueue_leads
+from app.leads import lead_number
 from app.models import Appointment, AuditLog, Conversation, Customer, Lead, User
 
 router = APIRouter(prefix="/leads", tags=["leads"])
@@ -109,10 +110,6 @@ class BulkIn(BaseModel):
 
 class BulkOut(BaseModel):
     updated: int
-
-
-def lead_number(lead_id: uuid.UUID) -> str:
-    return str(lead_id)[:8]
 
 
 def lead_out(

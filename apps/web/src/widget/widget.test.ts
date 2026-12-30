@@ -14,6 +14,7 @@ const CONFIG = {
   invite_delay: 20,
   language: "ru",
   online: true,
+  service: false,
   texts: {
     ru: { greeting: "Здравствуйте от пионов!", starters: ["Есть розы?", "Как оплатить?"] },
     kk: { greeting: "Сәлеметсіз бе!", starters: ["Раушан бар ма?"] },
@@ -26,6 +27,18 @@ let config: typeof CONFIG | null;
 let sent: Sent[];
 let push: (text: string, id?: string, cards?: unknown[]) => void;
 let failing: boolean;
+let forms: { path: string; body: Record<string, unknown> }[];
+let answer: () => Response;
+
+const PRODUCT = {
+  title: "Розовые пионы",
+  caption: "Розовые пионы\n32 000 ₸",
+  image_url: "https://cdn.pion.kz/1.jpg",
+  product_id: "p-1",
+  price: 32000,
+  stock: 5,
+  buttons: [{ title: "Заказать", payload: "order:ru:PN-1" }],
+};
 
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), { status });
@@ -67,6 +80,8 @@ describe("widget.js", () => {
     config = structuredClone(CONFIG);
     sent = [];
     failing = false;
+    forms = [];
+    answer = () => json({ number: "1a2b3c4d", total_kzt: 64000, repeated: false }, 201);
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string, init?: RequestInit) => {
@@ -76,6 +91,13 @@ describe("widget.js", () => {
           if (failing) return json({}, 500);
           sent.push(JSON.parse(String(init?.body)) as Sent);
           return json({ accepted: true }, 202);
+        }
+        if (/\/(orders|contact|rating)$/.test(url)) {
+          forms.push({
+            path: url.split("/").pop()!,
+            body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+          });
+          return answer();
         }
         const stream = new ReadableStream({
           start(controller) {
@@ -144,6 +166,19 @@ describe("widget.js", () => {
     expect(
       [...root.querySelectorAll<HTMLAnchorElement>(".bubble a")].map((link) => link.href),
     ).toEqual(["https://pion.kz/a", "tel:+77015550011"]);
+  });
+
+  it("не разрывает сумму между строками", async () => {
+    const root = await opened();
+    write(root, "Привет");
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    await vi.waitFor(() => expect(push).toBeTypeOf("function"));
+    push("Букет за 1 018 500 ₸, лента 500 ₸, осталось 4 шт.");
+    await vi.waitFor(() =>
+      expect(bubbles(root)).toContain(
+        "Букет за 1\u00a0018\u00a0500\u00a0₸, лента 500\u00a0₸, осталось 4 шт.",
+      ),
+    );
   });
 
   it("считает непрочитанные в свёрнутом чате и не показывает одно событие дважды", async () => {
@@ -259,5 +294,193 @@ describe("widget.js", () => {
     expect(get(root, ".title").textContent).toBe("Новое имя");
     expect(fetch).not.toHaveBeenCalled();
     expect(localStorage.getItem("satushy:pub")).toBeNull();
+  });
+
+  const text = (root: ShadowRoot, selector: string) =>
+    get(root, selector).textContent!.replace(/\s/g, " ");
+  const fill = (root: ShadowRoot, name: string, value: string) => {
+    const field = get<HTMLInputElement>(root, `#sheet-${name}`);
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const submit = (root: ShadowRoot) =>
+    get(root, ".sheet").dispatchEvent(new Event("submit", { cancelable: true }));
+
+  async function answered(cards: unknown[] = [PRODUCT]) {
+    const root = await opened();
+    write(root, "Есть пионы?");
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    await vi.waitFor(() => expect(push).toBeTypeOf("function"));
+    push("Да, есть.", `${Date.now()}-0`, cards);
+    await vi.waitFor(() => expect(bubbles(root)).toContain("Да, есть."));
+    return root;
+  }
+
+  it("показывает товары карточками и после перезагрузки страницы", async () => {
+    const root = await answered([
+      PRODUCT,
+      { ...PRODUCT, title: "Гортензия", product_id: "p-2", stock: 0, image_url: "http://a.kz/1" },
+      { ...PRODUCT, title: "Декор", product_id: "p-3", stock: null, price: null, image_url: null },
+    ]);
+    const check = (view: ShadowRoot) => {
+      const cards = [...view.querySelectorAll<HTMLElement>(".product")];
+      expect(cards.map((card) => card.querySelector(".stock")!.textContent)).toEqual([
+        "В наличии: 5 шт.",
+        "Нет в наличии",
+        "Наличие уточнит менеджер",
+      ]);
+      expect(cards.map((card) => card.querySelectorAll("img, button").length)).toEqual([2, 0, 1]);
+      expect(cards[2].querySelector(".price")!.textContent).toBe("Цену назовёт менеджер");
+    };
+    check(root);
+    document.getElementById("satushy-widget")!.remove();
+    check(await opened());
+  });
+
+  it("оформляет заказ с карточки: сумма, номер заявки и фокус", async () => {
+    const root = await answered();
+    get(root, ".product .action").click();
+    expect(root.activeElement).toBe(get(root, "#sheet-name"));
+    expect(get(root, ".form").hidden).toBe(true);
+    fill(root, "name", "Айгуль");
+    fill(root, "phone", "8 701 123 45 67");
+    fill(root, "qty", "2");
+    fill(root, "comment", "К 18:00");
+    expect(text(root, ".total")).toBe("Итого: 64 000 ₸");
+    submit(root);
+    await vi.waitFor(() => expect(get(root, ".sheet").hidden).toBe(true));
+    expect(forms[0]).toEqual({
+      path: "orders",
+      body: {
+        id: expect.stringMatching(/^[0-9a-f]{32}$/),
+        product_id: "p-1",
+        price: 32000,
+        qty: 2,
+        name: "Айгуль",
+        phone: "8 701 123 45 67",
+        comment: "К 18:00",
+      },
+    });
+    expect(text(root, ".done")).toContain("Заявка №1a2b3c4d принята.");
+    expect(text(root, ".done")).toContain("Розовые пионы × 2, 64 000 ₸");
+    expect(root.activeElement).toBe(get(root, ".log"));
+    expect(localStorage.getItem("satushy:pub")).not.toContain("701 123");
+  });
+
+  it("не отправляет заказ с плохим телефоном и показывает, где ошибка", async () => {
+    const root = await answered();
+    get(root, ".product .action").click();
+    fill(root, "phone", "123");
+    submit(root);
+    expect(forms).toEqual([]);
+    expect(text(root, ".error")).toMatch(/Проверьте телефон/);
+    expect(root.activeElement).toBe(get(root, "#sheet-phone"));
+    expect(get(root, "#sheet-phone").getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("повторяет неудачный заказ с тем же номером, а изменённый — с новым", async () => {
+    const root = await answered();
+    get(root, ".product .action").click();
+    fill(root, "phone", "87011234567");
+    answer = () => json({}, 500);
+    for (const qty of ["1", "1", "2"]) {
+      fill(root, "qty", qty);
+      const before = forms.length;
+      submit(root);
+      await vi.waitFor(() => expect(forms).toHaveLength(before + 1));
+      await vi.waitFor(() => expect(text(root, ".error")).toMatch(/Не удалось/));
+      await vi.waitFor(() =>
+        expect(get<HTMLButtonElement>(root, ".sheet .solid").disabled).toBe(false),
+      );
+    }
+    const ids = forms.map((form) => form.body.id);
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).not.toBe(ids[0]);
+  });
+
+  it("предупреждает о новой цене и остатке до отправки", async () => {
+    const root = await answered();
+    get(root, ".product .action").click();
+    fill(root, "phone", "87011234567");
+    answer = () => json({ detail: "price_changed", price: 35000 }, 409);
+    submit(root);
+    await vi.waitFor(() => expect(text(root, ".error")).toMatch(/теперь 35 000 ₸/));
+    expect(text(root, ".total")).toBe("Итого: 35 000 ₸");
+    expect(text(root, ".product .price")).toBe("35 000 ₸");
+    fill(root, "qty", "9");
+    submit(root);
+    expect(forms).toHaveLength(1);
+    expect(text(root, ".error")).toMatch(/только 5 шт/);
+  });
+
+  it("закрывает форму по Esc и возвращает фокус на кнопку карточки", async () => {
+    const root = await answered();
+    const order = get(root, ".product .action");
+    order.click();
+    get(root, "#sheet-name").dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    expect(get(root, ".sheet").hidden).toBe(true);
+    expect(get(root, ".panel").hidden).toBe(false);
+    expect(root.activeElement).toBe(order);
+  });
+
+  it("для услуг предлагает заявку без остатка и количества", async () => {
+    config!.service = true;
+    const root = await answered([{ ...PRODUCT, stock: null }]);
+    expect(root.querySelector(".stock")).toBeNull();
+    expect(get(root, ".product .action").textContent).toBe("Оставить заявку");
+    get(root, ".product .action").click();
+    expect(get(root, ".field.qty").hidden).toBe(true);
+  });
+
+  it("пока бот не отвечает, предлагает оставить телефон — один раз", async () => {
+    config!.online = false;
+    const root = await opened();
+    await vi.waitFor(() => expect(root.querySelector(".tail .starter")).not.toBeNull());
+    get(root, ".tail .starter").click();
+    expect(get(root, ".field.qty").hidden).toBe(true);
+    fill(root, "phone", "87011234567");
+    answer = () => json({ accepted: true }, 201);
+    submit(root);
+    await vi.waitFor(() => expect(text(root, ".done")).toMatch(/Телефон передан менеджеру/));
+    expect(forms[0].path).toBe("contact");
+    expect(forms[0].body).not.toHaveProperty("product_id");
+    expect(root.querySelector(".tail .starter")).toBeNull();
+    expect(root.querySelector(".tail .row")).toBeNull();
+  });
+
+  it("после заказа один раз спрашивает, помог ли ответ", async () => {
+    const root = await answered();
+    get(root, ".product .action").click();
+    fill(root, "phone", "87011234567");
+    submit(root);
+    await vi.waitFor(() => expect(text(root, ".tail")).toMatch(/Помог ли ответ/));
+    answer = () => json({ accepted: true });
+    get(root, ".tail .plain").click();
+    await vi.waitFor(() => expect(text(root, ".tail")).toBe("Спасибо за ответ!"));
+    expect(forms.at(-1)).toEqual({ path: "rating", body: { helpful: true } });
+    document.getElementById("satushy-widget")!.remove();
+    expect((await opened()).querySelector(".tail")).toBeNull();
+  });
+
+  it("спрашивает после трёх минут тишины и двух ответов, а новый вопрос его убирает", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "Date"], shouldAdvanceTime: true });
+    const root = await answered([]);
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    expect(root.querySelector(".tail")).toBeNull();
+    push("И розы есть.", `${Date.now()}-0`);
+    await vi.waitFor(() => expect(bubbles(root)).toContain("И розы есть."));
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    expect(root.querySelector(".tail")).toBeNull();
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(text(root, ".tail")).toMatch(/Помог ли ответ/);
+
+    write(root, "Ещё вопрос");
+    expect(root.querySelector(".tail")).toBeNull();
+    push("Ответ.", `${Date.now()}-0`);
+    await vi.waitFor(() => expect(bubbles(root)).toContain("Ответ."));
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    expect(root.querySelector(".tail")).toBeNull();
   });
 });

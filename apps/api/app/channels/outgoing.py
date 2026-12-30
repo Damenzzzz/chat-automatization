@@ -9,6 +9,7 @@ from app.channels.types import Button, ProductCard
 from app.search.lang import KK_LETTERS, detect_lang
 
 MAX_CARDS = 3
+WEB_CARDS = 4
 MAX_PAYLOAD_BYTES = 64
 ORDER_TITLE = {"ru": "Заказать", "kk": "Тапсырыс беру"}
 ORDER_TEXT = {"ru": "Хочу заказать {sku}", "kk": "{sku} тапсырыс бергім келеді"}

@@ -252,7 +252,15 @@ def context_block(
                 f" {item['time']}, мастер {item['staff']}, статус {item['status']}."
             )
     for lead in leads:
-        lines.append(f"Заявка №{lead['number']} создана, сумма {money(lead['total_kzt'])}.")
+        total = f", сумма {money(lead['total_kzt'])}"
+        if "placed" in lead:
+            lines.append(
+                f"Покупатель уже оформил заявку №{lead['number']}: {lead['placed']}"
+                f"{total if lead['total_kzt'] else ''}. Ещё раз её не оформляй и телефон не"
+                " спрашивай, менеджер свяжется с покупателем."
+            )
+        else:
+            lines.append(f"Заявка №{lead['number']} создана{total}.")
     lines += notes or []
     lines.append("[/Данные для ответа]")
     return "\n".join(lines)

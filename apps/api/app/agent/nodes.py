@@ -25,7 +25,7 @@ from app.agent.respond import (
 )
 from app.agent.session import new_session
 from app.agent.state import ChatState, step
-from app.agent.tools import TOOLS, WAIT_TOOL, ToolBox, merge_context, product_item
+from app.agent.tools import TOOLS, WAIT_TOOL, ToolBox, merge_context, placed_lead, product_item
 from app.agent.understand import (
     MAX_INPUT_CHARS,
     SMALLTALK_SHORTCUT,
@@ -39,15 +39,16 @@ from app.billing.alerts import NOTIFY_OWNER, balance_alert
 from app.billing.ledger import charge_reply, estimated_reply_price, get_balance, reply_cost
 from app.catalog.hotwords import catalog_hotwords
 from app.chains.events import note_unanswered
-from app.channels.outgoing import mentioned_products, product_card
+from app.channels.outgoing import MAX_CARDS, WEB_CARDS, mentioned_products, product_card
 from app.channels.types import ChannelError, Media, OutgoingMessage, ProductCard
 from app.core.config import get_settings
 from app.core.poke import poke
 from app.core.queue import Queue
 from app.db.session import tenant_session
+from app.leads import OPEN_LEAD
 from app.llm import LLM, LLMError, Tool, ToolCall
 from app.mlclient import MLError, Transcript
-from app.models import Channel, Conversation, Message, Product, Tenant, Unanswered
+from app.models import Channel, Conversation, Lead, Message, Product, Tenant, Unanswered
 from app.search.lang import detect_lang, question_lang
 from app.search.types import SearchML
 
@@ -78,6 +79,8 @@ MAX_RECENT = 8
 MAX_RECENT_SLOTS = 60
 BOOKING_ITEMS = ("slot", "appointment")
 FOLLOW_UP_PICK = 3
+LEADS_KNOWN_FOR = timedelta(days=1)
+MAX_PLACED_LEADS = 3
 PAUSE_REPLY = {
     "ru": "Спасибо за сообщение! Менеджер скоро вам ответит.",
     "kk": "Хабарламаңызға рақмет! Менеджер жақын арада жауап береді.",
@@ -158,6 +161,22 @@ class AgentNodes:
         found = {str(p.id): p for p in rows}
         return [{**product_item(found[i]), "recent": True} for i in ids if i in found]
 
+    async def placed_leads(self, session: AsyncSession, state: ChatState) -> list[dict[str, Any]]:
+        """Заказ с карточки на сайте оформлен мимо модели: без этого она о нём не знает."""
+        if state.get("channel") != "web" or not state.get("channel_id") or state.get("sandbox"):
+            return []
+        rows = await session.scalars(
+            select(Lead)
+            .where(
+                Lead.conversation_id == uuid.UUID(state["conversation_id"]),
+                Lead.status.in_(OPEN_LEAD),
+                Lead.created_at >= func.now() - LEADS_KNOWN_FOR,
+            )
+            .order_by(Lead.created_at.desc())
+            .limit(MAX_PLACED_LEADS)
+        )
+        return [placed_lead(lead) for lead in rows]
+
     async def ingest(self, state: ChatState) -> dict[str, Any]:
         conversation_id = uuid.UUID(state["conversation_id"])
         text = last_human(state)
@@ -166,6 +185,7 @@ class AgentNodes:
         fresh_session = new_session(state.get("messages", []))
         recalled: list[dict[str, Any]] = []
         booking: list[dict[str, Any]] = []
+        placed: list[dict[str, Any]] = []
         async with tenant_session(self.tenant(state)) as session:
             mode = await session.scalar(
                 select(Conversation.mode)
@@ -219,6 +239,7 @@ class AgentNodes:
                 if not fresh_session:
                     recalled = await self.recall(session, state.get("recent_products", []))
                     booking = [{**c, "recent": True} for c in state.get("recent_slots", [])]
+                placed = await self.placed_leads(session, state)
                 await session.execute(
                     update(Conversation)
                     .where(Conversation.id == conversation_id)
@@ -257,7 +278,7 @@ class AgentNodes:
             "voice_failed": False,
             "send_failed": False,
             "paused": None,
-            "context": [*recalled, *booking],
+            "context": [*recalled, *booking, *placed],
             "tool_hops": 0,
             "retries": 0,
             "check_ok": False,
@@ -753,8 +774,12 @@ class AgentNodes:
             "trace": step(state, "fallback", errors=state.get("check_errors", [])),
         }
 
+    def named(self, state: ChatState, reply: str) -> list[str]:
+        limit = WEB_CARDS if state.get("channel") == "web" else MAX_CARDS
+        return mentioned_products(reply, state.get("context", []), limit)
+
     async def cards(self, state: ChatState, reply: str) -> list[ProductCard]:
-        ids = mentioned_products(reply, state.get("context", []))
+        ids = self.named(state, reply)
         if not ids:
             return []
         async with tenant_session(self.tenant(state)) as session:
@@ -764,16 +789,17 @@ class AgentNodes:
                 )
             )
             products = {str(p.id): p for p in rows}
-        return [
-            product_card(
-                name=p.name,
-                sku=p.sku,
-                price=p.price,
-                images=p.images,
-                lang=state.get("lang"),
+        cards = []
+        for p in (products[i] for i in ids if i in products):
+            card = product_card(
+                name=p.name, sku=p.sku, price=p.price, images=p.images, lang=state.get("lang")
             )
-            for p in (products[i] for i in ids if i in products)
-        ]
+            if state.get("channel") == "web":
+                card = card.model_copy(
+                    update={"product_id": p.id, "price": p.price, "stock": p.stock}
+                )
+            cards.append(card)
+        return cards
 
     async def send(self, state: ChatState) -> dict[str, Any]:
         reply = str(state["messages"][-1].content)
@@ -813,7 +839,7 @@ class AgentNodes:
             "send",
             delivered=True,
             cards=len(message.cards),
-            products=mentioned_products(reply, state.get("context", [])),
+            products=self.named(state, reply),
         )
         await self.mark_answered({**state, "reply": reply, "trace": trace})
         return {"reply": reply, "trace": trace}

@@ -383,12 +383,17 @@ def check_reply(
     if not reply.strip():
         result.errors.append("ответ пустой")
         return result
+    for item in context:
+        if item.get("type") == "lead":
+            reply = reply.replace(str(item.get("number") or "\0"), " ")
     sources = allowed_amounts(context, profile, customer_text, slots or {})
     allowed = _sums(sources.base) | sources.single
     prices = {int(i["price"]) for i in context if i.get("type") == "product" and i.get("price")}
     counts = {n for n in quantities(reply) | numbers(customer_text) if 1 < n < MAX_COUNT}
     allowed |= {price * count for price in prices for count in counts}
-    only_rules = bool(context) and all(item.get("type") == "kb" for item in context)
+    only_rules = bool(context) and all(
+        item.get("type") == "kb" or "placed" in item for item in context
+    )
     for amount in amounts(reply):
         result.amounts.append(amount.value)
         if amount.foreign:

@@ -9,8 +9,8 @@ from app.automations.base import ROLES, Context, Recipients, web_url
 from app.automations.lead_reminders import REMEMBER_SECONDS
 from app.chains.base import Chain, Missing, Plan, no_owner_telegram
 from app.chains.steps import finish
+from app.leads import lead_number
 from app.models import ChainStep, Lead, ShopEvent
-from app.routers.leads import lead_number
 
 # Тот же ключ, что у напоминаний о заявках: о заявке напоминаем один раз, кто бы ни успел первым.
 REMINDED_KEY = "lead-reminded:{}"
