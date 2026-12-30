@@ -28,6 +28,7 @@ from app.agent.look import (
     photo_notes,
     says_nothing_more,
 )
+from app.agent.pricing import CHEAPER, cheaper_note, cheapest_shown, missing_price_note, priced
 from app.agent.prompt import ShopProfile, load_profile
 from app.agent.respond import (
     FALLBACK,
@@ -38,7 +39,15 @@ from app.agent.respond import (
 )
 from app.agent.session import new_session, session_start
 from app.agent.state import ChatState, step
-from app.agent.tools import TOOLS, WAIT_TOOL, ToolBox, merge_context, placed_lead, product_item
+from app.agent.tools import (
+    TOOLS,
+    WAIT_TOOL,
+    ToolBox,
+    ToolOutcome,
+    merge_context,
+    placed_lead,
+    product_item,
+)
 from app.agent.understand import (
     MAX_INPUT_CHARS,
     SEARCH_LANG,
@@ -722,6 +731,7 @@ class AgentNodes:
         if photos and source == "heuristic":
             result = result.model_copy(update={"search_query": photos[0]["search_query"]})
         slots = merge_slots(state.get("slots"), result.slots)
+        cheaper = result.intent == "product" and bool(CHEAPER.search(text))
         asked = " ".join(x for x in (text, result.kb_query, result.search_query) if x)
         terms = shop_terms(state.get("shop_terms") or {}, asked)
         return {
@@ -735,6 +745,7 @@ class AgentNodes:
             else page_search_query(result.search_query or text, text, page_title(state)),
             "kb_query": result.kb_query if result.intent in ("product", "order") else None,
             "follow_up": result.follow_up,
+            "cheaper": cheaper,
             "smalltalk_shortcut": source == "shortcut",
             "usage": usage,
             "trace": step(
@@ -745,6 +756,7 @@ class AgentNodes:
                 intent=result.intent,
                 complexity=result.complexity,
                 follow_up=result.follow_up,
+                cheaper=cheaper,
                 kb_query=result.kb_query,
                 slots=slots,
                 terms=[item["source"] for item in terms],
@@ -777,7 +789,14 @@ class AgentNodes:
         photos = state.get("photos", [])
         for code in dict.fromkeys(p["sku"] for p in photos if p.get("sku")):
             context = merge_context(context, (await box.get_product(code)).context)
-        found = await box.search_products(query, budget_max=slots.get("budget_max"))
+        budget = slots.get("budget_max")
+        shown = cheapest_shown(state.get("messages", []), context) if state.get("cheaper") else None
+        if shown:
+            budget = min(budget or shown["price"], shown["price"] - 1)
+        found = await box.search_products(query, budget_max=budget)
+        if shown:
+            fitting = [c for c in found.context if priced(c) and c["price"] < shown["price"]]
+            found = ToolOutcome({}, fitting, notes=[cheaper_note(shown, fitting)])
         context = merge_context(context, found.context)
         products = [p for p in photos if p.get("shot") == "product"]
         for photo in products[1:]:
@@ -792,7 +811,7 @@ class AgentNodes:
                 state,
                 "retrieve",
                 query=query,
-                budget_max=slots.get("budget_max"),
+                budget_max=budget,
                 found=skus,
                 relaxed=found.notes,
             ),
@@ -858,7 +877,8 @@ class AgentNodes:
         )
         if state.get("human_mode"):
             notes.append("Диалог передан менеджеру: скажи, что менеджер скоро подключится.")
-        if intent == "product" and not self.found_new(state):
+        nothing_cheaper = state.get("cheaper") and state.get("search_notes")
+        if intent == "product" and not self.found_new(state) and not nothing_cheaper:
             if any(c.get("recent") for c in context):
                 notes.append(
                     "По этому сообщению в каталоге ничего нового не нашлось. Если покупатель"
@@ -883,6 +903,8 @@ class AgentNodes:
                 )
             )
         notes += state.get("search_notes", [])
+        if note := missing_price_note(last_human(state), context):
+            notes.append(note)
         if any(c.get("weak") for c in context):
             notes.append(
                 "Товары с пометкой [?] поиск нашёл с низкой уверенностью: сверь название и"
@@ -1136,7 +1158,9 @@ class AgentNodes:
             return True
         context = state.get("context", [])
         found = self.found_new(state) or any(c["type"] == "kb" for c in context)
-        if state.get("follow_up") and any(c.get("recent") for c in context):
+        if (state.get("follow_up") or state.get("cheaper")) and any(
+            c.get("recent") for c in context
+        ):
             found = True
         if state.get("kb_query") and not any(c["type"] == "kb" for c in context):
             return True
