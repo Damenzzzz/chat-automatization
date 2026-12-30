@@ -9,6 +9,7 @@ import { BotBoard, type BoardPlace } from "@/components/bot/bot-board";
 import { NichePreset } from "@/components/bot/niche-preset";
 import { PROFILE_KEY, ProfileForm } from "@/components/bot/profile-form";
 import { Autotest, SandboxChat } from "@/components/bot/sandbox";
+import { SelfCheck } from "@/components/bot/self-check";
 import { BOT_STATE_KEY } from "@/components/shell/bot-state";
 import { useSession } from "@/components/shell/session";
 import { Button } from "@/components/ui/button";
@@ -145,6 +146,7 @@ function BotSettings({
           Мы зададим боту вопросы по вашему каталогу и проверим ответы.
         </p>
         <Autotest />
+        <SelfCheck />
       </div>
       <Fold title="Начать с заготовки для сферы">
         <NichePreset onApplied={refresh} />
