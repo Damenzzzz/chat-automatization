@@ -5,6 +5,7 @@ from app.llm.gemini import GeminiLLM
 from app.llm.pricing import MODEL_PRICES, cost_usd
 from app.llm.types import (
     LLM,
+    ImagePart,
     LLMError,
     LLMResponse,
     LLMSchemaError,
@@ -18,6 +19,7 @@ __all__ = [
     "LLM",
     "MODEL_PRICES",
     "GeminiLLM",
+    "ImagePart",
     "LLMError",
     "LLMResponse",
     "LLMSchemaError",
