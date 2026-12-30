@@ -24,6 +24,7 @@ import { Empty, FormError, LoadError, Loading, Page, PageHeader } from "@/compon
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { plural } from "@/lib/format";
+import { useSearchInput } from "@/lib/search-input";
 import { cn } from "@/lib/utils";
 
 const PAGE = 30;
@@ -215,14 +216,14 @@ export function TendersView() {
   const id = params.get("id");
   const view = readView(params);
   const filters = readFilters(params);
-  const [input, setInput] = useState(filters.q);
+  const [input, search] = useSearchInput(filters.q, (q) => {
+    const target = toQuery({ ...filters, q });
+    router.replace(target ? `/tenders?${target}` : "/tenders");
+  });
   const [adding, setAdding] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const addButton = useRef<HTMLButtonElement>(null);
   const source = useSWR("/tenders/source", () => unwrap(api.GET("/tenders/source")));
   const tabs = useRef<HTMLElement>(null);
-
-  useEffect(() => () => clearTimeout(timer.current), []);
 
   useEffect(() => {
     const strip = tabs.current;
@@ -233,15 +234,6 @@ export function TendersView() {
   }, [view, id]);
 
   if (id) return <TenderCard id={id} analysis={Boolean(source.data?.analysis)} />;
-
-  function search(value: string) {
-    setInput(value);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      const target = toQuery({ ...filters, q: value.trim() });
-      router.replace(target ? `/tenders?${target}` : "/tenders");
-    }, 300);
-  }
 
   function closeAdd() {
     setAdding(false);
@@ -333,7 +325,6 @@ export function TendersView() {
             key={toQuery(filters)}
             filters={filters}
             onReset={() => {
-              setInput("");
               router.push("/tenders");
             }}
           />

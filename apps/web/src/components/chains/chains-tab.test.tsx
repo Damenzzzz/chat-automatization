@@ -211,4 +211,20 @@ describe("ChainsTab", () => {
     renderTab();
     expect(await screen.findByRole("button", { name: "Попробовать снова" })).toBeInTheDocument();
   });
+
+  it("с правками настроек сворачивает цепочку только после вопроса", async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    nav.params = new URLSearchParams("chain=back_in_stock");
+    renderTab();
+    const collapse = await screen.findByRole("button", { name: "Свернуть" });
+    await user.type(screen.getAllByRole("textbox")[0], " Ждём вас!");
+    await user.click(collapse);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(nav.replace).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    await user.click(collapse);
+    expect(nav.replace).toHaveBeenCalledTimes(1);
+    confirm.mockRestore();
+  });
 });

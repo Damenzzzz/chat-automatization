@@ -16,6 +16,7 @@ import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { count, money, plural, whenShort } from "@/lib/format";
 import { useRecordParam } from "@/lib/record-param";
+import { useSearchInput } from "@/lib/search-input";
 import { cn } from "@/lib/utils";
 
 type Row = Schemas["CustomerRow"];
@@ -282,15 +283,12 @@ export function CustomersView() {
   const { isOwner } = useSession();
   const filters = readFilters(params);
   const query = toQuery(filters);
-  const [input, setInput] = useState(filters.q);
+  const [input, search] = useSearchInput(filters.q, (q) => go({ ...filters, q }, true));
   const record = useRecordParam();
   const activeId = record.id;
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const lastTrigger = useRef<HTMLButtonElement | null>(null);
 
   const searchField = useRef<HTMLInputElement>(null);
-
-  useEffect(() => () => clearTimeout(timer.current), []);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -321,12 +319,6 @@ export function CustomersView() {
     const href = target ? `/customers?${target}` : "/customers";
     if (replace) router.replace(href);
     else router.push(href);
-  }
-
-  function search(value: string) {
-    setInput(value);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => go({ ...filters, q: value.trim() }, true), 300);
   }
 
   function openCustomer(id: string, trigger: HTMLButtonElement) {
@@ -432,7 +424,6 @@ export function CustomersView() {
           filtered={query !== ""}
           activeId={activeId}
           onReset={() => {
-            setInput("");
             go({ q: "" });
           }}
           onOpen={openCustomer}

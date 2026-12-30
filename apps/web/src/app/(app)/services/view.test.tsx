@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SWRConfig } from "swr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -107,5 +107,20 @@ describe("ServicesView", () => {
     expect(tabOf(new URLSearchParams("tab=services"))).toBe("services");
     expect(tabOf(new URLSearchParams("tab=chains&service=followup"))).toBe("chains");
     expect(tabOf(new URLSearchParams("tab=unknown"))).toBe("chains");
+  });
+
+  it("с правками автоматизации сворачивает её только после вопроса", async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    nav.params = new URLSearchParams("service=digest");
+    renderView();
+    const collapse = await screen.findByRole("button", { name: "Свернуть" });
+    fireEvent.change(screen.getByLabelText(/Время|Когда|Во сколько/), {
+      target: { value: "08:15" },
+    });
+    await user.click(collapse);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(nav.replace).not.toHaveBeenCalled();
+    confirm.mockRestore();
   });
 });

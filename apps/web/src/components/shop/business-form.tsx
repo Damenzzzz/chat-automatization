@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 
 import { NicheOptions } from "@/components/shop/niche-options";
 import { SelectField, TextField } from "@/components/ui/field";
-import { FormFooter } from "@/components/ui/form-footer";
+import { FormFooter, useUnsavedGuard } from "@/components/ui/form-footer";
 import { FormError } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
@@ -42,6 +42,8 @@ export function BusinessForm({
   const [error, setError] = useState<unknown>(null);
   const [saved, setSaved] = useState(false);
   const dirty = JSON.stringify(draft) !== JSON.stringify(base);
+  // В мастере полоса правок не показывается, но набранное терять нельзя и там.
+  useUnsavedGuard(!showSaved && dirty && !busy);
 
   function change(patch: Partial<typeof draft>) {
     setDraft((current) => ({ ...current, ...patch }));

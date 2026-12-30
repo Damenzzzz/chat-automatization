@@ -71,7 +71,7 @@ export function ProfileForm({ canEdit }: { canEdit: boolean }) {
     unwrap(api.GET("/tenders/profile")),
   );
   if (isLoading) return <Loading />;
-  if (error) return <LoadError error={error} retry={() => void mutate()} />;
+  if (error && data === undefined) return <LoadError error={error} retry={() => void mutate()} />;
   return (
     <ProfileEditor
       key={data ? "profile" : "new"}

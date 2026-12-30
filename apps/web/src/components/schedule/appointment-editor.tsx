@@ -60,6 +60,14 @@ export function AppointmentEditor({
     phone: appointment?.customer_phone ?? draft?.phone ?? "",
     note: appointment?.note ?? "",
   });
+  const slot = draft ? `${draft.staffId} ${draft.day} ${draft.start}` : null;
+  const [taken, setTaken] = useState(slot);
+  if (draft && slot !== taken) {
+    // Выбрали другое окно в сетке: переносим время, набранное про клиента оставляем.
+    setTaken(slot);
+    const { staffId, day, start } = draft;
+    setForm((current) => ({ ...current, staffId, day, start }));
+  }
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const person = staff.find((item) => item.id === form.staffId);

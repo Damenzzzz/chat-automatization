@@ -9,6 +9,7 @@ import useSWR, { useSWRConfig } from "swr";
 import { useSession } from "@/components/shell/session";
 import { BusinessForm } from "@/components/shop/business-form";
 import { Button } from "@/components/ui/button";
+import { confirmLeave } from "@/components/ui/form-footer";
 import { FormError, Loading, Page } from "@/components/ui/page";
 import { Stepper } from "@/components/ui/stepper";
 import { api } from "@/lib/api/client";
@@ -175,6 +176,7 @@ export function SetupWizard() {
           current={step}
           reached={reached}
           onSelect={(next) => {
+            if (!confirmLeave()) return;
             setError(null);
             router.push(`/setup?step=${next}`);
             document.getElementById("content")?.focus();
@@ -201,6 +203,9 @@ export function SetupWizard() {
                   void go(2);
                 }}
               />
+              <div className="mt-3 max-w-2xl empty:hidden">
+                <FormError error={error} />
+              </div>
               {isOwner && (
                 <section className="mt-10 max-w-2xl border-t border-line pt-6">
                   <h2 className="text-xl">Есть сайт? Бот прочитает его сам</h2>

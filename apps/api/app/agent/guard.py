@@ -521,13 +521,18 @@ def check_reply(
     if not reply.strip():
         result.errors.append("ответ пустой")
         return result
+    for item in context:
+        if item.get("type") == "lead":
+            reply = reply.replace(str(item.get("number") or "\0"), " ")
     sources = allowed_amounts(context, profile, customer_text, slots or {})
     prices = {int(i["price"]) for i in context if i.get("type") == "product" and i.get("price")}
     lines = {
         round(price * count) for price in prices for count in counts(reply, customer_text, earlier)
     }
     allowed = sources.sums(lines) | discounted(prices | lines, rules_text(context, profile))
-    only_rules = bool(context) and all(item.get("type") == "kb" for item in context)
+    only_rules = bool(context) and all(
+        item.get("type") == "kb" or "placed" in item for item in context
+    )
     for amount in amounts(reply):
         result.amounts.append(amount.value)
         if amount.foreign:

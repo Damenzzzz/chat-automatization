@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SWRConfig } from "swr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -157,5 +157,23 @@ describe("LeadsView", () => {
 
     renderLeads();
     expect(await screen.findByText("Такой заявки нет")).toBeInTheDocument();
+  });
+
+  it("очищает поле поиска, когда в меню снова нажали «Заявки»", async () => {
+    const user = userEvent.setup();
+    getMock.mockImplementation(
+      (path) =>
+        Promise.resolve({
+          data: path === "/team" ? [] : EMPTY,
+          response: new Response(null, { status: 200 }),
+        }) as never,
+    );
+    renderLeads();
+    const field = screen.getByPlaceholderText("Имя, телефон или номер");
+    await user.type(field, "Алия");
+    await waitFor(() => expect(new URLSearchParams(nav.search).get("q")).toBe("Алия"));
+    expect(field).toHaveValue("Алия");
+    act(() => nav.set(""));
+    expect(field).toHaveValue("");
   });
 });

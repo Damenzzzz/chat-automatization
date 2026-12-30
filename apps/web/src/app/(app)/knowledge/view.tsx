@@ -16,6 +16,7 @@ import { Empty, LoadError, Loading, Page, PageHeader } from "@/components/ui/pag
 import { api } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { count, plural } from "@/lib/format";
+import { useRecordParam } from "@/lib/record-param";
 
 const HolidayForm = dynamic(() =>
   import("@/components/festive/holiday-form").then((mod) => mod.HolidayForm),
@@ -47,6 +48,7 @@ function Knowledge({
 }) {
   const { me } = useSession();
   const editable = Boolean(me && !me.demo);
+  const newLink = useRecordParam("new");
   const season = useSeason();
   const questions = useUnanswered().data?.groups.length ?? 0;
   const [input, setInput] = useState(query);
@@ -81,6 +83,12 @@ function Knowledge({
   const total = data?.total ?? 0;
   const noArticles = Boolean(data && total === 0 && !q);
 
+  function closeDraft() {
+    setDraft(null);
+    // Иначе та же ссылка во второй раз ничего не откроет: адрес уже такой.
+    if (openNew) newLink.close();
+  }
+
   function openDraft(title = "") {
     setDraft((prev) => ({ id: (prev?.id ?? 0) + 1, title }));
   }
@@ -93,7 +101,7 @@ function Knowledge({
           editable ? (
             <Button
               variant={draft || questions > 0 ? "secondary" : "primary"}
-              onClick={() => (draft ? setDraft(null) : openDraft(""))}
+              onClick={() => (draft ? closeDraft() : openDraft(""))}
             >
               {draft ? "Скрыть форму" : "Добавить статью"}
             </Button>
@@ -115,11 +123,11 @@ function Knowledge({
           <ArticleForm
             key={draft.id}
             initialTitle={draft.title}
-            onCancel={() => setDraft(null)}
+            onCancel={closeDraft}
             onDone={() => {
-              setDraft(null);
               setOffset(0);
               void mutate();
+              closeDraft();
             }}
           />
         </section>

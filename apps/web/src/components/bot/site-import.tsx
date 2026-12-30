@@ -364,7 +364,7 @@ export function SiteImport({ onDone }: { onDone?: (result: Applied) => void }) {
 
   if (!isOwner) return null;
   if (isLoading) return <Loading label="Проверяем, читали ли сайт" />;
-  if (error) return <LoadError error={error} retry={() => void mutate()} />;
+  if (error && data === undefined) return <LoadError error={error} retry={() => void mutate()} />;
 
   async function start(url: string) {
     setStarting(true);

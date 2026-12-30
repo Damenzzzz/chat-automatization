@@ -723,7 +723,7 @@ export function ChannelsPanel() {
   const { data, error, isLoading, mutate } = useSWR(KEY, () => unwrap(api.GET("/channels")));
   const bot = useBotState();
   if (isLoading) return <Loading />;
-  if (error || !data) return <LoadError error={error} retry={() => void mutate()} />;
+  if (!data) return <LoadError error={error} retry={() => void mutate()} />;
   const refresh = () => {
     void bot.mutate();
     return mutate();

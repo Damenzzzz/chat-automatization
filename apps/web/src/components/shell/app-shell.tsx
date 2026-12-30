@@ -70,10 +70,13 @@ function useTitleCounter(waiting: number) {
   }, [waiting]);
 }
 
-async function logout() {
-  await fetch("/auth/logout", { method: "POST" });
+/** `false` — сервер не ответил, сессия осталась. */
+async function logout(): Promise<boolean> {
+  const response = await fetch("/auth/logout", { method: "POST" }).catch(() => null);
+  if (!response || response.status >= 500) return false;
   // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- нужна полная перезагрузка: сбросить сессию
   window.location.href = "/login";
+  return true;
 }
 
 /** Раздел ещё открывается: нажатие видно сразу, а не когда страница загрузится. */
@@ -134,6 +137,7 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   const newLeads = useNewLeads();
   const { me, shop, isOwner, isAdmin } = useSession();
   const { data: bot } = useBotState();
+  const [leaving, setLeaving] = useState<"busy" | "failed" | null>(null);
   const groups = visibleNavGroups({ isOwner, isAdmin });
   const pinned = groups.find((group) => group.id === SHOP_GROUP);
   const navId = useId();
@@ -189,7 +193,11 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
           <FestiveToggle className="sm:size-8" />
           <button
             type="button"
-            onClick={() => void logout()}
+            disabled={leaving === "busy"}
+            onClick={async () => {
+              setLeaving("busy");
+              if (!(await logout())) setLeaving("failed");
+            }}
             aria-label="Выйти"
             title="Выйти"
             className="flex size-11 items-center justify-center rounded-md text-frame-ink hover:bg-frame-hover sm:size-8"
@@ -197,6 +205,11 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
             <LogOut className="size-4" aria-hidden />
           </button>
         </div>
+        {leaving === "failed" && (
+          <p role="alert" className="px-3 pb-1.5 text-xs font-medium text-frame-ink">
+            Выйти не получилось: нет связи с сервером. Попробуйте ещё раз.
+          </p>
+        )}
         {pinned && (
           <nav aria-label={pinned.label} className="flex flex-col lg:short:gap-px">
             {pinned.items.map((item) => (
@@ -469,7 +482,7 @@ function Frame({ children }: { children: ReactNode }) {
         <MobileTabs dark={dark} />
       </Suspense>
       <CommandPalette />
-      {me && !isAdmin && <InboxStream />}
+      {me && !isAdmin && <InboxStream shop={me.tenant_id} />}
     </div>
   );
 }

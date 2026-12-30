@@ -68,7 +68,7 @@ describe("InboxStream", () => {
   });
 
   it("не переподключается при скрытой вкладке и возобновляет поток при возврате", async () => {
-    render(<InboxStream />);
+    render(<InboxStream shop="shop-1" />);
     expect(MockEventSource.instances).toHaveLength(1);
 
     // Скрываем вкладку и имитируем обрыв потока
@@ -92,7 +92,7 @@ describe("InboxStream", () => {
   });
 
   it("увеличивает паузу при повторных ошибках и не сбрасывает диалоги без изменений", async () => {
-    render(<InboxStream />);
+    render(<InboxStream shop="shop-1" />);
 
     // Событие только по заявкам не должно сбрасывать ключи /conversations?
     act(() => {
@@ -136,7 +136,7 @@ describe("InboxStream", () => {
   });
 
   it("вместе с диалогами обновляет цепочки и их шаги", () => {
-    render(<InboxStream />);
+    render(<InboxStream shop="shop-1" />);
     act(() => {
       MockEventSource.instances[0].emit("change", { leads: false, conversations: ["c-1"] });
     });
@@ -144,5 +144,117 @@ describe("InboxStream", () => {
     expect(filter("/conversations/c-1")).toBe(true);
     expect(filter("/chains/steps?status=&chain=&offset=0")).toBe(true);
     expect(filter("/products?q=&all")).toBe(false);
+  });
+
+  describe("в нескольких вкладках", () => {
+    let queue: { name: string; next: () => void }[];
+    let held: Set<string>;
+
+    /** Одна блокировка на всех, как в браузере: следующий в очереди получает её после ухода. */
+    function request(
+      name: string,
+      options: { ifAvailable?: boolean; signal?: AbortSignal },
+      run: (lock: object | null) => Promise<unknown>,
+    ) {
+      const take = async () => {
+        held.add(name);
+        try {
+          return await run({});
+        } finally {
+          held.delete(name);
+          const first = queue.findIndex((item) => item.name === name);
+          if (first >= 0) queue.splice(first, 1)[0].next();
+        }
+      };
+      if (!held.has(name)) return take();
+      if (options.ifAvailable) return run(null);
+      return new Promise((resolve, reject) => {
+        const next = () => resolve(take());
+        queue.push({ name, next });
+        options.signal?.addEventListener("abort", () => {
+          queue = queue.filter((item) => item.next !== next);
+          reject(new DOMException("", "AbortError"));
+        });
+      });
+    }
+
+    class Channel {
+      static all = new Set<Channel>();
+      onmessage: ((event: MessageEvent) => void) | null = null;
+      constructor(readonly name: string) {
+        Channel.all.add(this);
+      }
+      postMessage(data: unknown) {
+        for (const other of Channel.all)
+          if (other !== this && other.name === this.name)
+            other.onmessage?.(new MessageEvent("message", { data }));
+      }
+      close() {
+        Channel.all.delete(this);
+      }
+    }
+
+    const settle = () => act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+
+    beforeEach(() => {
+      queue = [];
+      held = new Set();
+      Channel.all.clear();
+      Object.defineProperty(navigator, "locks", { configurable: true, value: { request } });
+      vi.stubGlobal("BroadcastChannel", Channel);
+    });
+
+    afterEach(() => void Reflect.deleteProperty(navigator, "locks"));
+
+    it("держит один поток, и события видят обе вкладки", async () => {
+      render(<InboxStream shop="shop-1" />);
+      render(<InboxStream shop="shop-1" />);
+      await settle();
+      expect(MockEventSource.instances).toHaveLength(1);
+      act(() => MockEventSource.instances[0].emit("change", { leads: true }));
+      expect(mutateMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("вкладка другого магазина держит свой поток и не получает чужих событий", async () => {
+      render(<InboxStream shop="shop-1" />);
+      render(<InboxStream shop="shop-2" />);
+      await settle();
+      expect(MockEventSource.instances).toHaveLength(2);
+      act(() => MockEventSource.instances[0].emit("change", { leads: true }));
+      expect(mutateMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("после закрытия вкладки с потоком его берёт другая и дочитывает пропущенное", async () => {
+      const first = render(<InboxStream shop="shop-1" />);
+      render(<InboxStream shop="shop-1" />);
+      await settle();
+      first.unmount();
+      await settle();
+      expect(MockEventSource.instances[0].closed).toBe(true);
+      expect(getMock).toHaveBeenCalledWith("/me");
+      expect(MockEventSource.instances).toHaveLength(2);
+
+      act(() => MockEventSource.instances[1].emit("open"));
+      const refreshed = (key: string) =>
+        mutateMock.mock.calls.some(([filter]) => (filter as (key: string) => boolean)(key));
+      expect(refreshed("/conversations/c-1")).toBe(true);
+      expect(refreshed("/leads?status=new")).toBe(true);
+    });
+
+    it("после обрыва в скрытой вкладке при возврате сначала проверяет сессию", async () => {
+      render(<InboxStream shop="shop-1" />);
+      await settle();
+      act(() => MockEventSource.instances[0].emit("open"));
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+      act(() => MockEventSource.instances[0].onerror?.());
+      await settle();
+      expect(held.size).toBe(0);
+
+      Object.defineProperty(document, "hidden", { configurable: true, value: false });
+      act(() => void document.dispatchEvent(new Event("visibilitychange")));
+      await settle();
+      expect(getMock).toHaveBeenCalledWith("/me");
+      expect(MockEventSource.instances).toHaveLength(2);
+    });
   });
 });

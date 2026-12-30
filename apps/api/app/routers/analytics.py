@@ -47,6 +47,9 @@ class MetricsOut(BaseModel):
     spent_kzt: int
     found_dialogs: int
     leads_done: int
+    ratings: int
+    helpful: int
+    helpful_share: float | None
 
 
 class OverviewOut(BaseModel):
@@ -73,6 +76,9 @@ def metrics_out(period: Period, metrics: Metrics) -> MetricsOut:
         spent_kzt=metrics.spent_kzt,
         found_dialogs=metrics.found_dialogs,
         leads_done=metrics.leads_done,
+        ratings=metrics.ratings,
+        helpful=metrics.helpful,
+        helpful_share=metrics.helpful_share,
     )
 
 

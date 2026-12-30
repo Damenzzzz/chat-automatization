@@ -4,6 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import useSWR from "swr";
 
 import { useSession } from "@/components/shell/session";
+import { CLOSE, confirmLeave } from "@/components/ui/form-footer";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import { Empty, LoadError, Loading } from "@/components/ui/page";
 import { api } from "@/lib/api/client";
@@ -29,11 +30,12 @@ export function ChainsTab() {
     : "Цепочки включает и настраивает владелец магазина.";
 
   function open(kind: string, next: boolean) {
+    if (!confirmLeave(CLOSE)) return;
     const query = withParam(params.toString(), "chain", next ? kind : null);
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   }
 
-  if (error) return <LoadError error={error} retry={() => void mutate()} />;
+  if (error && !data) return <LoadError error={error} retry={() => void mutate()} />;
   if (!data) {
     return (
       <>

@@ -9,6 +9,8 @@ from sqlalchemy.orm import aliased
 from app.analytics.period import Period, timezone
 from app.models import Conversation, Lead, LedgerEntry, Message, SearchLog
 
+MIN_RATINGS = 5
+
 
 @dataclass(frozen=True)
 class Metrics:
@@ -21,6 +23,9 @@ class Metrics:
     spent_kzt: int = 0
     found_dialogs: int = 0
     leads_done: int = 0
+    ratings: int = 0
+    helpful: int = 0
+    helpful_share: float | None = None
 
 
 def _customer_messages(period: Period) -> Any:
@@ -97,7 +102,22 @@ async def collect_metrics(session: AsyncSession, period: Period) -> Metrics:
             SearchLog.created_at < period.end,
         )
     )
+    ratings, helpful = (
+        await session.execute(
+            select(
+                func.count(Conversation.id),
+                func.count(case((Conversation.helpful.is_(True), 1))),
+            ).where(
+                Conversation.rated_at >= period.start,
+                Conversation.rated_at < period.end,
+                Conversation.sandbox.is_(False),
+            )
+        )
+    ).one()
     return Metrics(
+        ratings=int(ratings),
+        helpful=int(helpful),
+        helpful_share=round(helpful / ratings, 4) if ratings >= MIN_RATINGS else None,
         spent_kzt=int(spent or 0),
         found_dialogs=int(found or 0),
         leads_done=int(leads_done or 0),

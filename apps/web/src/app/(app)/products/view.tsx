@@ -58,7 +58,7 @@ export function ProductsView() {
   const params = useSearchParams();
   return (
     <Products
-      key={`${params.get("q") ?? ""}|${params.get("import") ?? ""}`}
+      key={params.get("q") ?? ""}
       query={params.get("q") ?? ""}
       upload={params.get("import") === "1"}
     />
@@ -74,7 +74,9 @@ function Products({ query, upload }: { query: string; upload: boolean }) {
   const [q, setQ] = useState(query);
   const [shown, setShown] = useState(SHOWN);
   const [filter, setFilter] = useState<ProductFilter>("all");
-  const [importing, setImporting] = useState(upload);
+  const [opened, setOpened] = useState(false);
+  const importing = upload || opened;
+  const uploadLink = useRecordParam("import");
   const [editor, setEditor] = useState<Product | "new" | null>(null);
   const editorTrigger = useRef<HTMLButtonElement | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -134,7 +136,11 @@ function Products({ query, upload }: { query: string; upload: boolean }) {
           <>
             <Button
               variant={importing || editable ? "secondary" : "primary"}
-              onClick={() => setImporting(!importing)}
+              onClick={() => {
+                setOpened(!importing);
+                // Иначе та же ссылка во второй раз ничего не откроет: адрес уже такой.
+                if (upload) uploadLink.close();
+              }}
             >
               {importing ? "Скрыть загрузку" : "Загрузить файл"}
             </Button>

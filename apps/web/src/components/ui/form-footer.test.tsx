@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { FormFooter } from "./form-footer";
+import { confirmLeave, FormFooter } from "./form-footer";
 
 describe("FormFooter", () => {
   afterEach(() => vi.restoreAllMocks());
@@ -53,5 +53,26 @@ describe("FormFooter", () => {
     await user.click(screen.getByRole("link"));
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("переспрашивает и при переходе не по ссылке", () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const view = (dirty: boolean) => (
+      <form>
+        <FormFooter dirty={dirty} busy={false} />
+      </form>
+    );
+    const { rerender, unmount } = render(view(true));
+    expect(confirmLeave()).toBe(false);
+    confirm.mockReturnValue(true);
+    expect(confirmLeave()).toBe(true);
+
+    confirm.mockClear();
+    rerender(view(false));
+    expect(confirmLeave()).toBe(true);
+    rerender(view(true));
+    unmount();
+    expect(confirmLeave()).toBe(true);
+    expect(confirm).not.toHaveBeenCalled();
   });
 });

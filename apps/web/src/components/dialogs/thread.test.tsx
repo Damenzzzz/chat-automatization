@@ -1,5 +1,6 @@
-import { render, screen, within } from "@testing-library/react";
-import { SWRConfig } from "swr";
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { SWRConfig, useSWRConfig } from "swr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "@/lib/api/client";
@@ -55,6 +56,8 @@ const DETAIL = {
   assignee_id: null,
   assignee_name: null,
   tags: [],
+  helpful: null as boolean | null,
+  rated_at: null as string | null,
   messages: [],
   leads: [LEAD],
   appointments: [
@@ -123,6 +126,36 @@ describe("Thread", () => {
     );
   });
 
+  it.each([
+    [true, "Покупатель: ответ помог"],
+    [false, "Покупатель: ответ не помог"],
+  ])("показывает оценку покупателя: %s", async (helpful, text) => {
+    vi.mocked(api.GET).mockImplementation(((path: string) =>
+      Promise.resolve({
+        data:
+          path === "/conversations/{conversation_id}"
+            ? { ...DETAIL, helpful, rated_at: "2026-12-20T11:00:00Z" }
+            : [],
+        response: new Response(null, { status: 200 }),
+      })) as never);
+    renderThread();
+
+    const aside = await screen.findByRole("complementary", { name: "Покупатель" });
+    expect(within(aside).getByText(text)).toBeInTheDocument();
+  });
+
+  it("не пишет об оценке, если её не было", async () => {
+    vi.mocked(api.GET).mockImplementation(((path: string) =>
+      Promise.resolve({
+        data: path === "/conversations/{conversation_id}" ? DETAIL : [],
+        response: new Response(null, { status: 200 }),
+      })) as never);
+    renderThread();
+
+    await screen.findByRole("complementary", { name: "Покупатель" });
+    expect(screen.queryByText(/ответ (не )?помог/)).not.toBeInTheDocument();
+  });
+
   it("говорит, что диалога нет, если ссылка устарела", async () => {
     vi.mocked(api.GET).mockImplementation(((path: string) =>
       Promise.resolve(
@@ -137,5 +170,69 @@ describe("Thread", () => {
 
     expect(await screen.findByText("Такого диалога нет")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Все диалоги" })).toHaveAttribute("href", "/dialogs");
+  });
+
+  it("не теряет начатый ответ, когда фоновое обновление не удалось", async () => {
+    let broken = false;
+    vi.mocked(api.GET).mockImplementation(((path: string) =>
+      Promise.resolve(
+        path !== "/conversations/{conversation_id}"
+          ? { data: [], response: new Response(null, { status: 200 }) }
+          : broken
+            ? { response: new Response(null, { status: 500 }) }
+            : { data: DETAIL, response: new Response(null, { status: 200 }) },
+      )) as never);
+    let refresh: () => Promise<unknown> = async () => {};
+    function Refresh() {
+      const { mutate } = useSWRConfig();
+      refresh = () => mutate("/conversations/conv-1");
+      return null;
+    }
+    render(
+      <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
+        <Refresh />
+        <Thread id="conv-1" />
+      </SWRConfig>,
+    );
+    const field = await screen.findByLabelText("Ваш ответ покупателю");
+    await userEvent.type(field, "Пионы привезём к шести");
+
+    broken = true;
+    await act(async () => void (await refresh().catch(() => {})));
+
+    expect(screen.getByLabelText("Ваш ответ покупателю")).toHaveValue("Пионы привезём к шести");
+  });
+
+  it("хранит начатый ответ у своего диалога", async () => {
+    vi.mocked(api.GET).mockImplementation(((
+      path: string,
+      options: { params: { path: { conversation_id: string } } },
+    ) =>
+      Promise.resolve({
+        data:
+          path === "/conversations/{conversation_id}"
+            ? { ...DETAIL, id: options.params.path.conversation_id }
+            : [],
+        response: new Response(null, { status: 200 }),
+      })) as never);
+    const cache = new Map();
+    const view = (id: string) => (
+      <SWRConfig value={{ provider: () => cache, shouldRetryOnError: false }}>
+        <Thread key={id} id={id} listHref="/dialogs?filter=human" />
+      </SWRConfig>
+    );
+    const { rerender } = render(view("a"));
+    await userEvent.type(await screen.findByLabelText("Ваш ответ покупателю"), "Привезём в пять");
+    expect(screen.getByRole("link", { name: "К списку диалогов" })).toHaveAttribute(
+      "href",
+      "/dialogs?filter=human",
+    );
+
+    rerender(view("b"));
+    expect(await screen.findByLabelText("Ваш ответ покупателю")).toHaveValue("");
+    rerender(view("a"));
+    const field = await screen.findByLabelText("Ваш ответ покупателю");
+    expect(field).toHaveValue("Привезём в пять");
+    await userEvent.clear(field);
   });
 });

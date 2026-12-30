@@ -19,4 +19,10 @@ describe("plainKey", () => {
     expect(plainKey(press("j", field))).toBeNull();
     expect(plainKey(press("k", document.body, { metaKey: true }))).toBeNull();
   });
+
+  it("понимает клавишу в русской и казахской раскладке", () => {
+    expect(plainKey(press("о", document.body, { code: "KeyJ" }))).toBe("j");
+    expect(plainKey(press("Л", document.body, { code: "KeyK" }))).toBe("k");
+    expect(plainKey(press("?", document.body, { code: "Digit7" }))).toBe("?");
+  });
 });

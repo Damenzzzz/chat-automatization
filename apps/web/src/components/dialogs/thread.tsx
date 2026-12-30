@@ -8,6 +8,8 @@ import {
   SendHorizontal,
   ShoppingBag,
   Sparkles,
+  ThumbsDown,
+  ThumbsUp,
   TriangleAlert,
 } from "lucide-react";
 import Link from "next/link";
@@ -172,15 +174,24 @@ function Messages({ detail }: { detail: Detail }) {
   );
 }
 
+/** Недописанные ответы: переход к другому диалогу их не стирает. */
+const replies = new Map<string, string>();
+
 function Composer({ id, human, onSent }: { id: string; human: boolean; onSent: () => void }) {
   const { shop } = useSession();
-  const [text, setText] = useState("");
+  const [text, setReply] = useState(() => replies.get(id) ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [draft, setDraft] = useState<Schemas["DraftOut"] | null>(null);
   const [drafting, setDrafting] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const templates = shop?.reply_templates ?? [];
+
+  function setText(value: string) {
+    setReply(value);
+    if (value) replies.set(id, value);
+    else replies.delete(id);
+  }
 
   async function send(event?: FormEvent) {
     event?.preventDefault();
@@ -223,7 +234,7 @@ function Composer({ id, human, onSent }: { id: string; human: boolean; onSent: (
   }
 
   function insert(value: string) {
-    setText((current) => (current.trim() ? `${current.trimEnd()}\n${value}` : value));
+    setText(text.trim() ? `${text.trimEnd()}\n${value}` : value);
     field.current?.focus();
   }
 
@@ -310,6 +321,7 @@ function Composer({ id, human, onSent }: { id: string; human: boolean; onSent: (
           rows={2}
           maxLength={4000}
           value={text}
+          readOnly={busy}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={keydown}
           placeholder={human ? "Ответ покупателю" : "Напишите сами, и диалог перейдёт к вам"}
@@ -388,7 +400,23 @@ function VisitsPanel({ detail }: { detail: Detail }) {
   );
 }
 
-export function Thread({ id }: { id: string }) {
+function RatingPanel({ detail }: { detail: Detail }) {
+  if (detail.helpful === null || !detail.rated_at) return null;
+  const Icon = detail.helpful ? ThumbsUp : ThumbsDown;
+  return (
+    <div className="flex items-start gap-2 text-sm">
+      <Icon className="mt-0.5 size-4 shrink-0" aria-hidden />
+      <p>
+        <span className="font-medium">
+          {detail.helpful ? "Покупатель: ответ помог" : "Покупатель: ответ не помог"}
+        </span>
+        <span className="block text-xs text-steel tnum">{fullDate(detail.rated_at)}</span>
+      </p>
+    </div>
+  );
+}
+
+export function Thread({ id, listHref = "/dialogs" }: { id: string; listHref?: string }) {
   const { mutate: mutateGlobal } = useSWRConfig();
   const key = `/conversations/${id}`;
   const { data, error, isLoading, mutate } = useSWR(key, () =>
@@ -465,14 +493,14 @@ export function Thread({ id }: { id: string }) {
         <MissingRecord title="Такого диалога нет">
           Его могли удалить, или ссылка ведёт в другой магазин. Выберите диалог в списке.
         </MissingRecord>
-        <Link href="/dialogs" className={cn(buttonVariants({ variant: "secondary" }), "mt-3")}>
+        <Link href={listHref} className={cn(buttonVariants({ variant: "secondary" }), "mt-3")}>
           Все диалоги
         </Link>
       </div>
     );
   }
   if (isLoading) return <Loading className="px-6" />;
-  if (error || !data) {
+  if (!data) {
     return (
       <div className="px-6">
         <LoadError error={error} retry={() => void mutate()} />
@@ -501,7 +529,7 @@ export function Thread({ id }: { id: string }) {
           )}
         >
           <Link
-            href="/dialogs"
+            href={listHref}
             aria-label="К списку диалогов"
             className="-ml-2 flex size-11 items-center justify-center rounded-md lg:hidden"
           >
@@ -566,6 +594,7 @@ export function Thread({ id }: { id: string }) {
               customer={data.customer}
               onSaved={() => void mutate()}
             />
+            <RatingPanel detail={data} />
             <LeadsPanel detail={data} />
             <VisitsPanel detail={data} />
           </div>
@@ -584,6 +613,7 @@ export function Thread({ id }: { id: string }) {
         className="hidden w-72 shrink-0 flex-col gap-6 overflow-y-auto border-l border-line bg-paper p-5 xl:flex 2xl:w-80"
       >
         <CustomerCard conversationId={id} customer={data.customer} onSaved={() => void mutate()} />
+        <RatingPanel detail={data} />
         {lead && (
           <div>
             <h2 className="mb-3 text-lg">{data.leads.length > 1 ? "Заявки" : "Заявка"}</h2>

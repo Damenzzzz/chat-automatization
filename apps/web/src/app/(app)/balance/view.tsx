@@ -162,7 +162,7 @@ function Notifications() {
   const [readError, setReadError] = useState<unknown>(null);
 
   if (isLoading && !data) return <Loading />;
-  if (error) return <LoadError error={error} retry={() => void mutate()} />;
+  if (error && !data) return <LoadError error={error} retry={() => void mutate()} />;
   if (!data?.length)
     return (
       <p className="mt-2 text-sm text-steel">

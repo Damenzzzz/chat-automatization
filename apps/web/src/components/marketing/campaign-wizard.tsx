@@ -18,6 +18,7 @@ import { TemplatePreview } from "@/components/marketing/templates-panel";
 import { useSession } from "@/components/shell/session";
 import { Button } from "@/components/ui/button";
 import { SelectField, TextArea, TextField } from "@/components/ui/field";
+import { useUnsavedGuard } from "@/components/ui/form-footer";
 import { Modal } from "@/components/ui/modal";
 import { Notice } from "@/components/ui/notice";
 import { FormError, Loading, Section } from "@/components/ui/page";
@@ -95,6 +96,10 @@ export function CampaignWizard({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [submitError, setSubmitError] = useState<unknown>(null);
   const [fieldError, setFieldError] = useState<string | null>(null);
+
+  useUnsavedGuard(
+    !saving && !sending && (name !== (initial?.name ?? "") || body !== (initial?.body ?? "")),
+  );
 
   const { data: availableTags } = useSWR("/conversations/tags", () =>
     unwrap(api.GET("/conversations/tags")),

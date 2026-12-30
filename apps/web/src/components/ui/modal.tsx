@@ -6,6 +6,7 @@ import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 import { Button } from "./button";
+import { insideBox, useFieldGuard } from "./field-guard";
 
 /** На широком экране — окно по центру, на телефоне — лист снизу. */
 export function Modal({
@@ -23,6 +24,9 @@ export function Modal({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const { watch, mayClose } = useFieldGuard(dialog);
+  /** Нажали внутри, отпустили снаружи — это выделение текста, а не закрытие. */
+  const pressedInside = useRef(false);
 
   // Кабинет держит прежние страницы скрытыми: незакрытое окно заблокировало бы следующую.
   useLayoutEffect(() => {
@@ -41,10 +45,19 @@ export function Modal({
         if (!dialog.current?.open) onClose();
       }}
       onCancel={(event) => {
-        if (busy) event.preventDefault();
+        if (event.target !== event.currentTarget) return;
+        if (busy || !mayClose()) event.preventDefault();
+      }}
+      {...watch}
+      onPointerDown={(event) => {
+        pressedInside.current =
+          event.target !== event.currentTarget || insideBox(event.currentTarget, event);
       }}
       onClick={(event) => {
-        if (event.target === event.currentTarget && !busy) dialog.current?.close();
+        const inside = pressedInside.current || insideBox(event.currentTarget, event);
+        pressedInside.current = false;
+        if (event.target !== event.currentTarget || inside || busy) return;
+        if (mayClose()) dialog.current?.close();
       }}
       className={cn(
         "m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100%-2rem))] max-w-none animate-sheet overflow-y-auto overscroll-contain rounded-[28px] bg-paper p-6 text-ink",
@@ -62,7 +75,9 @@ export function Modal({
           className="-mr-2 w-11 shrink-0 px-0"
           aria-label="Закрыть"
           disabled={busy}
-          onClick={() => dialog.current?.close()}
+          onClick={() => {
+            if (mayClose()) dialog.current?.close();
+          }}
         >
           <X aria-hidden />
         </Button>

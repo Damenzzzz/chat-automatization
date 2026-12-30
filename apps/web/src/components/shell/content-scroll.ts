@@ -5,7 +5,12 @@ const PAGE = 0.85;
 /** Сколько ждать, пока страница дорастёт до прежнего места. */
 const PATIENCE = 1500;
 
-type WithNavigation = Window & { navigation?: { currentEntry?: { key?: string } | null } };
+type Entry = { key?: string; url?: string | null };
+type WithNavigation = Window & { navigation?: EventTarget & { currentEntry?: Entry | null } };
+
+function pathOf(entry: Entry | null | undefined): string | null {
+  return entry?.url ? new URL(entry.url).pathname : null;
+}
 
 /** Номер записи в истории браузера. Старые браузеры его не дают — там место помнит адрес. */
 function entryKey(): string | null {
@@ -49,6 +54,22 @@ export function useContentScroll(): RefObject<HTMLDivElement | null> {
         if (entry.current) places.current.set(entry.current, element.scrollTop);
       },
       { passive: true, signal: off.signal },
+    );
+    // Карточка по ссылке (`?id=`) — новая запись истории на том же месте страницы: без этого
+    // «Назад» с другой страницы открывал бы список с начала.
+    const { navigation } = window as WithNavigation;
+    navigation?.addEventListener?.(
+      "currententrychange",
+      (event) => {
+        const now = navigation.currentEntry;
+        const { from } = event as Event & { from?: Entry };
+        // При «Назад» Next переписывает запись раньше, чем покажет её страницу: это не наш случай.
+        if (!entry.current || from?.key !== entry.current) return;
+        if (!now?.key || !pathOf(now) || pathOf(from) !== pathOf(now)) return;
+        entry.current = now.key;
+        places.current.set(now.key, element.scrollTop);
+      },
+      { signal: off.signal },
     );
     window.addEventListener(
       "keydown",

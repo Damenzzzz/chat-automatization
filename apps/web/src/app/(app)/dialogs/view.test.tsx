@@ -16,7 +16,9 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("@/lib/api/client", () => ({ api: { GET: vi.fn() } }));
 vi.mock("@/components/dialogs/thread", () => ({
-  Thread: ({ id }: { id: string }) => <p>Открытый диалог {id}</p>,
+  Thread: ({ id, listHref }: { id: string; listHref: string }) => (
+    <a href={listHref}>Открытый диалог {id}</a>
+  ),
 }));
 
 function renderDialogs() {
@@ -148,5 +150,56 @@ describe("DialogsView", () => {
     push.mockClear();
     await user.keyboard("j");
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it("из диалога возвращает к списку с тем же отбором", () => {
+    params.set("id", "recent");
+    params.set("filter", "human");
+    renderDialogs();
+    params.delete("filter");
+    expect(screen.getByRole("link", { name: "Открытый диалог recent" })).toHaveAttribute(
+      "href",
+      "/dialogs?filter=human",
+    );
+  });
+
+  it("говорит, если следующая страница не загрузилась, и не повторяет строки", async () => {
+    const user = userEvent.setup();
+    const row = (id: string, name: string) => ({
+      id,
+      waiting: false,
+      channel: "telegram",
+      customer_name: name,
+      last_message_at: cursor,
+      tags: [],
+    });
+    let broken = true;
+    vi.mocked(api.GET).mockImplementation((async (
+      path: string,
+      options?: { params?: { query?: { before?: string } } },
+    ) => {
+      const more = options?.params?.query?.before === cursor;
+      if (more && broken) return { response: new Response(null, { status: 500 }) };
+      const items = more
+        ? [row("a", "Айгерим"), row("b", "Ерлан"), row("b", "Ерлан")]
+        : [row("a", "Айгерим")];
+      return {
+        data:
+          path === "/conversations/tags"
+            ? []
+            : { counts: { waiting: 0 }, items, next_before: more ? null : cursor },
+        response: new Response(null, { status: 200 }),
+      };
+    }) as never);
+    renderDialogs();
+    const button = await screen.findByRole("button", { name: "Показать ещё" });
+    await user.click(button);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Сервер не ответил.");
+
+    broken = false;
+    await user.click(button);
+    expect(await screen.findAllByText("Ерлан")).toHaveLength(1);
+    expect(screen.getAllByText("Айгерим")).toHaveLength(1);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

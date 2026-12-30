@@ -2,10 +2,11 @@
 
 import { CornerDownLeft, LoaderCircle, Search, X, type LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import useSWR from "swr";
 
 import { customerName } from "@/components/dialogs/labels";
+import { confirmLeave } from "@/components/ui/form-footer";
 import { api } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { money } from "@/lib/format";
@@ -53,6 +54,8 @@ export function CommandPalette() {
   const [input, setInput] = useState("");
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
+  /** Enter нажали раньше, чем пришли результаты: откроем первый, как только придут. */
+  const enterEarly = useRef(false);
 
   useEffect(() => {
     const show = () => {
@@ -63,7 +66,10 @@ export function CommandPalette() {
       if (!dialog.current?.open) dialog.current?.showModal();
     };
     const hotkey = (event: globalThis.KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        (event.code === "KeyK" || event.key.toLowerCase() === "k")
+      ) {
         event.preventDefault();
         show();
       }
@@ -77,10 +83,7 @@ export function CommandPalette() {
   }, []);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setQ(input.trim());
-      setActive(0);
-    }, 200);
+    const timer = setTimeout(() => setQ(input.trim()), 200);
     return () => clearTimeout(timer);
   }, [input]);
 
@@ -108,11 +111,13 @@ export function CommandPalette() {
   const loading =
     searching &&
     (products.isLoading || dialogs.isLoading || customers.isLoading || leads.isLoading);
+  const typed = input.trim();
+  const settling = open && typed.length >= MIN_QUERY && (typed !== q || loading);
   const failed =
     searching && Boolean(products.error || dialogs.error || customers.error || leads.error);
 
-  const entries = useMemo(() => {
-    const needle = q.toLowerCase();
+  const { entries, pages } = useMemo(() => {
+    const needle = typed.toLowerCase();
     const sections = visibleNavGroups({ isOwner, isAdmin }).flatMap<Entry>(({ label, items }) =>
       items.map(({ href, label: name, icon }) => ({ href, label: name, icon, group: label })),
     );
@@ -120,7 +125,7 @@ export function CommandPalette() {
     const pages = [...sections, ...actions].filter((page) =>
       page.label.toLowerCase().includes(needle),
     );
-    if (!searching) return pages;
+    if (!searching) return { entries: pages, pages };
     const found: Entry[] = [
       ...(products.data?.items ?? []).map((item) => ({
         group: "Товары",
@@ -149,8 +154,8 @@ export function CommandPalette() {
         href: `/dialogs?id=${row.id}`,
       })),
     ];
-    return [...found, ...pages];
-  }, [q, searching, isOwner, isAdmin, products.data, dialogs.data, customers.data, leads.data]);
+    return { entries: [...found, ...pages], pages };
+  }, [typed, searching, isOwner, isAdmin, products.data, dialogs.data, customers.data, leads.data]);
 
   useEffect(() => {
     list.current
@@ -163,9 +168,23 @@ export function CommandPalette() {
   }
 
   function go(entry: Entry | undefined) {
-    if (!entry) return;
+    if (!entry || !confirmLeave()) return;
     close();
     router.push(entry.href);
+  }
+
+  const openFirst = useEffectEvent(() => go(entries[0]));
+  useEffect(() => {
+    if (settling || !enterEarly.current) return;
+    enterEarly.current = false;
+    openFirst();
+  }, [settling]);
+
+  function enter() {
+    if (!settling || active > 0) return go(entries[active]);
+    // Список на экране ещё от прошлого запроса, а разделы уже отобраны по новому.
+    if (pages.length > 0) return go(pages[0]);
+    enterEarly.current = true;
   }
 
   function keydown(event: KeyboardEvent<HTMLInputElement>) {
@@ -178,7 +197,7 @@ export function CommandPalette() {
       setActive(event.key === "Home" ? 0 : Math.max(entries.length - 1, 0));
     } else if (event.key === "Enter") {
       event.preventDefault();
-      go(entries[active]);
+      enter();
     }
   }
 
@@ -186,7 +205,10 @@ export function CommandPalette() {
     <dialog
       ref={dialog}
       aria-label="Поиск по кабинету"
-      onClose={() => setOpen(false)}
+      onClose={() => {
+        enterEarly.current = false;
+        setOpen(false);
+      }}
       onClick={(event) => {
         if (event.target === dialog.current) close();
       }}
@@ -204,7 +226,11 @@ export function CommandPalette() {
           id="palette-search"
           autoFocus
           value={input}
-          onChange={(event) => setInput(event.target.value)}
+          onChange={(event) => {
+            enterEarly.current = false;
+            setInput(event.target.value);
+            setActive(0);
+          }}
           onKeyDown={keydown}
           placeholder="Товар, покупатель или раздел"
           className="min-h-16 min-w-0 flex-1 bg-transparent text-xl outline-none placeholder:text-steel/80 sm:min-h-[4.5rem]"
