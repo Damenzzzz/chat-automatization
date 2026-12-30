@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SWRConfig } from "swr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -346,5 +346,18 @@ describe("CustomersView", () => {
     view.unmount();
     expect(node.open).toBe(false);
     expect(replaceMock).not.toHaveBeenCalled();
+  });
+
+  it("показывает в поле тот поиск, по которому отобран список", () => {
+    nav.set("q=Алия");
+    getMock.mockResolvedValue({
+      data: { total: 0, items: [] },
+      response: new Response(null, { status: 200 }),
+    } as never);
+    renderCustomers();
+    const field = screen.getByPlaceholderText("Имя или телефон");
+    expect(field).toHaveValue("Алия");
+    act(() => nav.set(""));
+    expect(field).toHaveValue("");
   });
 });

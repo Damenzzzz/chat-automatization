@@ -173,3 +173,23 @@ it("говорит, что лота нет, если ссылка устарел
   expect(await screen.findByText("Такого лота нет")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Все лоты" })).toHaveAttribute("href", "/tenders");
 });
+
+it("поле поиска идёт за адресом", () => {
+  routes({
+    "/tenders/source": { connected: true, portal: "goszakup", checked_at: null, analysis: false },
+    "/tenders/searches": [],
+    "/tenders": EMPTY_LIST,
+  });
+  const view = () => (
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <TendersView />
+    </SWRConfig>
+  );
+  navigation.params = new URLSearchParams("q=бумага");
+  const { rerender } = render(view());
+  const field = screen.getByPlaceholderText("Название, заказчик или номер");
+  expect(field).toHaveValue("бумага");
+  navigation.params = new URLSearchParams();
+  rerender(view());
+  expect(field).toHaveValue("");
+});
