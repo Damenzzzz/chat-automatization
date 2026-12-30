@@ -278,7 +278,8 @@ async def test_question_with_unrelated_photo_is_answered(make_shop: MakeShop) ->
         ]
     )
     await shop.turn(llm, "Вы сегодня работаете до скольки?")
-    assert "не товар. Не описывай" in llm.calls[-1].messages[-1].text
+    note = llm.calls[-1].messages[-1].text
+    assert "распознать не удалось" in note and "не говори, что фото нет" in note
 
 
 @pytest.mark.parametrize("llm", [None, FakeLLM([LLMError("сбой")])])
