@@ -571,13 +571,24 @@ class AgentNodes:
     async def order(self, state: ChatState) -> dict[str, Any]:
         slots = state.get("slots", {})
         context = list(state.get("context", []))
+        box = self.toolbox(state)
+        notes: list[str] = []
         if slots.get("sku"):
-            found = await self.toolbox(state).get_product(str(slots["sku"]))
-            context = merge_context(context, found.context)
+            context = merge_context(context, (await box.get_product(str(slots["sku"]))).context)
+        query = None if state.get("follow_up") else state.get("search_query")
+        if query:
+            found = await box.search_products(query, budget_max=slots.get("budget_max"))
+            context, notes = merge_context(context, found.context), found.notes
         return {
             "context": context,
+            "search_notes": notes,
             "trace": step(
-                state, "order", sku=slots.get("sku"), delivery_time=slots.get("delivery_time")
+                state,
+                "order",
+                sku=slots.get("sku"),
+                delivery_time=slots.get("delivery_time"),
+                query=query,
+                found=[c.get("sku") for c in context if c["type"] == "product"],
             ),
         }
 
