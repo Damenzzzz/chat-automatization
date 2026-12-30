@@ -15,8 +15,8 @@ from app.automations.base import (
     web_url,
 )
 from app.channels.staff import staff_text
+from app.leads import lead_number
 from app.models import Lead
-from app.routers.leads import lead_number
 
 REMEMBER_SECONDS = 7 * 24 * 3600
 MAX_AGE = timedelta(days=3)

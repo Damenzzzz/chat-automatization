@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 from typing import Any
 
@@ -114,3 +115,35 @@ async def test_lead_is_not_created_above_stock(owner_engine: AsyncEngine) -> Non
 
     assert "в наличии 2" in over.result["error"]
     assert exact.result["total_kzt"] == 64000
+
+
+def _box(tenant_id: uuid.UUID, conversation_id: uuid.UUID) -> ToolBox:
+    return ToolBox(tenant_id, conversation_id, FakeML(), RecordingQueue())
+
+
+async def test_products_without_sku_are_different_orders(owner_engine: AsyncEngine) -> None:
+    tenant_id = await make_shop(
+        owner_engine,
+        [
+            {"sku": None, "name": "Белая роза", "price": 1500},
+            {"sku": None, "name": "Красная роза", "price": 1700},
+        ],
+    )
+    _, conversation_id = await make_conversation(owner_engine, tenant_id)
+    box = _box(tenant_id, conversation_id)
+    first = await box.create_lead([{"sku": "Белая роза"}], "+77011234567")
+    second = await box.create_lead([{"sku": "Красная роза"}], "+77011234567")
+    assert first.result["total_kzt"] == 1500
+    assert second.result["total_kzt"] == 1700
+
+
+async def test_simultaneous_orders_create_one_lead(owner_engine: AsyncEngine) -> None:
+    tenant_id = await make_shop(
+        owner_engine, [{"sku": "PN-001", "name": "Розовые пионы", "price": 32000}]
+    )
+    _, conversation_id = await make_conversation(owner_engine, tenant_id)
+    box = _box(tenant_id, conversation_id)
+    results = await asyncio.gather(
+        *(box.create_lead([{"sku": "PN-001"}], "+77011234567") for _ in range(4))
+    )
+    assert len({r.result["lead_number"] for r in results}) == 1
