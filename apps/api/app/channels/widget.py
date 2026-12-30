@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.billing.ledger import estimated_reply_price, get_balance
 from app.booking.service import booking_enabled
 from app.models import BotProfile, Product, Tenant
+from app.niches import find_niche
 
 DEFAULT_COLOR = "#006c82"
 CATEGORY_LIMIT = 40
@@ -64,6 +65,7 @@ class WidgetConfig(BaseModel):
     invite_delay: int
     language: Literal["auto", "ru", "kk"]
     online: bool
+    service: bool
     texts: dict[Literal["ru", "kk"], WidgetTexts]
 
 
@@ -109,6 +111,8 @@ async def widget_config(
     )
     greeting = settings.greeting or (profile.greeting if profile else None)
 
+    niche = find_niche(tenant.niche) if tenant else None
+
     def texts(lang: Literal["ru", "kk"]) -> WidgetTexts:
         return WidgetTexts(
             greeting=greeting or GREETING[lang],
@@ -123,5 +127,6 @@ async def widget_config(
         invite_delay=settings.invite_delay or 20,
         language=settings.language or "auto",
         online=bool(tenant and not tenant.bot_paused and not paused and funded),
+        service=niche is not None and niche.service,
         texts={"ru": texts("ru"), "kk": texts("kk")},
     )

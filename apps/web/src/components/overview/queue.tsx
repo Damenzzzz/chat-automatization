@@ -216,6 +216,8 @@ export function Queue({ range }: { range: Range }) {
   const days = isOwner ? bot.data?.days_left : null;
   const empty = isOwner && bot.data?.status === "no_balance";
   const offline = bot.data?.status === "no_channel";
+  const check = bot.data?.check;
+  const mistakes = check && !check.outdated ? check.total - check.correct : 0;
   const low = !empty && days !== null && days !== undefined && days <= LOW_BALANCE_DAYS;
   const nothing =
     !dialogs.length &&
@@ -224,6 +226,7 @@ export function Queue({ range }: { range: Range }) {
     !reminders.length &&
     !lots.length &&
     !questions &&
+    !mistakes &&
     !low &&
     !empty &&
     !offline &&
@@ -369,6 +372,19 @@ export function Queue({ range }: { range: Range }) {
             text={top ? `Чаще всего: «${top.question}»` : "Ответьте один раз, и бот запомнит."}
           >
             <Go href="#unanswered">Научить бота</Go>
+          </Row>
+        )}
+        {mistakes > 0 && (
+          <Row
+            figure={{
+              value: String(mistakes),
+              unit: "",
+              note: plural(mistakes, "ошибка", "ошибки", "ошибок"),
+            }}
+            title="Бот ошибся на проверке"
+            text="Напишите верные ответы, пока так не ответил покупателю."
+          >
+            <Go href="/bot">Разобрать</Go>
           </Row>
         )}
         {low && (

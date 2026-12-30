@@ -17,6 +17,7 @@ const BASE: Schemas["WidgetConfig"] = {
   invite_delay: 20,
   language: "auto",
   online: false,
+  service: false,
   texts: {
     ru: { greeting: "Здравствуйте!", starters: ["Есть розы?"] },
     kk: { greeting: "Сәлеметсіз бе!", starters: ["Раушан бар ма?"] },

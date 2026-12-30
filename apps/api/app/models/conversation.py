@@ -62,6 +62,12 @@ class Conversation(IdMixin, TimestampMixin, TenantMixin, Base):
             unique=True,
             postgresql_where=sql_text("status = 'open' AND NOT sandbox"),
         ),
+        Index(
+            "ix_conversations_rated_at",
+            "tenant_id",
+            "rated_at",
+            postgresql_where=sql_text("rated_at IS NOT NULL"),
+        ),
     )
 
     customer_id: Mapped[uuid.UUID] = mapped_column(
@@ -75,6 +81,8 @@ class Conversation(IdMixin, TimestampMixin, TenantMixin, Base):
     sandbox: Mapped[bool] = mapped_column(Boolean, server_default=sql_text("false"))
     paused_reason: Mapped[str | None] = mapped_column(String(16))
     last_message_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    helpful: Mapped[bool | None] = mapped_column(Boolean)
+    rated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     assignee_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), index=True
     )

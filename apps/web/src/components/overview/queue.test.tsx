@@ -301,4 +301,34 @@ describe("Queue", () => {
     const row = (await screen.findByText("Пора напомнить: Дана")).closest("li")!;
     expect(within(row).getByRole("link")).toHaveAttribute("href", "/leads?id=lead-7");
   });
+
+  it("показывает ошибки проверки бота, пока характер не поменяли", async () => {
+    session.me = { id: "1" } as never;
+    const answer = (outdated: boolean) =>
+      getMock.mockImplementation(
+        (path) =>
+          Promise.resolve({
+            data:
+              path === "/bot-state"
+                ? {
+                    status: "answering",
+                    balance_kzt: 5000,
+                    days_left: 60,
+                    check: { correct: 10, total: 12, outdated },
+                  }
+                : { items: [], groups: [], total: 0 },
+            response: new Response(null, { status: 200 }),
+          }) as never,
+      );
+
+    answer(false);
+    const view = renderQueue();
+    expect(await screen.findByText("Бот ошибся на проверке")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Разобрать" })).toHaveAttribute("href", "/bot");
+    view.unmount();
+
+    answer(true);
+    renderQueue();
+    expect(await screen.findByText(/Всё разобрано/)).toBeInTheDocument();
+  });
 });

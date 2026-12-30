@@ -24,6 +24,7 @@ from app.automations.runner import (
     load,
     read_settings,
 )
+from app.automations.self_check import SelfCheckSettings
 from app.automations.stock import StockSettings
 from app.booking.service import booking_enabled
 from app.channels.outbound import Outbound
@@ -38,7 +39,9 @@ router = APIRouter(tags=["automations"])
 
 Member = Annotated[Principal, Depends(require_role("owner", "manager"))]
 Owner = Annotated[Principal, Depends(require_role("owner"))]
-Kind = Literal["digest", "stock", "followup", "lead_reminders", "tenders", "booking_reminders"]
+Kind = Literal[
+    "digest", "stock", "followup", "lead_reminders", "tenders", "booking_reminders", "self_check"
+]
 FollowupStatus = Literal["pending", "sent", "rejected", "expired", "failed"]
 RUNS_PER_HOUR = 6
 PREVIEWS_PER_HOUR = 120
@@ -53,6 +56,7 @@ SettingsOut = (
     | LeadReminderSettings
     | TenderSettings
     | BookingReminderSettings
+    | SelfCheckSettings
 )
 
 

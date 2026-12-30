@@ -160,6 +160,8 @@ class ConversationDetail(ConversationRow):
     leads: list[LeadOut]
     appointments: list[VisitLink]
     customer: CustomerOut
+    helpful: bool | None
+    rated_at: datetime | None
 
 
 class AssignIn(BaseModel):
@@ -517,6 +519,8 @@ async def detail(db: AsyncSession, conversation_id: uuid.UUID) -> ConversationDe
             for visit_id, starts_at, service_name, staff_name, visit_status, lead_id in visits
         ],
         customer=await customer_out(db, row[0].customer_id),
+        helpful=row[0].helpful,
+        rated_at=row[0].rated_at,
     )
 
 

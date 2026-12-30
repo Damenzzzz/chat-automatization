@@ -39,6 +39,9 @@ class ProductCard(BaseModel):
     title: str
     caption: str
     image_url: str | None = None
+    product_id: uuid.UUID | None = None
+    price: int | None = None
+    stock: int | None = None
     buttons: list[Button] = Field(default_factory=list)
 
 
