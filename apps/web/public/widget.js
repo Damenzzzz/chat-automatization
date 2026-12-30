@@ -27,6 +27,37 @@
       greeting: "Здравствуйте! Чем помочь?",
       today: "Сегодня",
       yesterday: "Вчера",
+      products: "Товары из ответа",
+      order: "Заказать",
+      request: "Оставить заявку",
+      stock: "В наличии: {} шт.",
+      stockNone: "Нет в наличии",
+      stockAsk: "Наличие уточнит менеджер",
+      priceAsk: "Цену назовёт менеджер",
+      name: "Имя",
+      phone: "Телефон",
+      qty: "Количество",
+      comment: "Комментарий, если нужен",
+      question: "Вопрос, если есть",
+      total: "Итого:",
+      submit: "Отправить заявку",
+      ordered: "Заявка №{} принята.",
+      calls: "Менеджер свяжется с вами.",
+      call: "Оставить телефон",
+      callTitle: "Оставьте телефон, и менеджер свяжется с вами",
+      callSubmit: "Отправить",
+      called: "Телефон передан менеджеру.",
+      phoneBad: "Проверьте телефон: нужен казахстанский номер, например +7 701 123 45 67.",
+      qtyBad: "Укажите количество от 1.",
+      few: "Осталось только {} шт. Измените количество.",
+      ended: "Товар закончился.",
+      priceBad: "Цена изменилась, теперь {}. Если подходит, отправьте ещё раз.",
+      gone: "Этого товара больше нет в продаже.",
+      often: "Слишком много заявок подряд. Попробуйте позже.",
+      helped: "Помог ли ответ?",
+      yes: "Да",
+      no: "Нет",
+      thanks: "Спасибо за ответ!",
     },
     kk: {
       title: "Онлайн-кеңесші",
@@ -50,6 +81,37 @@
       greeting: "Сәлеметсіз бе! Қандай көмек керек?",
       today: "Бүгін",
       yesterday: "Кеше",
+      products: "Жауаптағы тауарлар",
+      order: "Тапсырыс беру",
+      request: "Өтінім қалдыру",
+      stock: "Қолда бар: {} дана",
+      stockNone: "Қазір жоқ",
+      stockAsk: "Бар-жоғын менеджер нақтылайды",
+      priceAsk: "Бағасын менеджер айтады",
+      name: "Атыңыз",
+      phone: "Телефон",
+      qty: "Саны",
+      comment: "Түсініктеме, қажет болса",
+      question: "Сұрағыңыз, болса",
+      total: "Барлығы:",
+      submit: "Өтінім жіберу",
+      ordered: "№{} өтінім қабылданды.",
+      calls: "Менеджер сізге хабарласады.",
+      call: "Телефон қалдыру",
+      callTitle: "Телефоныңызды қалдырыңыз, менеджер хабарласады",
+      callSubmit: "Жіберу",
+      called: "Телефоныңыз менеджерге берілді.",
+      phoneBad: "Телефонды тексеріңіз: қазақстандық нөмір керек, мысалы +7 701 123 45 67.",
+      qtyBad: "Санын 1-ден бастап жазыңыз.",
+      few: "Тек {} дана қалды. Санын өзгертіңіз.",
+      ended: "Тауар таусылды.",
+      priceBad: "Баға өзгерді, енді {}. Келіссеңіз, қайта жіберіңіз.",
+      gone: "Бұл тауар енді сатылмайды.",
+      often: "Өтінім тым көп жіберілді. Кейінірек көріңіз.",
+      helped: "Жауап көмектесті ме?",
+      yes: "Иә",
+      no: "Жоқ",
+      thanks: "Жауабыңызға рақмет!",
     },
   };
   const CHAT = "M4 5h16v11H10l-5 4v-4H4zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01";
@@ -57,12 +119,15 @@
   const DOWN = "M12 5v14M6 13l6 6 6-6";
   const RESTART = "M4 12a8 8 0 1 0 2.5-5.8M4 4v4.5h4.5";
   const SEND = "M5 12h13M12 5.5l6.5 6.5-6.5 6.5";
+  const DONE = "M5 12.5l4.5 4.5L19 7.5";
   const DEFAULT_COLOR = "#006c82";
   const INK = "#14213d";
   const MAX_HISTORY = 50;
   const PEEK_MS = 4000;
   const RECENT_MS = 15 * 60 * 1000;
   const KEEP_MS = 3 * 24 * 3600 * 1000;
+  const QUIET_MS = 3 * 60 * 1000;
+  const RATE_UNTIL_MS = 24 * 3600 * 1000;
 
   function boot(tag) {
     const key = tag.getAttribute("data-key");
@@ -92,6 +157,11 @@
     let typingTimer = null;
     let awaiting = false;
     let peeking = false;
+    let rateTimer = null;
+    let sheetFor = null;
+    let sheetOpener = null;
+    let sheetKey = "";
+    let sheetId = "";
 
     const host = el("div");
     host.id = "satushy-widget";
@@ -156,9 +226,46 @@
     submit.appendChild(icon(SEND, 20));
     form.append(input, submit);
 
+    const sheet = el("form", "sheet");
+    sheet.noValidate = true;
+    sheet.hidden = true;
+    sheet.setAttribute("role", "dialog");
+    sheet.setAttribute("aria-labelledby", "sheet-title");
+    const sheetTitle = el("h3");
+    sheetTitle.id = "sheet-title";
+    const fields = {
+      name: field("input", "name", { autocomplete: "name", maxlength: 100 }),
+      phone: field("input", "phone", {
+        type: "tel",
+        autocomplete: "tel",
+        maxlength: 32,
+        placeholder: "+7 701 123 45 67",
+      }),
+      qty: field("input", "qty", { type: "number", inputmode: "numeric", min: 1 }),
+      comment: field("textarea", "comment", { rows: 2, maxlength: 500 }),
+    };
+    const sheetTotal = el("p", "total");
+    const sheetError = el("p", "error");
+    sheetError.id = "sheet-error";
+    sheetError.setAttribute("role", "alert");
+    const sheetSend = el("button", "solid");
+    sheetSend.type = "submit";
+    const sheetCancel = button("plain");
+    const sheetRow = el("div", "row");
+    sheetRow.append(sheetSend, sheetCancel);
+    sheet.append(
+      sheetTitle,
+      ...Object.keys(fields).map((name) => fields[name].box),
+      sheetTotal,
+      sheetError,
+      sheetRow,
+    );
+
+    const tail = el("div", "tail");
+
     const body = el("div", "body");
     body.append(log, down);
-    panel.append(header, body, typing, confirm, form);
+    panel.append(header, body, typing, confirm, form, sheet);
     root.append(panel, invite, launcher);
 
     look();
@@ -185,6 +292,12 @@
     });
     confirmYes.addEventListener("click", startOver);
     down.addEventListener("click", () => scrollDown(true));
+    sheet.addEventListener("submit", (event) => {
+      event.preventDefault();
+      sendSheet();
+    });
+    sheetCancel.addEventListener("click", () => closeSheet(true));
+    fields.qty.input.addEventListener("input", showTotal);
     log.addEventListener("scroll", () => {
       if (atBottom()) down.hidden = true;
     });
@@ -196,6 +309,7 @@
           input.focus();
           return;
         }
+        if (!sheet.hidden) return closeSheet(true);
         setOpen(false);
         launcher.focus();
       } else if (event.key === "Tab" && !panel.hidden && mobile.matches) {
@@ -299,6 +413,10 @@
       confirmYes.textContent = t.restart;
       confirmNo.textContent = t.cancel;
       inviteOpen.textContent = config.invite || "";
+      fields.name.label.textContent = t.name;
+      fields.phone.label.textContent = t.phone;
+      fields.qty.label.textContent = t.qty;
+      sheetCancel.textContent = t.cancel;
       showUnread();
     }
 
@@ -312,11 +430,6 @@
       const hello = el("div", "bubble bot");
       hello.appendChild(rich(texts().greeting || t.greeting));
       log.appendChild(hello);
-      if (config.online === false) {
-        const note = el("p", "note");
-        note.textContent = t.offline;
-        log.appendChild(note);
-      }
       if (!state.messages.length) drawStarters();
       let day = null;
       state.messages.forEach((message) => {
@@ -326,6 +439,74 @@
         render(message);
       });
       restart.hidden = !state.messages.length;
+      drawTail();
+      if (keep) scrollDown(true);
+    }
+
+    /** Последней строкой: «оставьте телефон», пока бот молчит, или вопрос об ответе. */
+    function drawTail() {
+      clearTimeout(rateTimer);
+      tail.remove();
+      const offline = config.online === false;
+      const wait = offline && !state.contacted ? null : rateDelay();
+      if (offline) {
+        const note = el("p", "note");
+        note.textContent = t.offline;
+        tail.replaceChildren(note);
+        if (!state.contacted) {
+          const call = button("starter");
+          call.textContent = t.call;
+          call.addEventListener("click", () => openSheet(null, call));
+          tail.appendChild(call);
+        }
+        log.appendChild(tail);
+      }
+      if (wait === null || panel.hidden) return;
+      if (wait > 0) rateTimer = setTimeout(drawTail, wait);
+      else askRating();
+    }
+
+    /** Через сколько спросить, помог ли ответ; null — не спрашивать. */
+    function rateDelay() {
+      const last = state.messages[state.messages.length - 1];
+      if (preview || !last || state.rated || (state.asked && state.asked !== last.id)) return null;
+      const quiet = Date.now() - (last.at || 0);
+      if (quiet > RATE_UNTIL_MS) return null;
+      if (last.order) return 0;
+      const replies = state.messages.filter((message) => message.role === "bot").length;
+      return last.role === "bot" && replies > 1 ? Math.max(0, QUIET_MS - quiet) : null;
+    }
+
+    function askRating() {
+      const keep = atBottom();
+      const text = el("p", "note");
+      text.textContent = t.helped;
+      const row = el("div", "row");
+      [true, false].forEach((helpful) => {
+        const answer = button("plain");
+        answer.textContent = helpful ? t.yes : t.no;
+        answer.addEventListener("click", () => {
+          Array.from(row.children).forEach((item) => (item.disabled = true));
+          post("rating", { helpful: helpful })
+            .then((response) => {
+              if (!response.ok) throw new Error(String(response.status));
+              state.rated = true;
+              save();
+              text.textContent = t.thanks;
+              row.remove();
+              log.focus();
+            })
+            .catch(() => {
+              text.textContent = `${t.failed} ${t.helped}`;
+              Array.from(row.children).forEach((item) => (item.disabled = false));
+            });
+        });
+        row.appendChild(answer);
+      });
+      tail.replaceChildren(text, row);
+      log.appendChild(tail);
+      state.asked = state.messages[state.messages.length - 1].id;
+      save();
       if (keep) scrollDown(true);
     }
 
@@ -371,6 +552,7 @@
         save();
         fitViewport();
         if (state.session) connect();
+        drawTail();
         scrollDown(true);
         if (focus !== false) input.focus();
       } else if (!wantsStream()) {
@@ -432,29 +614,34 @@
       deliver({ id: id, text: text });
     }
 
-    function deliver(message, retried) {
+    function deliver(message) {
       if (preview) return;
       showTyping(config.online !== false);
       message.page = page();
-      ensureSession()
-        .then((session) =>
-          fetch(`${base}/messages`, {
-            method: "POST",
-            credentials: "omit",
-            headers: { "Content-Type": "application/json", "X-Widget-Session": session },
-            body: JSON.stringify(message),
-          }),
-        )
+      post("messages", message)
         .then((response) => {
-          if (dropSession(response) && !retried) return deliver(message, true);
           if (!response.ok) throw new Error(String(response.status));
           connect();
-          return undefined;
         })
         .catch(() => {
           showTyping(false);
           renderFailure(message);
         });
+    }
+
+    function post(path, data, retried) {
+      return ensureSession()
+        .then((session) =>
+          fetch(`${base}/${path}`, {
+            method: "POST",
+            credentials: "omit",
+            headers: { "Content-Type": "application/json", "X-Widget-Session": session },
+            body: JSON.stringify(data),
+          }),
+        )
+        .then((response) =>
+          dropSession(response) && !retried ? post(path, data, true) : response,
+        );
     }
 
     function page() {
@@ -499,6 +686,7 @@
       disconnect();
       showTyping(false);
       confirm.hidden = true;
+      closeSheet();
       state = empty();
       write("localStorage", storageKey, JSON.stringify(state));
       draw();
@@ -599,15 +787,17 @@
         if (previous && new Date(previous.at || 0).toDateString() !== new Date(message.at).toDateString())
           log.appendChild(dayLine(message.at));
         render(message);
+        drawTail();
       }
-      if (message.role === "customer" || bottom || first) scrollDown(true);
+      if (message.role !== "bot" || bottom || first) scrollDown(true);
       else down.hidden = false;
       return true;
     }
 
     function render(message) {
       if (message.text) {
-        const bubble = el("div", `bubble ${message.role === "customer" ? "customer" : "bot"}`);
+        const bubble = el("div", `bubble ${message.role}`);
+        if (message.role === "done") bubble.appendChild(icon(DONE, 20));
         bubble.appendChild(rich(message.text));
         if (message.at) {
           const time = el("time");
@@ -620,19 +810,188 @@
         }
         log.appendChild(bubble);
       }
-      (message.cards || []).forEach((card) => log.appendChild(renderCard(card)));
+      const cards = message.cards || [];
+      const goods = cards.filter((card) => card.product_id);
+      cards.filter((card) => !card.product_id).forEach((card) => log.appendChild(renderCard(card)));
+      if (!goods.length) return;
+      const list = el("div", goods.length > 1 ? "goods" : "goods one");
+      list.setAttribute("role", "group");
+      list.setAttribute("aria-label", t.products);
+      goods.forEach((card) => list.appendChild(renderProduct(card)));
+      log.appendChild(list);
+    }
+
+    function photo(card) {
+      if (!card.image_url || card.image_url.indexOf("https://") !== 0) return null;
+      const image = el("img", "photo");
+      image.src = card.image_url;
+      image.alt = "";
+      image.loading = "lazy";
+      image.addEventListener("error", () => image.remove());
+      return image;
+    }
+
+    function renderProduct(card) {
+      const box = el("div", "product");
+      const image = photo(card);
+      if (image) box.appendChild(image);
+      const about = el("div", "about");
+      const title = el("p", "name");
+      title.textContent = card.title;
+      const price = el("p", "price");
+      price.textContent = card.price === null ? t.priceAsk : money(card.price);
+      about.append(title, price);
+      if (!config.service) {
+        const stock = el("p", "stock");
+        stock.textContent =
+          card.stock === null
+            ? t.stockAsk
+            : card.stock > 0
+              ? t.stock.replace("{}", card.stock)
+              : t.stockNone;
+        about.appendChild(stock);
+      }
+      if (card.stock !== 0) {
+        const order = button("action");
+        order.textContent = config.service ? t.request : t.order;
+        order.setAttribute("aria-label", `${order.textContent}: ${card.title}`);
+        order.addEventListener("click", () => openSheet(card, order));
+        about.appendChild(order);
+      }
+      box.appendChild(about);
+      return box;
+    }
+
+    function field(tag, name, attributes) {
+      const box = el("div", `field ${name}`);
+      const caption = el("label");
+      const control = el(tag);
+      control.id = caption.htmlFor = `sheet-${name}`;
+      Object.keys(attributes).forEach((key) => control.setAttribute(key, attributes[key]));
+      box.append(caption, control);
+      return { box: box, label: caption, input: control };
+    }
+
+    /** Форма заказа с карточки или, без карточки, телефон для связи. */
+    function openSheet(card, opener) {
+      if (preview) return;
+      sheetFor = card;
+      sheetOpener = opener;
+      sheetTitle.textContent = card ? card.title : t.callTitle;
+      fields.comment.label.textContent = card ? t.comment : t.question;
+      fields.comment.input.value = "";
+      fields.qty.box.hidden = !card || Boolean(config.service);
+      fields.qty.input.value = "1";
+      fields.qty.input.max = (card && card.stock) || 1000;
+      sheetSend.textContent = card ? t.submit : t.callSubmit;
+      confirm.hidden = true;
+      form.hidden = true;
+      sheet.hidden = false;
+      complain("");
+      showTotal();
+      fields[fields.name.input.value ? "phone" : "name"].input.focus();
+      scrollDown(true);
+    }
+
+    function closeSheet(back) {
+      if (sheet.hidden) return;
+      sheet.hidden = true;
+      form.hidden = false;
+      if (back) (sheetOpener && sheetOpener.isConnected ? sheetOpener : input).focus();
+    }
+
+    function showTotal() {
+      const qty = Number(fields.qty.input.value);
+      sheetTotal.hidden = !sheetFor || sheetFor.price === null || !(qty >= 1);
+      if (!sheetTotal.hidden) sheetTotal.textContent = `${t.total} ${money(sheetFor.price * qty)}`;
+    }
+
+    function complain(text, name) {
+      sheetError.textContent = text;
+      Object.keys(fields).forEach((key) => {
+        const control = fields[key].input;
+        control.removeAttribute("aria-invalid");
+        control.removeAttribute("aria-describedby");
+        if (key !== name) return;
+        control.setAttribute("aria-invalid", "true");
+        control.setAttribute("aria-describedby", sheetError.id);
+        control.focus();
+      });
+    }
+
+    function sendSheet() {
+      if (sheetSend.disabled) return;
+      const card = sheetFor;
+      const data = {
+        name: fields.name.input.value.trim(),
+        phone: fields.phone.input.value.trim(),
+        comment: fields.comment.input.value.trim(),
+      };
+      if (!/^([78]\d{10}|\d{10})$/.test(data.phone.replace(/\D/g, "")))
+        return complain(t.phoneBad, "phone");
+      if (card) {
+        data.product_id = card.product_id;
+        data.price = card.price;
+        data.qty = Number(fields.qty.input.value);
+        if (!Number.isInteger(data.qty) || data.qty < 1) return complain(t.qtyBad, "qty");
+        if (card.stock !== null && data.qty > card.stock)
+          return complain(t.few.replace("{}", card.stock), "qty");
+      }
+      // Повтор той же формы уходит с тем же номером: сервер не заведёт вторую заявку.
+      const key = JSON.stringify(data);
+      if (key !== sheetKey) sheetId = randomId(16);
+      sheetKey = key;
+      complain("");
+      sheetSend.disabled = true;
+      const session = state.session;
+      post(card ? "orders" : "contact", Object.assign({ id: sheetId }, data))
+        .then((response) => response.json().then((answer) => ({ ok: response.ok, answer: answer })))
+        .then((result) => {
+          if (session && session !== state.session && !state.session) return;
+          if (result.ok) finishSheet(card, data, result.answer);
+          else refuse(card, result.answer);
+        })
+        .catch(() => complain(t.failed))
+        .then(() => (sheetSend.disabled = false));
+    }
+
+    function finishSheet(card, data, answer) {
+      closeSheet();
+      sheetKey = "";
+      let text = `${t.called} ${t.calls}`;
+      if (card) {
+        const total = answer.total_kzt === null ? "" : `, ${money(answer.total_kzt)}`;
+        const qty = config.service ? "" : ` × ${data.qty}`;
+        text = `${t.ordered.replace("{}", answer.number)}\n${card.title}${qty}${total}\n${t.calls}`;
+      } else state.contacted = true;
+      const id = `${card ? "order" : "contact"}-${sheetId}`;
+      remember({ id: id, role: "done", text: text, order: Boolean(card), at: Date.now() });
+      connect();
+      log.focus();
+    }
+
+    function refuse(card, answer) {
+      const code = answer.detail;
+      if (code === "phone_invalid") return complain(t.phoneBad, "phone");
+      if (code === "too_many_requests") return complain(t.often);
+      if (card && code === "price_changed") {
+        card.price = answer.price;
+        complain(t.priceBad.replace("{}", card.price === null ? t.priceAsk : money(card.price)));
+      } else if (card && code === "not_enough_stock") {
+        card.stock = answer.stock;
+        fields.qty.input.max = answer.stock;
+        if (answer.stock) complain(t.few.replace("{}", answer.stock), "qty");
+        else complain(t.ended);
+      } else return complain(code === "product_unavailable" ? t.gone : t.failed);
+      showTotal();
+      save();
+      draw();
     }
 
     function renderCard(card) {
       const box = el("div", "card");
-      if (card.image_url && card.image_url.indexOf("https://") === 0) {
-        const image = el("img", "photo");
-        image.src = card.image_url;
-        image.alt = card.title || "";
-        image.loading = "lazy";
-        image.addEventListener("error", () => image.remove());
-        box.appendChild(image);
-      }
+      const image = photo(card);
+      if (image) box.appendChild(image);
       const caption = el("div", "caption");
       caption.appendChild(rich(card.caption || ""));
       box.appendChild(caption);
@@ -710,7 +1069,7 @@
 
     function trap(event) {
       const items = Array.from(
-        panel.querySelectorAll("button, textarea, a[href], [tabindex='0']"),
+        panel.querySelectorAll("button, input, textarea, a[href], [tabindex='0']"),
       ).filter((node) => !node.closest("[hidden]"));
       const edge = event.shiftKey ? items[0] : items[items.length - 1];
       if (root.activeElement !== edge) return;
@@ -739,6 +1098,7 @@
       state.messages = Array.from(known.values())
         .sort((a, b) => (a.at || 0) - (b.at || 0))
         .slice(-MAX_HISTORY);
+      ["contacted", "asked", "rated"].forEach((flag) => (state[flag] = state[flag] || other[flag]));
       state.lastEventId = later(state.lastEventId, other.lastEventId);
     }
 
@@ -855,6 +1215,10 @@
     return Array.from(bytes, (byte) => `0${byte.toString(16)}`.slice(-2)).join("");
   }
 
+  function money(value) {
+    return `${value.toLocaleString("ru")} ₸`;
+  }
+
   function hex(value) {
     if (!value || !/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(value)) return null;
     return value.length === 4 ? `#${value.slice(1).replace(/./g, "$&$&")}` : value;
@@ -935,6 +1299,21 @@ a[href^="tel:"]{white-space:nowrap}
 .caption{padding:10px 13px;white-space:pre-wrap;overflow-wrap:anywhere}
 .action{display:block;width:calc(100% - 26px);min-height:40px;margin:0 13px 12px;padding:7px 10px;border-radius:12px;background:var(--accent);color:var(--on-accent);font-weight:600}
 .action:disabled{opacity:.5;cursor:default}
+.goods{align-self:stretch;display:flex;flex-direction:column;background:#fff;border-radius:16px;overflow:hidden}
+.product{display:flex;gap:12px;padding:12px}.product+.product{border-top:1px solid #e6ebf1}
+.goods .photo{flex:none;width:76px;height:76px;border-radius:10px;background:#f1f5f8}
+.goods.one .product{flex-direction:column}.goods.one .photo{width:100%;height:170px}
+.about{flex:1;min-width:0}.name{overflow-wrap:anywhere}.price{font-weight:700;font-variant-numeric:tabular-nums}.stock{font-size:13px;color:#56627a}
+.about .action{width:auto;min-height:44px;margin:8px 0 0;padding:7px 16px}
+.bubble.done{align-self:stretch;max-width:none;display:grid;grid-template-columns:20px 1fr;gap:2px 10px;background:#fff;border:1.5px solid var(--accent)}
+.done svg{grid-row:span 9;color:var(--accent-text);margin-top:1px}.done time{grid-column:2;float:none;margin:0}
+.tail{display:flex;flex-direction:column;align-items:center;gap:8px;padding-top:6px}.tail .row{margin:0}.tail .plain{min-width:64px;min-height:44px;background:#fff;border:1px solid #8a96ab}.tail .starter{min-height:44px;border-radius:14px}
+.sheet{flex:0 1 auto;min-height:0;overflow-y:auto;display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;padding:14px 16px max(14px,env(safe-area-inset-bottom));border-top:1px solid #dde4ec;background:#fff}
+.sheet>*{grid-column:1/-1}.sheet .qty{grid-column:1}.sheet .total{grid-column:2;align-self:end;padding-bottom:11px;font-weight:700;font-variant-numeric:tabular-nums}
+.sheet h3{font-weight:700;line-height:1.3;overflow-wrap:anywhere}.sheet .row{margin:0}.sheet .solid,.sheet .plain{min-height:44px}.solid:disabled{opacity:.55;cursor:default}
+.field label{display:block;margin-bottom:3px;font-size:13px;color:#56627a}
+.field input,.field textarea{display:block;width:100%;min-height:44px;padding:9px 12px;border:1px solid #8a96ab;border-radius:12px;background:#fff;color:${INK};font-size:16px;line-height:22px;resize:none}
+.field [aria-invalid]{border-color:#b3261e}.error{font-size:14px;color:#b3261e}.error:empty{display:none}
 .typing{display:flex;gap:5px;padding:4px 18px 12px;background:#f1f5f8}
 .typing i{width:7px;height:7px;border-radius:50%;background:#7a879e;animation:dot 1.2s infinite}.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
 .down{position:absolute;right:14px;bottom:12px;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:#fff;box-shadow:0 2px 10px rgba(20,33,61,.25)}
