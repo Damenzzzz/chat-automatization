@@ -139,6 +139,7 @@ async def test_public_config_is_limited_and_cors_checked(client: AsyncClient, ke
         "invite_delay",
         "language",
         "online",
+        "service",
         "texts",
     }
     denied = await client.get(f"/widget/{key}/config", headers={"Origin": "https://evil.kz"})
