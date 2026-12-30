@@ -171,7 +171,14 @@ async def _count(engine: AsyncEngine, sql: str, **params: Any) -> int:
 
 async def test_services_are_listed_with_defaults(client: AsyncClient, owner: uuid.UUID) -> None:
     services = {item["kind"]: item for item in (await client.get("/automations")).json()}
-    assert set(services) == {"digest", "stock", "followup", "lead_reminders", "tenders"}
+    assert set(services) == {
+        "digest",
+        "stock",
+        "followup",
+        "lead_reminders",
+        "tenders",
+        "self_check",
+    }
     enabled = [kind for kind, item in services.items() if item["enabled"]]
     assert enabled == ["lead_reminders", "tenders"]
     assert services["digest"]["settings"]["hour"] == 9
@@ -241,7 +248,8 @@ async def test_digest_preview_run_and_history(
     )
     assert "Диалогов" not in short.json()["text"]
     assert told == []
-    assert await _count(owner_engine, "SELECT count(*) FROM notifications") == 0
+    notes = "SELECT count(*) FROM notifications WHERE tenant_id = :t"
+    assert await _count(owner_engine, notes, t=owner) == 0
 
     off = await client.post("/automations/digest/run")
     assert (off.status_code, off.json()["detail"]) == (409, "automation_disabled")
