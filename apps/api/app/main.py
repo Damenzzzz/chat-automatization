@@ -3,6 +3,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
+from app.core.body_limit import BodyLimitMiddleware
 from app.core.config import get_settings
 from app.core.crypto import CryptoError
 from app.core.logging import configure_logging
@@ -62,6 +63,7 @@ def create_app() -> FastAPI:
         redoc_url=None,
         openapi_url="/openapi.json" if docs else None,
     )
+    app.add_middleware(BodyLimitMiddleware)
 
     @app.get("/health", tags=["system"])
     async def health() -> dict[str, str]:
