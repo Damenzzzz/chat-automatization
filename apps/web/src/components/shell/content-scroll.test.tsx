@@ -53,8 +53,10 @@ describe("useContentScroll", () => {
     rerender(<Shell />);
     expect(box.scrollTop).toBe(0);
 
+    const back = { key: "b", url: "http://localhost/leads?id=l1" };
+    navigation.currentEntry = back;
+    navigation.dispatchEvent(Object.assign(new Event("currententrychange"), { from: { ...back } }));
     path = "/leads";
-    navigation.currentEntry = { key: "b", url: "http://localhost/leads?id=l1" };
     rerender(<Shell />);
     expect(box.scrollTop).toBe(700);
   });

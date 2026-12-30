@@ -62,8 +62,10 @@ export function useContentScroll(): RefObject<HTMLDivElement | null> {
       "currententrychange",
       (event) => {
         const now = navigation.currentEntry;
-        const from = pathOf((event as Event & { from?: Entry }).from);
-        if (!entry.current || !now?.key || !from || from !== pathOf(now)) return;
+        const { from } = event as Event & { from?: Entry };
+        // При «Назад» Next переписывает запись раньше, чем покажет её страницу: это не наш случай.
+        if (!entry.current || from?.key !== entry.current) return;
+        if (!now?.key || !pathOf(now) || pathOf(from) !== pathOf(now)) return;
         entry.current = now.key;
         places.current.set(now.key, element.scrollTop);
       },
