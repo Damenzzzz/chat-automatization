@@ -8,11 +8,19 @@ import { cn } from "@/lib/utils";
 import { Button } from "./button";
 
 const LEAVE = "Изменения не сохранены. Уйти со страницы?";
+const unsaved = new Set<object>();
+
+/** Для переходов не по ссылке: `false` — человек решил остаться с правками. */
+export function confirmLeave(): boolean {
+  return unsaved.size === 0 || window.confirm(LEAVE);
+}
 
 /** Не даёт потерять правки: спрашивает при закрытии вкладки и при переходе по ссылке. */
 export function useUnsavedGuard(dirty: boolean) {
   useEffect(() => {
     if (!dirty) return;
+    const mark = {};
+    unsaved.add(mark);
     const beforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
     const onClick = (event: MouseEvent) => {
       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey) return;
@@ -26,6 +34,7 @@ export function useUnsavedGuard(dirty: boolean) {
     window.addEventListener("beforeunload", beforeUnload);
     document.addEventListener("click", onClick, true);
     return () => {
+      unsaved.delete(mark);
       window.removeEventListener("beforeunload", beforeUnload);
       document.removeEventListener("click", onClick, true);
     };
@@ -70,6 +79,7 @@ export function FormFooter({
     <div
       ref={root}
       data-form-footer=""
+      data-dirty={dirty || undefined}
       className={cn(
         "flex flex-wrap items-center gap-x-3 gap-y-2",
         dirty &&

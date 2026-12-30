@@ -1,8 +1,9 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SWRConfig } from "swr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { FormFooter } from "@/components/ui/form-footer";
 import { api } from "@/lib/api/client";
 
 import { CommandPalette } from "./command-palette";
@@ -94,5 +95,49 @@ describe("CommandPalette", () => {
     await user.type(screen.getByRole("combobox", { name: "Что найти" }), "пи");
     await user.click(await screen.findByRole("option", { name: /Заявка № ab12cd34/ }));
     expect(push).toHaveBeenCalledWith("/leads?id=l1");
+  });
+
+  function open() {
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <CommandPalette />
+      </SWRConfig>,
+    );
+    fireEvent.keyDown(window, { key: "л", code: "KeyK", metaKey: true });
+    return screen.getByRole("combobox", { name: "Что найти" });
+  }
+
+  it("открывается и в русской раскладке", () => {
+    open();
+    expect(screen.getByRole("dialog", { name: "Поиск по кабинету" })).toBeVisible();
+  });
+
+  it("на быстрый Enter открывает набранный раздел, а не первый в меню", async () => {
+    const user = userEvent.setup();
+    await user.type(open(), "настройки{Enter}");
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith("/settings");
+  });
+
+  it("на быстрый Enter дожидается товара и открывает его", async () => {
+    const user = userEvent.setup();
+    await user.type(open(), "пион{Enter}");
+    expect(push).not.toHaveBeenCalled();
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/products?id=p1"));
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+
+  it("не уходит со страницы с правками без согласия", async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(
+      <form>
+        <FormFooter dirty busy={false} />
+      </form>,
+    );
+    await user.type(open(), "настройки{Enter}");
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(push).not.toHaveBeenCalled();
+    confirm.mockRestore();
   });
 });
