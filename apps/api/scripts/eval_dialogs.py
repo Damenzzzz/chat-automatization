@@ -256,6 +256,7 @@ async def main() -> None:
     parser.add_argument("--label", default="замер", help="имя прогона в отчёте и в имени файла")
     parser.add_argument("--out", type=Path, default=ROOT / "eval" / "results" / "dialogs")
     parser.add_argument("--date", default=dt.date.today().isoformat())
+    parser.add_argument("--set", default="dialogs", help="набор: dialogs или extra")
     parser.add_argument("--only", nargs="*", help="id диалогов или их начало")
     parser.add_argument("--seed", action="store_true", help="пересоздать каталоги магазинов")
     parser.add_argument("--max-calls", type=int, help="остановиться на этом числе обращений")
@@ -273,7 +274,7 @@ async def main() -> None:
         raise SystemExit("нужен GEMINI_API_KEY: замер идёт на настоящей модели")
     backends = await ml_backends()
     shops = json.loads((DIALOGS / "shops.json").read_text(encoding="utf-8"))
-    dialogs = json.loads((DIALOGS / "dialogs.json").read_text(encoding="utf-8"))
+    dialogs = json.loads((DIALOGS / f"{args.set}.json").read_text(encoding="utf-8"))
     if args.only:
         dialogs = [d for d in dialogs if any(d["id"].startswith(p) for p in args.only)]
     for shop in shops:
