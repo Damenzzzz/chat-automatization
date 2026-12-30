@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SWRConfig } from "swr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -330,5 +330,21 @@ describe("ProductsView", () => {
     });
     renderProducts();
     expect(await screen.findByText("Такого товара нет")).toBeInTheDocument();
+  });
+
+  it("ссылка на загрузку файла срабатывает и во второй раз", async () => {
+    const user = userEvent.setup();
+    getMock.mockResolvedValue(catalog([product]));
+    renderProducts();
+    await screen.findByText("Раушан гүлі");
+
+    act(() => nav.set("import=1"));
+    expect(await screen.findByText("Файл Excel или CSV")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Скрыть загрузку" }));
+    expect(screen.queryByText("Файл Excel или CSV")).toBeNull();
+    expect(nav.search).toBe("");
+
+    act(() => nav.set("import=1"));
+    expect(await screen.findByText("Файл Excel или CSV")).toBeInTheDocument();
   });
 });
