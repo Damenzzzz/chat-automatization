@@ -8,6 +8,8 @@ import {
   SendHorizontal,
   ShoppingBag,
   Sparkles,
+  ThumbsDown,
+  ThumbsUp,
   TriangleAlert,
 } from "lucide-react";
 import Link from "next/link";
@@ -388,6 +390,22 @@ function VisitsPanel({ detail }: { detail: Detail }) {
   );
 }
 
+function RatingPanel({ detail }: { detail: Detail }) {
+  if (detail.helpful === null || !detail.rated_at) return null;
+  const Icon = detail.helpful ? ThumbsUp : ThumbsDown;
+  return (
+    <div className="flex items-start gap-2 text-sm">
+      <Icon className="mt-0.5 size-4 shrink-0" aria-hidden />
+      <p>
+        <span className="font-medium">
+          {detail.helpful ? "Покупатель: ответ помог" : "Покупатель: ответ не помог"}
+        </span>
+        <span className="block text-xs text-steel tnum">{fullDate(detail.rated_at)}</span>
+      </p>
+    </div>
+  );
+}
+
 export function Thread({ id }: { id: string }) {
   const { mutate: mutateGlobal } = useSWRConfig();
   const key = `/conversations/${id}`;
@@ -566,6 +584,7 @@ export function Thread({ id }: { id: string }) {
               customer={data.customer}
               onSaved={() => void mutate()}
             />
+            <RatingPanel detail={data} />
             <LeadsPanel detail={data} />
             <VisitsPanel detail={data} />
           </div>
@@ -584,6 +603,7 @@ export function Thread({ id }: { id: string }) {
         className="hidden w-72 shrink-0 flex-col gap-6 overflow-y-auto border-l border-line bg-paper p-5 xl:flex 2xl:w-80"
       >
         <CustomerCard conversationId={id} customer={data.customer} onSaved={() => void mutate()} />
+        <RatingPanel detail={data} />
         {lead && (
           <div>
             <h2 className="mb-3 text-lg">{data.leads.length > 1 ? "Заявки" : "Заявка"}</h2>

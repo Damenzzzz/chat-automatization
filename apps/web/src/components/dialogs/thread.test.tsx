@@ -55,6 +55,8 @@ const DETAIL = {
   assignee_id: null,
   assignee_name: null,
   tags: [],
+  helpful: null as boolean | null,
+  rated_at: null as string | null,
   messages: [],
   leads: [LEAD],
   appointments: [
@@ -121,6 +123,36 @@ describe("Thread", () => {
       "href",
       "/customers?id=cust-1",
     );
+  });
+
+  it.each([
+    [true, "Покупатель: ответ помог"],
+    [false, "Покупатель: ответ не помог"],
+  ])("показывает оценку покупателя: %s", async (helpful, text) => {
+    vi.mocked(api.GET).mockImplementation(((path: string) =>
+      Promise.resolve({
+        data:
+          path === "/conversations/{conversation_id}"
+            ? { ...DETAIL, helpful, rated_at: "2026-12-20T11:00:00Z" }
+            : [],
+        response: new Response(null, { status: 200 }),
+      })) as never);
+    renderThread();
+
+    const aside = await screen.findByRole("complementary", { name: "Покупатель" });
+    expect(within(aside).getByText(text)).toBeInTheDocument();
+  });
+
+  it("не пишет об оценке, если её не было", async () => {
+    vi.mocked(api.GET).mockImplementation(((path: string) =>
+      Promise.resolve({
+        data: path === "/conversations/{conversation_id}" ? DETAIL : [],
+        response: new Response(null, { status: 200 }),
+      })) as never);
+    renderThread();
+
+    await screen.findByRole("complementary", { name: "Покупатель" });
+    expect(screen.queryByText(/ответ (не )?помог/)).not.toBeInTheDocument();
   });
 
   it("говорит, что диалога нет, если ссылка устарела", async () => {
