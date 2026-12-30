@@ -28,11 +28,18 @@ function remaining(value: unknown, max: number | undefined): number | null {
   return Math.max(0, max - value.length);
 }
 
+/** Ставит курсор, когда поле появилось и разблокировано: после сохранения это бывает не в первом кадре. */
+export function focusWhenReady(find: () => HTMLElement | null | undefined, frames = 30) {
+  requestAnimationFrame(() => {
+    const target = find();
+    if (target && !target.matches(":disabled")) target.focus();
+    else if (frames > 1) focusWhenReady(find, frames - 1);
+  });
+}
+
 /** После неудачной проверки ставит курсор в первое поле с ошибкой. */
 export function focusFirstError(form: HTMLFormElement) {
-  requestAnimationFrame(() => {
-    form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-  });
+  focusWhenReady(() => form.querySelector<HTMLElement>('[aria-invalid="true"]'));
 }
 
 function Frame({
