@@ -99,7 +99,7 @@ export function CustomerTimeline({ customerId }: { customerId: string }) {
   const [moreError, setMoreError] = useState<unknown>(null);
 
   if (isLoading && !data) return <Loading label="Загружаем историю" />;
-  if (error) return <LoadError error={error} retry={() => void mutate()} />;
+  if (error && !data) return <LoadError error={error} retry={() => void mutate()} />;
   if (!data) return null;
   if (data.items.length === 0) {
     return (

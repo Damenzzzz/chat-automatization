@@ -164,7 +164,7 @@ export function UnansweredQuestions({
   const [all, setAll] = useState(false);
 
   if (isLoading) return <Loading label="Ищем вопросы без ответа" />;
-  if (error || !data) return <LoadError error={error} retry={() => void mutate()} />;
+  if (!data) return <LoadError error={error} retry={() => void mutate()} />;
 
   const groups = data.groups;
   const asked = groups.reduce((sum, group) => sum + group.count, 0);

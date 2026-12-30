@@ -22,6 +22,7 @@ import { RulesForm, StaffSection } from "@/components/schedule/settings";
 import { useSession } from "@/components/shell/session";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { control } from "@/components/ui/field";
+import { confirmLeave } from "@/components/ui/form-footer";
 import { MissingRecord } from "@/components/ui/missing-record";
 import { Notice } from "@/components/ui/notice";
 import { Empty, LoadError, Loading, Page, PageHeader } from "@/components/ui/page";
@@ -35,6 +36,13 @@ function localToday(): string {
   const month = String(now.getMonth() + 1).padStart(2, "0");
   const day = String(now.getDate()).padStart(2, "0");
   return `${now.getFullYear()}-${month}-${day}`;
+}
+
+/** День из адреса; опечатка в ссылке открывает сегодняшний. */
+function readDay(value: string | null, today: string): string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return today;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value) ? value : today;
 }
 
 function Tabs({ tab, onChange }: { tab: string; onChange: (next: string) => void }) {
@@ -69,7 +77,7 @@ export function ScheduleView() {
   const tab = params.get("tab") === "settings" ? "settings" : "calendar";
   const mode = params.get("view") === "week" ? "week" : "day";
   const today = localToday();
-  const day = params.get("day") || today;
+  const day = readDay(params.get("day"), today);
   const days = mode === "week" ? weekOf(day) : [day];
   const first = days[0];
   const last = days[days.length - 1];
@@ -185,7 +193,7 @@ export function ScheduleView() {
   let body;
   if (staff.isLoading || rules.isLoading) {
     body = <Loading />;
-  } else if (staff.error || rules.error) {
+  } else if (!staff.data || !rules.data) {
     body = (
       <LoadError
         error={staff.error ?? rules.error}
@@ -198,13 +206,11 @@ export function ScheduleView() {
   } else if (tab === "settings") {
     body = (
       <>
-        {rules.data && (
-          <RulesForm
-            rules={rules.data}
-            editable={isOwner}
-            onSaved={(next) => void rules.mutate(next, { revalidate: false })}
-          />
-        )}
+        <RulesForm
+          rules={rules.data}
+          editable={isOwner}
+          onSaved={(next) => void rules.mutate(next, { revalidate: false })}
+        />
         <StaffSection
           staff={people}
           products={catalog}
@@ -228,7 +234,7 @@ export function ScheduleView() {
   } else {
     body = (
       <>
-        {rules.data && !rules.data.enabled && (
+        {!rules.data.enabled && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[20px] bg-sun-soft px-5 py-4">
             <p className="max-w-xl text-sm">
               <span className="block font-semibold">Бот пока не записывает сам</span>
@@ -350,7 +356,7 @@ export function ScheduleView() {
           <div className="min-w-0">
             {appointments.isLoading ? (
               <Loading label="Загружаем записи" />
-            ) : appointments.error ? (
+            ) : !appointments.data ? (
               <LoadError error={appointments.error} retry={() => void appointments.mutate()} />
             ) : mode === "week" ? (
               <WeekView
@@ -441,7 +447,10 @@ export function ScheduleView() {
       >
         Бот видит свободное время мастеров и записывает клиентов сам.
       </PageHeader>
-      <Tabs tab={tab} onChange={(next) => go({ tab: next === "settings" ? "settings" : null })} />
+      <Tabs
+        tab={tab}
+        onChange={(next) => confirmLeave() && go({ tab: next === "settings" ? "settings" : null })}
+      />
       {body}
     </Page>
   );

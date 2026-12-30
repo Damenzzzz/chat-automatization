@@ -31,7 +31,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         shop: shop.data,
         isOwner: meData?.role === "owner" || meData?.role === "admin",
         isAdmin: meData?.role === "admin",
-        error: me.error ?? shop.error,
+        // Сбой фонового обновления не убирает экран: на нём может быть недописанная форма.
+        error: (me.data ? undefined : me.error) ?? (shop.data ? undefined : shop.error),
         retry: () => {
           void me.mutate();
           void shop.mutate();

@@ -4,6 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 import useSWR from "swr";
 
+import { CLOSE, confirmLeave } from "@/components/ui/form-footer";
 import { Empty, LoadError, Loading } from "@/components/ui/page";
 import { api } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
@@ -42,6 +43,7 @@ export function ServicesTab() {
   const opened = params.get("service");
 
   function open(kind: string, next: boolean) {
+    if (!confirmLeave(CLOSE)) return;
     const query = withParam(params.toString(), "service", next ? kind : null);
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   }

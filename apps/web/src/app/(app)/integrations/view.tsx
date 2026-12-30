@@ -271,7 +271,7 @@ function WebhookSettings({ readOnly }: { readOnly: boolean }) {
           ваш адрес. Так заявки сами попадают в amoCRM, Bitrix24 или Google Таблицу через
           сервис-посредник, например Make, — переносить их руками не нужно.
         </p>
-        {configRequest.error ? (
+        {configRequest.error && configRequest.data === undefined ? (
           <LoadError error={configRequest.error} retry={() => void configRequest.mutate()} />
         ) : !configRequest.data ? (
           <Loading />

@@ -52,7 +52,7 @@ function Versions() {
   }
 
   if (isLoading && !data) return <Loading />;
-  if (error) return <LoadError error={error} retry={() => void mutate()} />;
+  if (error && !data) return <LoadError error={error} retry={() => void mutate()} />;
   if (!data?.length)
     return <p className="text-sm text-steel">Версии появятся после первого сохранения.</p>;
   return (

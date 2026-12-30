@@ -37,6 +37,40 @@ function renderMarketing() {
   );
 }
 
+const CAMPAIGN = {
+  id: "cmp-2",
+  name: "Новинки декабря",
+  body: "Здравствуйте, {имя}! У нас новинки.",
+  lang: "ru",
+  audience_filter: {
+    tags: ["VIP"],
+    channels: ["telegram"],
+    last_contact_min_days: null,
+    last_contact_max_days: 30,
+    has_leads: null,
+  },
+  status: "sending",
+  scheduled_at: null,
+  sent_at: "2026-12-22T08:00:00Z",
+  created_at: "2026-12-22T07:55:00Z",
+  updated_at: "2026-12-22T08:00:00Z",
+  quiet_hours_now: false,
+  next_allowed_at: null,
+  stats: {
+    total: 10,
+    pending: 2,
+    sending: 0,
+    sent: 6,
+    failed: 1,
+    skipped: 1,
+    skip_reasons: { opt_out: 1 },
+    replied_3d: 3,
+    leads_3d: 2,
+    leads_3d_total_kzt: 64000,
+    opted_out: 1,
+  },
+};
+
 describe("MarketingView", () => {
   const getMock = vi.mocked(api.GET);
   const postMock = vi.mocked(api.POST);
@@ -200,46 +234,12 @@ describe("MarketingView", () => {
   it("показывает итоги кампании с честной подписью и позволяет остановить", async () => {
     const user = userEvent.setup();
     currentSearch = "id=cmp-2";
-    const detail = {
-      id: "cmp-2",
-      name: "Новинки декабря",
-      body: "Здравствуйте, {имя}! У нас новинки.",
-      lang: "ru",
-      audience_filter: {
-        tags: ["VIP"],
-        channels: ["telegram"],
-        last_contact_min_days: null,
-        last_contact_max_days: 30,
-        has_leads: null,
-      },
-      status: "sending",
-      scheduled_at: null,
-      sent_at: "2026-12-22T08:00:00Z",
-      created_at: "2026-12-22T07:55:00Z",
-      updated_at: "2026-12-22T08:00:00Z",
-      quiet_hours_now: false,
-      next_allowed_at: null,
-      stats: {
-        total: 10,
-        pending: 2,
-        sending: 0,
-        sent: 6,
-        failed: 1,
-        skipped: 1,
-        skip_reasons: { opt_out: 1 },
-        replied_3d: 3,
-        leads_3d: 2,
-        leads_3d_total_kzt: 64000,
-        opted_out: 1,
-      },
-    };
-
     getMock.mockResolvedValue({
-      data: detail,
+      data: CAMPAIGN,
       response: new Response(null, { status: 200 }),
     } as never);
     postMock.mockResolvedValue({
-      data: { ...detail, status: "cancelled" },
+      data: { ...CAMPAIGN, status: "cancelled" },
       response: new Response(null, { status: 200 }),
     } as never);
 
@@ -364,5 +364,61 @@ describe("MarketingView", () => {
     expect(await screen.findByText("Такой рассылки нет")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Все рассылки" }));
     expect(pushMock).toHaveBeenCalledWith("/marketing");
+  });
+
+  it("«Назад» из правки рассылки возвращает к ней, а не оставляет в мастере", async () => {
+    const user = userEvent.setup();
+    const cache = new Map();
+    const view = () => (
+      <SWRConfig value={{ provider: () => cache, shouldRetryOnError: false }}>
+        <MarketingView />
+      </SWRConfig>
+    );
+    getMock.mockImplementation(
+      (path) =>
+        Promise.resolve({
+          data: path === "/campaigns/{campaign_id}" ? { ...CAMPAIGN, status: "draft" } : [],
+          response: new Response(null, { status: 200 }),
+        }) as never,
+    );
+    currentSearch = "id=cmp-2";
+    const { rerender } = render(view());
+    await user.click(await screen.findByRole("button", { name: "Изменить и отправить" }));
+    expect(pushMock).toHaveBeenCalledWith("/marketing?mode=new");
+    currentSearch = "mode=new";
+    rerender(view());
+    expect(screen.getByDisplayValue("Новинки декабря")).toBeInTheDocument();
+
+    currentSearch = "id=cmp-2";
+    rerender(view());
+    expect(await screen.findByRole("button", { name: "Изменить и отправить" })).toBeInTheDocument();
+    expect(screen.queryByDisplayValue("Новинки декабря")).toBeNull();
+  });
+
+  it("с набранной рассылкой переспрашивает перед уходом", async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    getMock.mockResolvedValue({
+      data: [],
+      response: new Response(null, { status: 200 }),
+    } as never);
+    currentSearch = "mode=new";
+    renderMarketing();
+    const follow = vi.fn((event: MouseEvent) => event.preventDefault());
+    const link = document.body.appendChild(document.createElement("a"));
+    link.href = "/leads";
+    link.addEventListener("click", follow);
+
+    await user.click(link);
+    expect(follow).toHaveBeenCalledTimes(1);
+    await user.type(screen.getAllByRole("textbox")[0], "Скидка");
+    await user.click(link);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(follow).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "Все рассылки" }));
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(pushMock).not.toHaveBeenCalled();
+    link.remove();
+    confirm.mockRestore();
   });
 });

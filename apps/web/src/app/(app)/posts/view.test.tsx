@@ -177,4 +177,69 @@ describe("PostsView", () => {
     expect(await screen.findByText("Такого поста нет")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "К плану" })).toBeInTheDocument();
   });
+
+  describe("с набранным текстом", () => {
+    let calls: string[];
+
+    async function openEdited(status: string) {
+      const user = userEvent.setup();
+      let current = post({ status });
+      calls = [];
+      const answer = (name: string, changes: object) => {
+        calls.push(name);
+        current = { ...current, ...changes, updated_at: `2026-12-22T09:00:0${calls.length}Z` };
+        return ok(current);
+      };
+      getMock.mockImplementation((path) => {
+        if (path === "/posts/settings") return ok(settings);
+        if (path === "/posts/{post_id}") return ok(current);
+        return ok({ items: [current] });
+      });
+      vi.mocked(api.PATCH).mockImplementation(((_: string, { body }: { body: { body: string } }) =>
+        answer("save", {
+          body: body.body,
+          status: current.status === "scheduled" ? "draft" : current.status,
+        })) as never);
+      postMock.mockImplementation(((path: string) =>
+        path.endsWith("/cancel")
+          ? answer("cancel", { status: "cancelled" })
+          : answer("card", { image_source: "card" })) as never);
+      currentSearch = "id=post-1";
+      renderPosts();
+      const text = await screen.findByLabelText("Текст поста");
+      await user.clear(text);
+      await user.type(text, "Новый текст");
+      return user;
+    }
+
+    it("выбор картинки сначала сохраняет текст", async () => {
+      const user = await openEdited("draft");
+      await user.click(screen.getByRole("button", { name: /карточк/i }));
+      expect(calls).toEqual(["save", "card"]);
+      expect(await screen.findByLabelText("Текст поста")).toHaveValue("Новый текст");
+    });
+
+    it("снятие с публикации не теряет текст", async () => {
+      const user = await openEdited("scheduled");
+      await user.click(screen.getByRole("button", { name: "Снять с публикации" }));
+      expect(calls).toEqual(["cancel", "save"]);
+      expect(await screen.findByText("Публикация отменена.")).toBeInTheDocument();
+      expect(screen.getByLabelText("Текст поста")).toHaveValue("Новый текст");
+    });
+
+    it("после правки запланированного поста говорит, что он снят с расписания", async () => {
+      const user = await openEdited("scheduled");
+      await user.click(screen.getByRole("button", { name: "Сохранить" }));
+      expect(await screen.findByText(/снят с расписания/)).toBeInTheDocument();
+    });
+
+    it("«К плану» переспрашивает", async () => {
+      const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+      const user = await openEdited("draft");
+      await user.click(screen.getByRole("button", { name: "К плану" }));
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(pushMock).not.toHaveBeenCalled();
+      confirm.mockRestore();
+    });
+  });
 });

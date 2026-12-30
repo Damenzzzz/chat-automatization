@@ -20,7 +20,7 @@ export function RunHistory({ kind }: { kind: Kind }) {
   const { data, error, mutate } = useSWR(runsKey(kind), () =>
     unwrap(api.GET("/automations/{kind}/runs", { params: { path: { kind } } })),
   );
-  if (error) return <LoadError error={error} retry={() => void mutate()} />;
+  if (error && !data) return <LoadError error={error} retry={() => void mutate()} />;
   if (!data) return <Loading label="Загружаем историю…" />;
   if (!data.length)
     return (

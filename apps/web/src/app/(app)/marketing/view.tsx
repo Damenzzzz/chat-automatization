@@ -11,6 +11,7 @@ import { CampaignWizard } from "@/components/marketing/campaign-wizard";
 import { TemplatesPanel } from "@/components/marketing/templates-panel";
 import { useSession } from "@/components/shell/session";
 import { Button } from "@/components/ui/button";
+import { confirmLeave } from "@/components/ui/form-footer";
 import { LoadError, Loading, Page, PageHeader } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
@@ -34,7 +35,7 @@ export function MarketingView() {
   const [editing, setEditing] = useState<Schemas["CampaignDetail"] | null>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
-  const isWizard = tab === "campaigns" && isOwner && (mode === "new" || editing !== null);
+  const isWizard = tab === "campaigns" && isOwner && mode === "new";
   const showTabs = !selectedId && !isWizard;
 
   const { data, error, isLoading, mutate } = useSWR(
@@ -137,7 +138,7 @@ export function MarketingView() {
         <CampaignWizard
           key={editing?.id ?? "new"}
           initial={editing}
-          onCancel={openList}
+          onCancel={() => confirmLeave() && openList()}
           onDone={openDetail}
         />
       ) : selectedId ? (

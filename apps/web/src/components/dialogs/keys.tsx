@@ -11,7 +11,10 @@ export function isTyping(target: EventTarget | null): boolean {
 export function plainKey(event: KeyboardEvent): string | null {
   if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return null;
   if (isTyping(event.target)) return null;
-  return event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  if (event.key.length !== 1) return event.key;
+  // В русской и казахской раскладке буква другая, а клавиша та же.
+  const latin = /^Key([A-Z])$/.exec(event.code)?.[1];
+  return (/[^\x00-\x7f]/.test(event.key) && latin ? latin : event.key).toLowerCase();
 }
 
 export function Kbd({ children }: { children: ReactNode }) {

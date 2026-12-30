@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, ChevronLeft, Download, ImageUp, Send, Sparkles, Trash2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import useSWR from "swr";
 
 import { usePostSettings } from "@/components/posts/channel-panel";
@@ -21,6 +21,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { CopyButton } from "@/components/ui/copy";
 import { SelectField, TextArea, TextField } from "@/components/ui/field";
+import { confirmLeave, useUnsavedGuard } from "@/components/ui/form-footer";
 import { Modal } from "@/components/ui/modal";
 import { Notice } from "@/components/ui/notice";
 import { FormError, LoadError, Loading } from "@/components/ui/page";
@@ -65,14 +66,18 @@ export function PostEditor({
   onChanged: () => void;
 }) {
   const [notice, setNotice] = useState<string | null>(null);
-  const { data, error, isLoading, mutate } = useSWR(`/posts/${postId}`, () =>
-    unwrap(api.GET("/posts/{post_id}", { params: { path: { post_id: postId } } })),
+  /** Пока в форме есть правки, свежая версия с сервера их не затирает. */
+  const editingRef = useRef(false);
+  const { data, error, isLoading, mutate } = useSWR(
+    `/posts/${postId}`,
+    () => unwrap(api.GET("/posts/{post_id}", { params: { path: { post_id: postId } } })),
+    { isPaused: () => editingRef.current },
   );
 
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <Button variant="ghost" className="-ml-3" onClick={onBack}>
+        <Button variant="ghost" className="-ml-3" onClick={() => confirmLeave() && onBack()}>
           <ChevronLeft aria-hidden />К плану
         </Button>
       </div>
@@ -87,6 +92,7 @@ export function PostEditor({
       {data && (
         <EditorBody
           key={data.updated_at}
+          editingRef={editingRef}
           post={data}
           isOwner={isOwner}
           notice={notice}
@@ -107,6 +113,7 @@ export function PostEditor({
 
 function EditorBody({
   post,
+  editingRef,
   isOwner,
   notice,
   setNotice,
@@ -114,6 +121,7 @@ function EditorBody({
   onDeleted,
 }: {
   post: Post;
+  editingRef: RefObject<boolean>;
   isOwner: boolean;
   notice: string | null;
   setNotice: (value: string | null) => void;
@@ -146,6 +154,13 @@ function EditorBody({
     lang !== post.lang ||
     when !== localInput(post.scheduled_at) ||
     platforms.join() !== (post.platforms.length ? post.platforms : ["telegram"]).join();
+  useUnsavedGuard(dirty && !busy);
+  useEffect(() => {
+    editingRef.current = dirty;
+    return () => {
+      editingRef.current = false;
+    };
+  }, [dirty, editingRef]);
   const src = imageSrc(post);
   const preview = fullText(body, parseHashtags(tags));
 
@@ -181,6 +196,23 @@ function EditorBody({
   }
 
   const path = { params: { path: { post_id: post.id } } };
+
+  // Любая правка запланированного поста возвращает его в черновики.
+  const savedNotice =
+    post.status === "scheduled"
+      ? "Правки сохранены, но пост снят с расписания. Запланируйте его снова."
+      : "Сохранено.";
+
+  /** Картинка возвращает пост целиком: набранный текст сохраняем раньше. */
+  function keeping(action: () => Promise<Post>) {
+    return async () => {
+      if (!dirty) return action();
+      await saveDraft();
+      const saved = await action();
+      setNotice(savedNotice);
+      return saved;
+    };
+  }
 
   function togglePlatform(id: string) {
     setPlatforms((current) =>
@@ -347,7 +379,7 @@ function EditorBody({
                   onChange={(event) => {
                     const file = event.target.files?.[0];
                     event.target.value = "";
-                    if (file) void run(() => uploadImage(post.id, file));
+                    if (file) void run(keeping(() => uploadImage(post.id, file)));
                   }}
                 />
                 <div className="flex flex-wrap gap-2">
@@ -357,12 +389,14 @@ function EditorBody({
                       variant="secondary"
                       disabled={busy}
                       onClick={() =>
-                        void run(() =>
-                          unwrap(
-                            api.POST("/posts/{post_id}/image/card", {
-                              ...path,
-                              body: { product_id: product.id },
-                            }),
+                        void run(
+                          keeping(() =>
+                            unwrap(
+                              api.POST("/posts/{post_id}/image/card", {
+                                ...path,
+                                body: { product_id: product.id },
+                              }),
+                            ),
                           ),
                         )
                       }
@@ -377,12 +411,14 @@ function EditorBody({
                         variant="secondary"
                         disabled={busy}
                         onClick={() =>
-                          void run(() =>
-                            unwrap(
-                              api.POST("/posts/{post_id}/image/product", {
-                                ...path,
-                                body: { product_id: product.id },
-                              }),
+                          void run(
+                            keeping(() =>
+                              unwrap(
+                                api.POST("/posts/{post_id}/image/product", {
+                                  ...path,
+                                  body: { product_id: product.id },
+                                }),
+                              ),
                             ),
                           )
                         }
@@ -404,7 +440,7 @@ function EditorBody({
                       variant="ghost"
                       disabled={busy}
                       onClick={() =>
-                        void run(() => unwrap(api.DELETE("/posts/{post_id}/image", path)))
+                        void run(keeping(() => unwrap(api.DELETE("/posts/{post_id}/image", path))))
                       }
                     >
                       Убрать картинку
@@ -496,7 +532,7 @@ function EditorBody({
                   <Button
                     variant="secondary"
                     disabled={busy || !dirty}
-                    onClick={() => void run(saveDraft, "Сохранено.")}
+                    onClick={() => void run(saveDraft, savedNotice)}
                   >
                     Сохранить
                   </Button>
@@ -515,10 +551,10 @@ function EditorBody({
                   variant="secondary"
                   disabled={busy}
                   onClick={() =>
-                    void run(
-                      () => unwrap(api.POST("/posts/{post_id}/cancel", path)),
-                      "Публикация отменена.",
-                    )
+                    void run(async () => {
+                      const cancelled = await unwrap(api.POST("/posts/{post_id}/cancel", path));
+                      return dirty ? saveDraft() : cancelled;
+                    }, "Публикация отменена.")
                   }
                 >
                   Снять с публикации

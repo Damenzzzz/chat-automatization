@@ -232,4 +232,65 @@ describe("ScheduleView", () => {
     renderSchedule();
     expect(await screen.findByRole("button", { name: "Попробовать снова" })).toBeInTheDocument();
   });
+
+  it("другое окно в сетке меняет время новой записи, а набранное про клиента остаётся", async () => {
+    const user = userEvent.setup();
+    serve([STAFF]);
+    renderSchedule();
+    const grid = await screen.findByRole("region", { name: /Расписание на Ср, 23\.12/ });
+    const slot = (time: string) =>
+      within(grid).getByRole("button", { name: `Записать к мастеру Айгуль на ${time}` });
+    await user.click(slot("14:00"));
+    const dialog = await screen.findByRole("dialog", { name: "Новая запись" });
+    await user.type(within(dialog).getByLabelText(/Имя/), "Алия");
+
+    await user.click(slot("16:00"));
+    expect(within(dialog).getByLabelText(/Имя/)).toHaveValue("Алия");
+    vi.mocked(api.POST).mockReturnValue(ok({ ...VISIT, id: "new" }));
+    await user.click(within(dialog).getByRole("button", { name: /Записать|Создать|Сохранить/ }));
+    expect(api.POST).toHaveBeenCalledWith("/booking/appointments", {
+      body: expect.objectContaining({ day: DAY, start: "16:00", customer_name: "Алия" }),
+    });
+  });
+
+  it("не закрывает новую запись с набранным без вопроса", async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    serve([STAFF]);
+    renderSchedule();
+    await user.click(
+      await screen.findByRole("button", { name: "Записать к мастеру Айгуль на 14:00" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Новая запись" });
+    await user.type(within(dialog).getByLabelText(/Имя/), "Алия");
+    await user.keyboard("{Escape}");
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(dialog).toBeInTheDocument();
+
+    confirm.mockReturnValue(true);
+    await user.click(within(dialog).getByRole("button", { name: "Закрыть" }));
+    expect(screen.queryByRole("dialog", { name: "Новая запись" })).toBeNull();
+    confirm.mockRestore();
+  });
+
+  it.each(["завтра", "2026-02-31"])("с днём «%s» в адресе открывает сегодня", async (day) => {
+    serve([STAFF]);
+    nav.reset(`day=${encodeURIComponent(day)}`);
+    renderSchedule();
+    expect(await screen.findByRole("region", { name: /Расписание на/ })).toBeInTheDocument();
+  });
+
+  it("с правками правил не переключает вкладку без вопроса", async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    serve([STAFF]);
+    nav.reset(`day=${DAY}&tab=settings`);
+    renderSchedule();
+    const [option] = await screen.findAllByRole("checkbox");
+    await user.click(option);
+    await user.click(screen.getByRole("button", { name: "Расписание" }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(nav.search).toContain("tab=settings");
+    confirm.mockRestore();
+  });
 });

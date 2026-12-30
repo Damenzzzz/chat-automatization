@@ -2,7 +2,7 @@
 
 import { Download, Search } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import useSWR, { useSWRConfig } from "swr";
 
 import { CHANNEL_NAMES, LEAD_STATUS } from "@/components/dialogs/labels";
@@ -19,6 +19,7 @@ import { Empty, FormError, LoadError, Loading, Page, PageHeader } from "@/compon
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { useRecordParam } from "@/lib/record-param";
+import { useSearchInput } from "@/lib/search-input";
 import { cn } from "@/lib/utils";
 
 type Channel = "whatsapp" | "instagram" | "telegram" | "web";
@@ -314,11 +315,7 @@ export function LeadsView() {
   const filters = readFilters(params);
   const query = toQuery(filters);
   const record = useRecordParam();
-  const [input, setInput] = useState(filters.q);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-
-  useEffect(() => () => clearTimeout(timer.current), []);
-
+  const [input, search] = useSearchInput(filters.q, (q) => go({ ...filters, q }, true));
   const { data, error, isLoading, mutate } = useSWR(
     `/leads?${query}`,
     () => unwrap(api.GET("/leads", { params: { query: apiQuery(filters) } })),
@@ -333,12 +330,6 @@ export function LeadsView() {
     const href = target ? `/leads?${target}` : "/leads";
     if (replace) router.replace(href);
     else router.push(href);
-  }
-
-  function search(value: string) {
-    setInput(value);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => go({ ...filters, q: value.trim() }, true), 300);
   }
 
   return (
@@ -460,7 +451,6 @@ export function LeadsView() {
           team={team}
           filtered={filtered}
           onReset={() => {
-            setInput("");
             go({ due: false, q: "" });
           }}
         />

@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
+import { useFieldGuard } from "@/components/ui/field-guard";
 import { cn } from "@/lib/utils";
 
 /**
@@ -25,10 +26,15 @@ export function SidePanel({
 }) {
   const titleId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  const closeRef = useRef(onClose);
+  const panel = useRef<HTMLElement>(null);
+  const { watch, mayClose } = useFieldGuard(panel);
+  const close = () => {
+    if (mayClose()) onClose();
+  };
+  const closeRef = useRef(close);
 
   useEffect(() => {
-    closeRef.current = onClose;
+    closeRef.current = close;
   });
 
   useEffect(() => {
@@ -49,9 +55,11 @@ export function SidePanel({
       <div
         aria-hidden
         className="fixed inset-0 z-40 bg-ink/40 lg:hidden"
-        onClick={() => !busy && onClose()}
+        onClick={() => !busy && close()}
       />
       <section
+        ref={panel}
+        {...watch}
         role="dialog"
         aria-modal={false}
         aria-labelledby={titleId}
@@ -76,7 +84,7 @@ export function SidePanel({
             className="w-11 shrink-0 px-0"
             aria-label="Закрыть"
             disabled={busy}
-            onClick={onClose}
+            onClick={close}
           >
             <X aria-hidden />
           </Button>

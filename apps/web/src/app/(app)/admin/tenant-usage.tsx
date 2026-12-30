@@ -78,7 +78,7 @@ export function TenantUsage({ tenantId }: { tenantId: string }) {
     ),
   );
 
-  if (error) return <LoadError error={error} retry={() => void mutate()} />;
+  if (error && !data) return <LoadError error={error} retry={() => void mutate()} />;
   if (!data) return <Loading label="Загружаем расход и маржу" />;
   if (!data.items.length) return <Empty title="За последние 30 дней ответов и списаний нет" />;
 

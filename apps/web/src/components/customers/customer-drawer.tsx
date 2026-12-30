@@ -15,6 +15,7 @@ import {
 } from "@/components/customers/customer-fields";
 import { Button } from "@/components/ui/button";
 import { TextField } from "@/components/ui/field";
+import { insideBox, useFieldGuard } from "@/components/ui/field-guard";
 import { MissingRecord } from "@/components/ui/missing-record";
 import { FormError, LoadError, Loading } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
@@ -115,7 +116,7 @@ function DrawerBody({ customerId, onClose }: { customerId: string; onClose: () =
     );
   }
   if (isLoading && !data) return <Loading />;
-  if (error) return <LoadError error={error} retry={() => void mutate()} />;
+  if (error && !data) return <LoadError error={error} retry={() => void mutate()} />;
   if (!data) return null;
 
   const title = data.name || data.phone || "Без имени";
@@ -235,6 +236,8 @@ export function CustomerDrawer({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const leaving = useRef(false);
+  const pressedInside = useRef(false);
+  const { watch, mayClose } = useFieldGuard(dialog);
   const titleId = useId();
 
   // Кабинет прячет ушедшую страницу (Activity), а не размонтирует её: окно закрываем сами,
@@ -257,8 +260,18 @@ export function CustomerDrawer({
         if (leaving.current || dialog.current?.open) return;
         onClose();
       }}
+      onCancel={(event) => {
+        if (event.target === event.currentTarget && !mayClose()) event.preventDefault();
+      }}
+      {...watch}
+      onPointerDown={(event) => {
+        pressedInside.current =
+          event.target !== event.currentTarget || insideBox(event.currentTarget, event);
+      }}
       onClick={(event) => {
-        if (event.target === dialog.current) dialog.current?.close();
+        const inside = pressedInside.current || insideBox(event.currentTarget, event);
+        pressedInside.current = false;
+        if (event.target === dialog.current && !inside && mayClose()) dialog.current?.close();
       }}
       className="m-0 ml-auto h-dvh max-h-none w-full max-w-md bg-paper p-0 text-ink backdrop:bg-ink/25"
     >
@@ -271,7 +284,9 @@ export function CustomerDrawer({
             variant="ghost"
             className="w-11 shrink-0 px-0"
             aria-label="Закрыть карточку"
-            onClick={() => dialog.current?.close()}
+            onClick={() => {
+              if (mayClose()) dialog.current?.close();
+            }}
           >
             <X aria-hidden />
           </Button>

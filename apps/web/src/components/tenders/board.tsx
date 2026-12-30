@@ -103,7 +103,7 @@ export function TenderBoard() {
   }
 
   if (isLoading) return <Loading />;
-  if (error) return <LoadError error={error} retry={() => void mutate()} />;
+  if (error && !data) return <LoadError error={error} retry={() => void mutate()} />;
   if (!data) return null;
 
   return (

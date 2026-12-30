@@ -291,7 +291,7 @@ export function ProfileForm({
     { revalidateOnFocus: false },
   );
   if (isLoading) return <Loading />;
-  if (error) return <LoadError error={error} retry={() => void mutate()} />;
+  if (error && data === undefined) return <LoadError error={error} retry={() => void mutate()} />;
   return (
     <ProfileFields
       profile={data ?? null}

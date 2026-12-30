@@ -140,7 +140,7 @@ function Team() {
   }
 
   if (isLoading) return <Loading />;
-  if (error || !data) return <LoadError error={error} retry={() => void mutate()} />;
+  if (!data) return <LoadError error={error} retry={() => void mutate()} />;
 
   return (
     <div className="flex max-w-2xl flex-col gap-5">

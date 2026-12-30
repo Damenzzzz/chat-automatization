@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useSWRConfig } from "swr";
 
 import { Button } from "@/components/ui/button";
+import { useUnsavedGuard } from "@/components/ui/form-footer";
 import { Notice } from "@/components/ui/notice";
 import { FormError } from "@/components/ui/page";
 import { useSession } from "@/components/shell/session";
@@ -62,6 +63,7 @@ export function ServicePanel({ item }: { item: Automation }) {
   const [done, setDone] = useState<string | null>(null);
   const path = { params: { path: { kind: item.kind } } };
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
+  useUnsavedGuard(dirty && busy === null);
 
   async function act(action: NonNullable<typeof busy>, work: () => Promise<void>) {
     setBusy(action);

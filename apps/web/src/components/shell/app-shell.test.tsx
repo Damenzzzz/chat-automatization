@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SWRConfig } from "swr";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -186,4 +186,37 @@ describe("AppShell", () => {
       expect(options.includes("Пополнить баланс")).toBe(current !== "manager");
     },
   );
+
+  it("сбой фонового обновления не убирает открытую страницу", async () => {
+    renderShell();
+    await screen.findAllByText("Мой магазин");
+    vi.mocked(api.GET).mockResolvedValue({
+      response: new Response(null, { status: 500 }),
+    } as never);
+
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 60_000 });
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    vi.useRealTimers();
+
+    expect(screen.getByText("Содержимое страницы")).toBeInTheDocument();
+    expect(screen.queryByText("Попробовать снова")).toBeNull();
+  });
+
+  it("говорит, если выйти не получилось, и даёт повторить", async () => {
+    const user = userEvent.setup();
+    const request = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.stubGlobal("fetch", request);
+    renderShell();
+    const [button] = await screen.findAllByRole("button", { name: "Выйти" });
+    await user.click(button);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Выйти не получилось");
+    request.mockResolvedValue(new Response(null, { status: 503 }));
+    await user.click(button);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(button).toBeEnabled();
+    vi.unstubAllGlobals();
+  });
 });
