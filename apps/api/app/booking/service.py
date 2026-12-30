@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import exists, false, func, or_, select, true
+from sqlalchemy import exists, false, func, or_, select, text, true
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -259,17 +259,29 @@ def overlap_error(exc: IntegrityError) -> bool:
     )
 
 
-async def insert_appointment(session: AsyncSession, appointment: Appointment) -> bool:
-    """Вставка в точке сохранения: пересечение у мастера запрещает сама база."""
+async def save_slot(session: AsyncSession, staff_id: uuid.UUID, write: Callable[[], None]) -> bool:
+    """Запись времени в точке сохранения: пересечение у мастера запрещает сама база.
+
+    Записи к одному мастеру идут по очереди: одновременные вставки на одно время иначе ждут
+    друг друга, и база обрывает одну из них.
+    """
     try:
         async with session.begin_nested():
-            session.add(appointment)
+            await session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                {"key": f"booking:{staff_id}"},
+            )
+            write()
             await session.flush()
     except IntegrityError as exc:
         if overlap_error(exc):
             return False
         raise
     return True
+
+
+async def insert_appointment(session: AsyncSession, appointment: Appointment) -> bool:
+    return await save_slot(session, appointment.staff_id, lambda: session.add(appointment))
 
 
 def within_rules(start: datetime, now: datetime, rules: Rules, zone: ZoneInfo) -> bool:
@@ -351,16 +363,14 @@ async def move(
         raise SlotTakenError
     if dry_run:
         return
-    try:
-        async with session.begin_nested():
-            appointment.staff_id, appointment.starts_at, appointment.ends_at = staff_id, start, end
-            appointment.reminded_day_at = appointment.reminded_soon_at = None
-            appointment.updated_at = datetime.now(UTC)
-            await session.flush()
-    except IntegrityError as exc:
-        if overlap_error(exc):
-            raise SlotTakenError from exc
-        raise
+
+    def write() -> None:
+        appointment.staff_id, appointment.starts_at, appointment.ends_at = staff_id, start, end
+        appointment.reminded_day_at = appointment.reminded_soon_at = None
+        appointment.updated_at = datetime.now(UTC)
+
+    if not await save_slot(session, staff_id, write):
+        raise SlotTakenError
 
 
 def local_label(moment: datetime, zone: ZoneInfo) -> str:
