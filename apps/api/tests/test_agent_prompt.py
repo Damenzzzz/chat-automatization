@@ -27,6 +27,11 @@ def test_system_prompt_uses_profile() -> None:
     assert "посторонние темы вежливо откажи" in prompt
 
 
+def test_greeting_question_is_only_for_plain_hello() -> None:
+    assert "вопрос из приветствия не задавай" in system_prompt(PROFILE)
+    assert "Приветствие" not in system_prompt(ShopProfile(name="Без приветствия"))
+
+
 def test_system_prompt_asks_for_total_and_own_answer() -> None:
     prompt = system_prompt(PROFILE)
     assert "посчитай итог сам: цена × количество" in prompt

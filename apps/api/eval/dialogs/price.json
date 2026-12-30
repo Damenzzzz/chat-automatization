@@ -1,0 +1,18 @@
+[
+ {"id": "price-cheaper-flowers", "shop": "flowers", "tags": ["дешевле", "контекст"], "turns": [
+  {"say": "Сколько стоит букет из 25 красных роз?", "expect": {"prices": [27000]}},
+  {"say": "а подешевле что-нибудь есть?", "expect": {"has": ["18 500|14 000|9 500|8 000"]}}]},
+ {"id": "price-cheaper-floor", "shop": "flowers", "tags": ["дешевле", "предел"], "turns": [
+  {"say": "Хризантемы белые почём?", "expect": {"prices": [8000]}},
+  {"say": "а букет ещё дешевле есть?", "expect": {"has": ["нет|дешевле|доступн"]}}]},
+ {"id": "price-cheaper-phone", "shop": "electronics", "tags": ["дешевле", "контекст"], "turns": [
+  {"say": "Samsung Galaxy A55 сколько стоит?", "expect": {"prices": [199990]}},
+  {"say": "а телефон подешевле?", "expect": {"prices": [119990]}}]},
+ {"id": "price-cheaper-kk", "shop": "electronics", "tags": ["казахский", "дешевле"], "turns": [
+  {"say": "Samsung Galaxy A55 бағасы қанша?", "expect": {"lang": "kk", "prices": [199990]}},
+  {"say": "Арзанырақ телефон бар ма?", "expect": {"lang": "kk", "prices": [119990]}}]},
+ {"id": "price-missing-ru", "shop": "flowers", "tags": ["наличие", "цена"], "turns": [
+  {"say": "Сколько стоят 7 розовых пионов?", "expect": {"prices": [24000], "has": ["нет в наличии|закончил|отсутств|нет"]}}]},
+ {"id": "price-missing-kk", "shop": "electronics", "tags": ["казахский", "наличие", "цена"], "turns": [
+  {"say": "iPhone 15 256 ГБ бар ма? Бағасы қанша?", "expect": {"lang": "kk", "prices": [479990], "has": ["жоқ|таусыл|сатылып|қолжетімсіз|қалмады|аяқтал"]}}]}
+]
