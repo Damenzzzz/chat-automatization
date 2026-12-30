@@ -1,9 +1,10 @@
+import json
 import uuid
 from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,15 +18,33 @@ Member = Annotated[Principal, Depends(require_role("owner", "manager"))]
 EDITABLE = ("tone", "greeting", "rules", "languages", "model_policy")
 
 
+SETTINGS_LIMIT = 20_000
+
+
+def _fits(value: dict[str, Any]) -> dict[str, Any]:
+    if len(json.dumps(value, ensure_ascii=False)) > SETTINGS_LIMIT:
+        raise ValueError(f"не больше {SETTINGS_LIMIT} символов")
+    return value
+
+
+SmallDict = Annotated[dict[str, Any], AfterValidator(_fits)]
+
+
 class ProfileIn(BaseModel):
     tone: str | None = Field(None, max_length=2000)
     greeting: str | None = Field(None, max_length=2000)
-    rules: dict[str, Any] = Field(default_factory=dict)
-    languages: list[str] = Field(default_factory=lambda: ["ru", "kk"], min_length=1)
-    model_policy: dict[str, Any] = Field(default_factory=dict)
+    rules: SmallDict = Field(default_factory=dict)
+    languages: list[Annotated[str, Field(max_length=16)]] = Field(
+        default_factory=lambda: ["ru", "kk"], min_length=1, max_length=10
+    )
+    model_policy: SmallDict = Field(default_factory=dict)
 
 
 class ProfileOut(ProfileIn):
+    # Сохранённое до появления предела должно читаться.
+    rules: dict[str, Any] = Field(default_factory=dict)
+    languages: list[str] = Field(default_factory=list)
+    model_policy: dict[str, Any] = Field(default_factory=dict)
     version: int
     is_active: bool
     based_on: int | None
