@@ -3305,7 +3305,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "digest" | "stock" | "followup" | "lead_reminders" | "tenders" | "booking_reminders";
+            kind: "digest" | "stock" | "followup" | "lead_reminders" | "tenders" | "booking_reminders" | "self_check";
             /** Title */
             title: string;
             /** Description */
@@ -3313,7 +3313,7 @@ export interface components {
             /** Enabled */
             enabled: boolean;
             /** Settings */
-            settings: components["schemas"]["DigestSettings"] | components["schemas"]["StockSettings"] | components["schemas"]["FollowupSettings"] | components["schemas"]["LeadReminderSettings"] | components["schemas"]["TenderSettings"] | components["schemas"]["BookingReminderSettings"];
+            settings: components["schemas"]["DigestSettings"] | components["schemas"]["StockSettings"] | components["schemas"]["FollowupSettings"] | components["schemas"]["LeadReminderSettings"] | components["schemas"]["TenderSettings"] | components["schemas"]["BookingReminderSettings"] | components["schemas"]["SelfCheckSettings"];
             /** Last Run At */
             last_run_at: string | null;
             last_run: components["schemas"]["RunOut"] | null;
@@ -5706,6 +5706,15 @@ export interface components {
             scheduled_at: string;
             /** Platforms */
             platforms: string[];
+        };
+        /** SelfCheckSettings */
+        SelfCheckSettings: {
+            /**
+             * Recipients
+             * @default owner
+             * @enum {string}
+             */
+            recipients: "owner" | "team";
         };
         /** SessionOut */
         SessionOut: {
@@ -11142,7 +11151,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                kind: "digest" | "stock" | "followup" | "lead_reminders" | "tenders" | "booking_reminders";
+                kind: "digest" | "stock" | "followup" | "lead_reminders" | "tenders" | "booking_reminders" | "self_check";
             };
             cookie?: {
                 satushy_access?: string | null;
@@ -11179,7 +11188,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                kind: "digest" | "stock" | "followup" | "lead_reminders" | "tenders" | "booking_reminders";
+                kind: "digest" | "stock" | "followup" | "lead_reminders" | "tenders" | "booking_reminders" | "self_check";
             };
             cookie?: {
                 satushy_access?: string | null;
@@ -11216,7 +11225,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                kind: "digest" | "stock" | "followup" | "lead_reminders" | "tenders" | "booking_reminders";
+                kind: "digest" | "stock" | "followup" | "lead_reminders" | "tenders" | "booking_reminders" | "self_check";
             };
             cookie?: {
                 satushy_access?: string | null;
@@ -11251,7 +11260,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                kind: "digest" | "stock" | "followup" | "lead_reminders" | "tenders" | "booking_reminders";
+                kind: "digest" | "stock" | "followup" | "lead_reminders" | "tenders" | "booking_reminders" | "self_check";
             };
             cookie?: {
                 satushy_access?: string | null;

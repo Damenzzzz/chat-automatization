@@ -1,6 +1,7 @@
 import {
   BellRing,
   Bot,
+  BotMessageSquare,
   CalendarClock,
   Landmark,
   MessageCircleReply,
@@ -22,13 +23,15 @@ export type FollowupSettings = Required<Schemas["FollowupSettings"]>;
 export type LeadReminderSettings = Required<Schemas["LeadReminderSettings"]>;
 export type TenderSettings = Required<Schemas["TenderSettings"]>;
 export type BookingReminderSettings = Required<Schemas["BookingReminderSettings"]>;
+export type SelfCheckSettings = Required<Schemas["SelfCheckSettings"]>;
 export type AnySettings =
   | DigestSettings
   | StockSettings
   | FollowupSettings
   | LeadReminderSettings
   | TenderSettings
-  | BookingReminderSettings;
+  | BookingReminderSettings
+  | SelfCheckSettings;
 
 export const BOT = "bot";
 
@@ -40,6 +43,7 @@ export const ICONS: Record<Kind | typeof BOT, LucideIcon> = {
   lead_reminders: BellRing,
   tenders: Landmark,
   booking_reminders: CalendarClock,
+  self_check: BotMessageSquare,
 };
 
 export const KINDS: Kind[] = [
@@ -49,6 +53,7 @@ export const KINDS: Kind[] = [
   "lead_reminders",
   "tenders",
   "booking_reminders",
+  "self_check",
 ];
 
 export function isKind(value: string | null): value is Kind {
@@ -88,6 +93,8 @@ export function schedule(item: Automation): string | null {
       ].filter(Boolean);
       return times.length > 0 ? times.join(" и ") : "время не выбрано";
     }
+    case "self_check":
+      return "раз в день, если вы что-то меняли";
     default:
       return null;
   }

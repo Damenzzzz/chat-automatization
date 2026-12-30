@@ -25,6 +25,7 @@ AUTOMATION_KINDS = (
     "lead_reminders",
     "tenders",
     "booking_reminders",
+    "self_check",
 )
 
 
