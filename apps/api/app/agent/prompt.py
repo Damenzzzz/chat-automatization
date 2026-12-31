@@ -187,7 +187,12 @@ ASKS_PHOTO = re.compile(r"\bфот|снимок|снимк|картинк|пок
 PHOTO_NOTE = (
     "Покупатель просит фото. Снимок товара с пометкой «есть фото» уйдёт ему сам вслед за твоим"
     " ответом: назови этот товар полным названием и не говори, что не можешь отправить фото."
-    " У товара без пометки снимка нет, так и скажи."
+    " У товара с пометкой «фото нет» снимка нет: прямо скажи об этом, опиши товар словами"
+    " и не обещай прислать фото."
+)
+NO_PHOTO_NOTE = (
+    "Покупатель просит фото, но снимков этих товаров нет. Прямо скажи, что фото сейчас нет,"
+    " опиши товар словами по данным и не обещай прислать фото."
 )
 
 CATALOG_TITLE = "Товары из каталога (цены и остатки актуальные):"
@@ -208,7 +213,7 @@ def _product_line(item: dict[str, Any], service: bool = False, photos: bool = Fa
     mark = " (похожий товар в наличии)" if item.get("alternative") else ""
     if item.get("weak"):
         mark += " [?]"
-    shot = "есть фото" if photos and item.get("photo") else ""
+    shot = ("есть фото" if item.get("photo") else "фото нет") if photos else ""
     line = f"- {sku}«{item['name']}»{mark} — " + ", ".join(
         x for x in (price, availability, shot) if x
     )
@@ -283,8 +288,10 @@ def context_block(
             )
         else:
             lines.append(f"Заявка №{lead['number']} создана{total}.")
-    if photos:
-        lines.append(PHOTO_NOTE)
+    if photos and (products or recent):
+        lines.append(
+            PHOTO_NOTE if any(c.get("photo") for c in products + recent) else NO_PHOTO_NOTE
+        )
     lines += notes or []
     lines.append("[/Данные для ответа]")
     return "\n".join(lines)

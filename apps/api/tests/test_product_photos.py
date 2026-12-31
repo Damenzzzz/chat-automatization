@@ -9,7 +9,7 @@ from PIL import Image
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.agent.prompt import ASKS_PHOTO, PHOTO_NOTE
+from app.agent.prompt import ASKS_PHOTO, NO_PHOTO_NOTE, PHOTO_NOTE
 from app.agent.understand import Understanding
 from app.channels.outbound import Outbound
 from app.channels.types import OutgoingMessage, ProductCard
@@ -190,10 +190,19 @@ async def test_buyer_asks_for_roses_and_gets_their_photo(
     assert PHOTO_NOTE not in llm.calls[-1].messages[-1].text
 
 
+@pytest.mark.parametrize(
+    ("images", "mark", "note"),
+    [([LINK], "есть фото", PHOTO_NOTE), ([], "фото нет", NO_PHOTO_NOTE)],
+)
 async def test_bot_knows_which_products_have_photo_when_asked(
-    owner_engine: AsyncEngine, client: AsyncClient, owner: uuid.UUID
+    owner_engine: AsyncEngine,
+    client: AsyncClient,
+    owner: uuid.UUID,
+    images: list[str],
+    mark: str,
+    note: str,
 ) -> None:
-    await add_rose(owner_engine, owner, images=[LINK])
+    await add_rose(owner_engine, owner, images=images)
     _, conversation_id = await make_conversation(owner_engine, owner)
     llm = FakeLLM(
         [
@@ -206,8 +215,8 @@ async def test_bot_knows_which_products_have_photo_when_asked(
         tenant_id=owner, conversation_id=conversation_id, text="Покажите фото роз", sandbox=True
     )
     prompt = llm.calls[-1].messages[-1].text
-    assert "в наличии 3 шт., есть фото" in prompt
-    assert PHOTO_NOTE in prompt
+    assert f"в наличии 3 шт., {mark}" in prompt
+    assert note in prompt
 
 
 @pytest.mark.parametrize(
