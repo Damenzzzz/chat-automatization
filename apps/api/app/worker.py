@@ -1,6 +1,7 @@
 import uuid
 from typing import Any, ClassVar
 
+import httpx
 import structlog
 from arq import Retry, cron, func
 from arq.connections import RedisSettings
@@ -16,6 +17,7 @@ from app.automations.self_check import SELF_CHECK, self_check
 from app.billing.alerts import NOTIFY_OWNER, send_owner_message
 from app.catalog.ingest import run_ingest
 from app.catalog.reindex import reindex_tenant, tenants_needing_reindex
+from app.catalog.sync import SYNC_SHEET, due_syncs, sync_sheet
 from app.chains.engine import process_tenant, purge_events
 from app.chains.engine import run_due as run_due_chains
 from app.chains.events import PROCESS_CHAINS
@@ -68,6 +70,29 @@ async def ingest_catalog(ctx: dict[str, Any], tenant_id: str, job_id: str) -> di
     if stats.created or stats.updated:
         await enqueue_reindex(ArqQueue(_settings.redis_url, pool=ctx["redis"]), tenant_id)
     return vars(stats)
+
+
+async def refresh_sheet(
+    ctx: dict[str, Any], tenant_id: str, source_id: str, force: bool = False
+) -> str:
+    async def notify(tenant: uuid.UUID, message: str) -> object:
+        return await send_owner_message(tenant, message, get_adapters())
+
+    async with httpx.AsyncClient(timeout=30.0) as http:
+        result = await sync_sheet(
+            uuid.UUID(tenant_id), uuid.UUID(source_id), http, get_storage(), notify, force=force
+        )
+    if result == "done":
+        await enqueue_reindex(ArqQueue(_settings.redis_url, pool=ctx["redis"]), tenant_id)
+    return result
+
+
+async def refresh_sheets(ctx: dict[str, Any]) -> int:
+    queue = ArqQueue(_settings.redis_url, pool=ctx["redis"])
+    due = await due_syncs()
+    for tenant_id, source_id in due:
+        await queue.enqueue(SYNC_SHEET, str(tenant_id), str(source_id), job_id=f"sheet:{source_id}")
+    return len(due)
 
 
 async def reindex_embeddings(ctx: dict[str, Any], tenant_id: str) -> dict[str, int]:
@@ -263,6 +288,7 @@ class WorkerSettings:
     functions: ClassVar[list[Any]] = [
         ping,
         ingest_catalog,
+        func(refresh_sheet, name=SYNC_SHEET, keep_result=0, max_tries=1),
         notify_manager,
         func(notify_owner, name=NOTIFY_OWNER),
         func(deliver_lead_webhook, name=DELIVER_WEBHOOK, keep_result=0, max_tries=MAX_ATTEMPTS),
@@ -277,6 +303,7 @@ class WorkerSettings:
     ]
     cron_jobs: ClassVar[list[Any]] = [
         cron(reindex_all, minute=set(range(0, 60, 10)), run_at_startup=True),
+        cron(refresh_sheets, minute=set(range(4, 60, 10))),
         cron(release_idle, minute=set(range(5, 60, 10))),
         cron(sweep_inbox, minute=set(range(1, 60, 2))),
         cron(run_automations, minute=set(range(7, 60, 10))),

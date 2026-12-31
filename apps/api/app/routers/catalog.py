@@ -1,5 +1,6 @@
 import asyncio
 import uuid
+from datetime import UTC, datetime
 from pathlib import PurePath
 from typing import Annotated
 
@@ -19,7 +20,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.auth.deps import Principal, TenantDb, require_role
-from app.catalog.gsheet import SheetError, download_csv, parse_sheet_url
+from app.catalog.gsheet import SheetError, SheetRef, download_csv, parse_sheet_url
 from app.catalog.mapping import MappingProposal, heuristic_mapping, validate_mapping
 from app.catalog.mapping_llm import refine_with_llm
 from app.catalog.reader import FileFormatError, detect_type, preview
@@ -158,6 +159,21 @@ class SheetIn(BaseModel):
     source_id: uuid.UUID | None = None
 
 
+async def _known_sheet(db: TenantDb, ref: SheetRef) -> CatalogSource | None:
+    """Та же таблица второй раз — тот же источник, иначе её обновляли бы дважды."""
+    source: CatalogSource | None = await db.scalar(
+        select(CatalogSource)
+        .where(
+            CatalogSource.type == "gsheet",
+            CatalogSource.config["sheet_id"].astext == ref.sheet_id,
+            CatalogSource.config["gid"].astext == ref.gid,
+        )
+        .order_by(CatalogSource.last_sync_at.desc().nulls_last(), CatalogSource.created_at.desc())
+        .limit(1)
+    )
+    return source
+
+
 @router.post("/uploads/gsheet", status_code=status.HTTP_201_CREATED)
 async def upload_gsheet(
     body: SheetIn,
@@ -183,6 +199,9 @@ async def upload_gsheet(
     config = {"url": body.url, "sheet_id": ref.sheet_id, "gid": ref.gid}
     if body.source_id is not None:
         source = await get_source(db, body.source_id)
+        source.config = config
+    elif known := await _known_sheet(db, ref):
+        source = known
         source.config = config
     else:
         source = CatalogSource(
@@ -227,6 +246,7 @@ async def get_mapping(
 
 class ConfirmIn(BaseModel):
     mapping: dict[str, str | None]
+    auto_sync: bool | None = None
 
 
 class ConfirmOut(BaseModel):
@@ -254,6 +274,11 @@ async def confirm(
 
     source = await get_source(db, job.source_id)
     source.column_map = body.mapping
+    if source.type == "gsheet":
+        source.checked_at = datetime.now(UTC)
+        source.sync_error = source.file_hash = None
+        if body.auto_sync is not None:
+            source.auto_sync = body.auto_sync
     job.status = "queued"
     background.add_task(queue.enqueue, "ingest_catalog", str(principal.tenant_id), str(job.id))
     return ConfirmOut(id=job.id, status=job.status)
