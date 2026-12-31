@@ -1,5 +1,6 @@
 import re
 import uuid
+from collections import defaultdict
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -59,6 +60,8 @@ class ParsedRow:
     description: str | None
     images: list[str]
     attributes: dict[str, str]
+    provided: frozenset[str] = frozenset()
+    sheet: str | None = None
 
     @property
     def name_hash(self) -> str:
@@ -67,10 +70,6 @@ class ParsedRow:
     @property
     def key(self) -> tuple[str, str]:
         return ("sku", self.sku_norm) if self.sku_norm else ("name", self.name_hash)
-
-    @property
-    def content_hash(self) -> str:
-        return content_hash(self.name, self.description, self.category, self.attributes)
 
 
 @dataclass
@@ -107,6 +106,12 @@ def failure_reason(exc: Exception) -> str:
 
 def build_index(headers: list[str], mapping: dict[str, Any]) -> dict[int, str]:
     return {i: mapping[h] for i, h in enumerate(headers) if mapping.get(h)}
+
+
+def provided_fields(index: dict[int, str]) -> frozenset[str]:
+    return frozenset(
+        "attributes" if target.startswith(ATTRIBUTE_PREFIX) else target for target in index.values()
+    )
 
 
 def parse_row(number: int, row: Row, index: dict[int, str]) -> ParsedRow:
@@ -147,6 +152,7 @@ def parse_row(number: int, row: Row, index: dict[int, str]) -> ParsedRow:
         description=clean_text(raw.get("description")),
         images=parse_images(raw.get("image_url")),
         attributes=attributes,
+        provided=provided_fields(index),
     )
 
 
@@ -159,50 +165,62 @@ def _is_repeated_header(row: Row, index: dict[int, str], headers: list[str]) -> 
 
 async def _existing(
     session: AsyncSession, batch: list[ParsedRow]
-) -> dict[tuple[str, str], Product]:
+) -> tuple[dict[tuple[str, str], Product], set[tuple[str, str]]]:
     found: dict[tuple[str, str], Product] = {}
+    ambiguous: set[tuple[str, str]] = set()
+    same_name: dict[str, list[Product]] = defaultdict(list)
     skus = [r.sku_norm for r in batch if r.sku_norm]
     names = [r.name_hash for r in batch if not r.sku_norm]
+    without_sku_column = bool(batch) and "sku" not in batch[0].provided
     if skus:
         for p in await session.scalars(select(Product).where(Product.sku_norm.in_(skus))):
             found[("sku", p.sku_norm or "")] = p
     if names:
-        query = select(Product).where(Product.sku_norm.is_(None), Product.name_hash.in_(names))
+        query = select(Product).where(Product.name_hash.in_(names))
+        if not without_sku_column:
+            query = query.where(Product.sku_norm.is_(None))
         for p in await session.scalars(query):
-            found[("name", p.name_hash or "")] = p
-    return found
+            same_name[p.name_hash or ""].append(p)
+    for key, products in same_name.items():
+        exact = [p for p in products if p.sku_norm is None]
+        if exact or len(products) == 1:
+            found[("name", key)] = (exact or products)[0]
+        else:
+            ambiguous.add(("name", key))
+    return found, ambiguous
 
 
 def _apply(product: Product, row: ParsedRow, source_id: uuid.UUID) -> bool:
-    static_changed = product.content_hash != row.content_hash
-    dynamic_changed = (
-        product.price,
-        product.stock,
-        product.images,
-        product.sku,
-        product.is_active,
-    ) != (
-        row.price,
-        row.stock,
-        row.images,
-        row.sku,
-        True,
-    )
+    """Меняет только те поля, для которых в файле есть колонка."""
+
+    def pick(field: str, new: Any, old: Any) -> Any:
+        return new if field in row.provided else old
+
+    description = pick("description", row.description, product.description)
+    category = pick("category", row.category, product.category)
+    attributes = pick("attributes", row.attributes, product.attributes)
+    new_hash = content_hash(row.name, description, category, attributes)
+    static_changed = product.content_hash != new_hash
+    dynamic = {
+        "price": pick("price", row.price, product.price),
+        "stock": pick("stock", row.stock, product.stock),
+        "images": pick("image_url", row.images, product.images),
+        "sku": pick("sku", row.sku, product.sku),
+        "is_active": True,
+    }
+    dynamic_changed = any(getattr(product, key) != value for key, value in dynamic.items())
     product.source_id = source_id
     if static_changed:
         product.name = row.name
         product.name_hash = row.name_hash
-        product.description = row.description
-        product.category = row.category
-        product.attributes = row.attributes
-        product.content_hash = row.content_hash
+        product.description = description
+        product.category = category
+        product.attributes = attributes
+        product.content_hash = new_hash
         product.embedding_stale = True
     if dynamic_changed:
-        product.price = row.price
-        product.stock = row.stock
-        product.images = row.images
-        product.sku = row.sku
-        product.is_active = True
+        for key, value in dynamic.items():
+            setattr(product, key, value)
     return static_changed or dynamic_changed
 
 
@@ -214,8 +232,16 @@ async def _flush(
     progress: Progress,
 ) -> None:
     async with tenant_session(tenant_id) as session:
-        existing = await _existing(session, batch) if batch else {}
+        existing, ambiguous = await _existing(session, batch)
         for row in batch:
+            if row.key in ambiguous:
+                progress.error(
+                    row.row,
+                    f"товаров с названием «{row.name}» несколько — "
+                    "добавьте в файл колонку с артикулом",
+                    row.sheet,
+                )
+                continue
             product = existing.get(row.key)
             if product is None:
                 product = Product(
@@ -231,7 +257,9 @@ async def _flush(
                     price=row.price,
                     stock=row.stock,
                     images=row.images,
-                    content_hash=row.content_hash,
+                    content_hash=content_hash(
+                        row.name, row.description, row.category, row.attributes
+                    ),
                 )
                 session.add(product)
                 emit(session, "product.created", product, {"job_id": str(job_id)})
@@ -331,6 +359,7 @@ async def run_ingest(tenant_id: uuid.UUID, job_id: uuid.UUID, storage: Storage) 
                         table.sheet,
                     )
                     continue
+                parsed.sheet = table.sheet
                 seen[parsed.key] = (
                     f"строке {number} листа «{table.sheet}»" if table.sheet else f"строке {number}"
                 )

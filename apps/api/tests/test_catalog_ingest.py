@@ -30,6 +30,7 @@ async def _import(
     storage: MemoryStorage,
     rows: list[list[Any]],
     source_id: str | None = None,
+    mapping: dict[str, str] | None = None,
 ) -> tuple[str, str, dict[str, Any]]:
     upload = await client.post(
         "/catalog/uploads",
@@ -37,7 +38,9 @@ async def _import(
         data={"source_id": source_id} if source_id else {},
     )
     job_id, source_id = upload.json()["id"], upload.json()["source_id"]
-    confirm = await client.post(f"/catalog/uploads/{job_id}/confirm", json={"mapping": MAPPING})
+    confirm = await client.post(
+        f"/catalog/uploads/{job_id}/confirm", json={"mapping": mapping or MAPPING}
+    )
     assert confirm.status_code == 202, confirm.text
 
     function, (tenant_id, queued_job) = queue.jobs[-1]
@@ -142,6 +145,69 @@ async def test_reimport_same_file_changes_nothing(
     assert {k: r.updated_at for k, r in after.items()} == {
         k: r.updated_at for k, r in before.items()
     }
+
+
+FULL_ROW = ["PN-1", "Пионы", 3000, 5, "Букеты", "Свежие", "https://x.kz/1.jpg", "белый"]
+PRICE_ONLY = {"Артикул": "sku", "Наименование": "name", "Цена, тг": "price"}
+
+
+async def test_file_without_columns_keeps_what_the_shop_already_filled(
+    client: AsyncClient,
+    owner: uuid.UUID,
+    queue: RecordingQueue,
+    storage: MemoryStorage,
+    owner_engine: AsyncEngine,
+) -> None:
+    await _import(client, queue, storage, [list(MAPPING), FULL_ROW])
+    before = (await _products(owner_engine, owner))["PN1"]
+
+    rows: list[list[Any]] = [list(PRICE_ONLY), ["PN-1", "Пионы", 3500]]
+    _, _, stats = await _import(client, queue, storage, rows, mapping=PRICE_ONLY)
+
+    after = (await _products(owner_engine, owner))["PN1"]
+    assert stats["updated"] == 1
+    assert after.price == 3500
+    for field in ("stock", "category", "description", "images", "attributes", "content_hash"):
+        assert getattr(after, field) == getattr(before, field), field
+
+
+async def test_empty_cell_in_a_present_column_still_clears_the_value(
+    client: AsyncClient,
+    owner: uuid.UUID,
+    queue: RecordingQueue,
+    storage: MemoryStorage,
+    owner_engine: AsyncEngine,
+) -> None:
+    await _import(client, queue, storage, [list(MAPPING), FULL_ROW])
+    cleared = ["PN-1", "Пионы", 3000, None, None, None, None, None]
+    await _import(client, queue, storage, [list(MAPPING), cleared])
+
+    product = (await _products(owner_engine, owner))["PN1"]
+    assert product.stock is None and product.category is None and product.description is None
+    assert product.images == [] and product.attributes == {}
+
+
+async def test_price_list_by_name_updates_product_with_sku(
+    client: AsyncClient,
+    owner: uuid.UUID,
+    queue: RecordingQueue,
+    storage: MemoryStorage,
+    owner_engine: AsyncEngine,
+) -> None:
+    twins = [["PN-1", "Пионы", 3000], ["RS-1", "Розы", 900], ["RS-2", "Розы", 1200]]
+    await _import(client, queue, storage, [list(PRICE_ONLY), *twins], mapping=PRICE_ONLY)
+
+    by_name = {"Название": "name", "Цена": "price"}
+    rows: list[list[Any]] = [list(by_name), ["Пионы", 3500], ["Розы", 1000]]
+    job_id, _, stats = await _import(client, queue, storage, rows, mapping=by_name)
+
+    products = await _products(owner_engine, owner)
+    assert len(products) == 3
+    assert (products["PN1"].price, products["PN1"].sku) == (3500, "PN-1")
+    assert (products["RS1"].price, products["RS2"].price) == (900, 1200)
+    assert (stats["created"], stats["updated"], stats["errors"]) == (0, 1, 1)
+    job = (await client.get(f"/ingest-jobs/{job_id}")).json()
+    assert "добавьте в файл колонку с артикулом" in job["errors"][0]["reason"]
 
 
 async def test_price_change_keeps_embedding_fresh(

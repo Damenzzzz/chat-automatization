@@ -2,6 +2,7 @@
 
 `POST /catalog/uploads` (xlsx/xlsm/xls/csv ≤ 20 МБ) или `/catalog/uploads/gsheet` → файл в S3, задача `pending` → `GET /catalog/uploads/{id}/mapping` (эвристика → LLM → сохранённый маппинг источника) → `POST /catalog/uploads/{id}/confirm` → ARQ `ingest_catalog` → `GET /ingest-jobs/{id}`.
 Upsert по `(tenant_id, sku_norm)`, без артикула — по `name_hash`. `embedding_stale = true` только при смене статичного текста (`content_hash`: name, description, category, attributes); цена и остаток эмбеддинг не трогают.
+Импорт меняет только поля, для которых в файле есть колонка (`ParsedRow.provided`); пустая ячейка в такой колонке значение стирает. Характеристики — одно поле: есть хоть одна колонка характеристик, значит набор заменяется целиком. В файле нет колонки артикула — товар ищется по названию и среди товаров с артикулом; одинаковых названий несколько — строка уходит в ошибки.
 
 Товар вручную — `POST /products` и `PATCH /products/{id}` (`app/routers/products.py`): производные поля считаются теми же функциями `app/catalog/normalize.py`, что и при импорте, после создания и смены текста ставится `reindex_embeddings` (`enqueue_reindex` из `app/core/queue.py`). Следующая загрузка файла обновляет такой товар по артикулу с прежним `id`, а товары, которых в файле нет, не трогает (`test_import_updates_matching_manual_product_and_keeps_others`).
 
