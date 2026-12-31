@@ -20,12 +20,19 @@ import { TextArea } from "@/components/ui/field";
 import { FormError } from "@/components/ui/page";
 import { api, apiFetch, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
-import { fullDate } from "@/lib/format";
+import { fullDate, money } from "@/lib/format";
+import { imageUrl } from "@/lib/image-url";
 import { cn } from "@/lib/utils";
 
 import { tryQuestions } from "./try-questions";
 
-type Line = { from: "me" | "bot" | "note"; text: string; photo?: string; steps?: TraceStep[] };
+type Line = {
+  from: "me" | "bot" | "note";
+  text: string;
+  photo?: string;
+  steps?: TraceStep[];
+  cards?: Schemas["CardOut"][];
+};
 type Picked = { file: File; url: string };
 
 async function sendPhoto(
@@ -43,6 +50,26 @@ async function sendPhoto(
     Promise.resolve(
       response.ok ? { data: json as Schemas["ChatOut"], response } : { error: json, response },
     ),
+  );
+}
+
+/** Карточка, которая уйдёт покупателю следом за ответом: снимок, название и цена. */
+function SentCard({ card }: { card: Schemas["CardOut"] }) {
+  return (
+    <figure className="mt-1 w-56 max-w-full overflow-hidden rounded-2xl bg-mist text-left text-sm whitespace-normal">
+      {card.image && (
+        // eslint-disable-next-line @next/next/no-img-element -- адреса фото магазинов заранее неизвестны
+        <img
+          src={imageUrl(card.image)}
+          alt={`Фото: ${card.name}`}
+          className="max-h-56 w-full object-cover"
+        />
+      )}
+      <figcaption className="px-3 py-2">
+        <span className="block font-medium">{card.name}</span>
+        <span className="tnum">{card.price === null ? "Цена не указана" : money(card.price)}</span>
+      </figcaption>
+    </figure>
   );
 }
 
@@ -100,7 +127,12 @@ export function SandboxChat({
       setLines((current) => [
         ...current,
         turn.reply
-          ? { from: "bot", text: turn.reply, steps: (turn.trace ?? []) as TraceStep[] }
+          ? {
+              from: "bot",
+              text: turn.reply,
+              steps: (turn.trace ?? []) as TraceStep[],
+              cards: turn.cards,
+            }
           : {
               from: "note",
               text: "Бот передал диалог менеджеру и молчит. Начните новый диалог, чтобы проверить дальше.",
@@ -214,6 +246,9 @@ export function SandboxChat({
               <p className="rounded-2xl rounded-br-md bg-sky-soft px-4 py-2.5 break-words whitespace-pre-wrap">
                 {line.text}
               </p>
+              {line.cards?.map((card) => (
+                <SentCard key={card.id} card={card} />
+              ))}
               <div className="w-full max-w-md self-end">
                 <HowBotFound steps={line.steps ?? []} />
               </div>
@@ -239,6 +274,9 @@ export function SandboxChat({
                 />
               )}
               {line.text}
+              {line.cards?.map((card) => (
+                <SentCard key={card.id} card={card} />
+              ))}
             </div>
           ),
         )}

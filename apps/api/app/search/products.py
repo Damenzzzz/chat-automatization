@@ -66,6 +66,7 @@ def _hit(
         description=product.description,
         attributes=dict(product.attributes or {}),
         exact=exact,
+        has_photo=product.has_photo,
     )
 
 

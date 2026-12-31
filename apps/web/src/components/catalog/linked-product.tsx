@@ -10,6 +10,7 @@ import { LoadError, Loading } from "@/components/ui/page";
 import { api, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { count, money } from "@/lib/format";
+import { imageUrl } from "@/lib/image-url";
 import { isMissing, looksLikeId } from "@/lib/record-param";
 
 type Product = Schemas["CatalogProduct"];
@@ -84,6 +85,14 @@ export function LinkedProduct({
       {error && !isMissing(error) ? <LoadError error={error} retry={() => void mutate()} /> : null}
       {data && (
         <div className="flex flex-col gap-4 text-sm">
+          {data.image && (
+            // eslint-disable-next-line @next/next/no-img-element -- адреса фото магазинов заранее неизвестны
+            <img
+              src={imageUrl(data.image)}
+              alt={data.name}
+              className="max-h-64 max-w-full self-start rounded-lg object-contain"
+            />
+          )}
           {(data.sku || data.category) && (
             <p className="text-steel">{[data.sku, data.category].filter(Boolean).join(", ")}</p>
           )}

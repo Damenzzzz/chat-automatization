@@ -5,7 +5,7 @@ from typing import Any
 
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, ToolMessage
 
-from app.agent.prompt import ShopProfile, context_block, system_prompt
+from app.agent.prompt import ASKS_PHOTO, ShopProfile, context_block, system_prompt
 from app.agent.session import session_start
 from app.agent.understand import said_with_photos
 from app.core.config import Settings
@@ -139,6 +139,7 @@ def build_messages(
                 context=_prompt_context(context, current),
                 notes=notes,
                 service=profile.service,
+                photos=bool(ASKS_PHOTO.search(str(message.content))),
             )
             out.append(
                 Message("user", f"{block}\n\nСообщение покупателя:\n{said_with_photos(message)}")

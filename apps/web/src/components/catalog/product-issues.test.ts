@@ -13,6 +13,7 @@ function product(patch: Partial<Schemas["CatalogProduct"]>): Schemas["CatalogPro
     description: null,
     attributes: {},
     images: [],
+    image: null,
     price: 1000,
     stock: 3,
     duration_min: null,
@@ -32,7 +33,7 @@ describe("product-issues", () => {
 
   it("считает товары по каждому фильтру", () => {
     const items = [
-      product({ id: "1", price: null }),
+      product({ id: "1", price: null, image: "https://shop.kz/1.jpg" }),
       product({ id: "2", price: null, stock: null }),
       product({ id: "3", stock: 0, indexed: false }),
       product({ id: "4" }),
@@ -42,6 +43,7 @@ describe("product-issues", () => {
       "no-price": 2,
       "no-stock": 1,
       "sold-out": 1,
+      "no-photo": 3,
       indexing: 1,
     });
   });

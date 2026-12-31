@@ -44,6 +44,7 @@ const product: Schemas["CatalogProduct"] = {
   description: null,
   attributes: {},
   images: [],
+  image: null,
   price: 12000,
   stock: 4,
   duration_min: null,

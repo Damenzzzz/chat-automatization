@@ -4,20 +4,41 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+    status,
+)
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import ColumnElement, func, or_, select
+from sqlalchemy import ColumnElement, Row, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from app.auth.deps import Principal, TenantDb, require_role
 from app.catalog.manual import clean_manual_sku, mark_for_reindex, new_product
 from app.catalog.normalize import clean_text
+from app.catalog.photos import (
+    UPLOADS_PER_HOUR,
+    cabinet_image,
+    drop_photo,
+    load_photo,
+    photo_response,
+    store_photo,
+)
 from app.chains.events import emit
 from app.chains.waits import add_wait
+from app.core.images import PHOTO_MAX_BYTES, ImageRejectedError
 from app.core.queue import Queue, enqueue_reindex, get_queue
 from app.core.ratelimit import limit
 from app.core.redis import get_redis
+from app.core.storage import Storage, get_storage
 from app.models import Conversation, Customer, Product, ProductWait
+from app.photos import PhotoError
 from app.routers.leads import csv_cell
 
 router = APIRouter(prefix="/products", tags=["catalog"])
@@ -25,6 +46,7 @@ router = APIRouter(prefix="/products", tags=["catalog"])
 Member = Annotated[Principal, Depends(require_role("owner", "manager"))]
 Owner = Annotated[Principal, Depends(require_role("owner"))]
 ProductQueue = Annotated[Queue, Depends(get_queue)]
+ProductStorage = Annotated[Storage, Depends(get_storage)]
 
 ProductName = Annotated[str, Field(min_length=1, max_length=300)]
 ProductSku = Annotated[str, Field(max_length=100)]
@@ -42,6 +64,7 @@ class CatalogProduct(BaseModel):
     stock: int | None
     duration_min: int | None
     images: list[str]
+    image: str | None
     indexed: bool
     updated_at: datetime
 
@@ -92,9 +115,16 @@ COLUMNS = (
     Product.stock,
     Product.duration_min,
     Product.images,
+    Product.photo_key,
     (Product.embedding.is_not(None) & Product.embedding_stale.is_(False)).label("indexed"),
     Product.updated_at,
 )
+
+
+def _product_out(row: Row[Any]) -> CatalogProduct:
+    fields = dict(row._mapping)
+    image = cabinet_image(row.id, fields.pop("photo_key"), row.images)
+    return CatalogProduct(**fields, image=image)
 
 
 def back_in_stock(old: int | None, new: int | None) -> bool:
@@ -122,7 +152,7 @@ async def _flush_product(db: TenantDb) -> None:
 
 async def _read_product(db: TenantDb, product_id: uuid.UUID) -> CatalogProduct:
     row = (await db.execute(select(*COLUMNS).where(Product.id == product_id))).one()
-    return CatalogProduct.model_validate(row, from_attributes=True)
+    return _product_out(row)
 
 
 @router.get("")
@@ -150,7 +180,7 @@ async def list_products(
         .limit(limit)
         .offset(offset)
     )
-    items = [CatalogProduct.model_validate(r, from_attributes=True) for r in rows]
+    items = [_product_out(r) for r in rows]
     counts = await db.execute(
         select(ProductWait.product_id, func.count())
         .where(ProductWait.product_id.in_([i.id for i in items]), ProductWait.status == "active")
@@ -209,7 +239,7 @@ async def get_product(product_id: uuid.UUID, principal: Member, db: TenantDb) ->
     ).first()
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found")
-    return CatalogProduct.model_validate(row, from_attributes=True)
+    return _product_out(row)
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -278,6 +308,70 @@ async def update_product(
     if text_changed:
         background.add_task(enqueue_reindex, queue, principal.tenant_id, deduplicate=False)
     return await _read_product(db, product_id)
+
+
+PHOTO_ERRORS = {
+    "image_too_large": status.HTTP_413_CONTENT_TOO_LARGE,
+    "storage_unavailable": status.HTTP_503_SERVICE_UNAVAILABLE,
+}
+
+
+async def _locked_product(db: TenantDb, product_id: uuid.UUID) -> Product:
+    product = await db.get(Product, product_id, with_for_update=True)
+    if product is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found")
+    return product
+
+
+@router.put("/{product_id}/photo")
+async def upload_photo(
+    product_id: uuid.UUID,
+    principal: Owner,
+    db: TenantDb,
+    storage: ProductStorage,
+    background: BackgroundTasks,
+    file: Annotated[UploadFile, File()],
+) -> CatalogProduct:
+    await limit(get_redis(), f"product-photo:{principal.tenant_id}", UPLOADS_PER_HOUR, 3600)
+    product = await _locked_product(db, product_id)
+    try:
+        previous = await store_photo(storage, product, await file.read(PHOTO_MAX_BYTES + 1))
+    except (ImageRejectedError, PhotoError) as exc:
+        code = PHOTO_ERRORS.get(str(exc), status.HTTP_415_UNSUPPORTED_MEDIA_TYPE)
+        raise HTTPException(code, str(exc)) from None
+    product.updated_at = datetime.now(UTC)
+    await db.flush()
+    if previous:
+        background.add_task(drop_photo, storage, previous)
+    return await _read_product(db, product_id)
+
+
+@router.delete("/{product_id}/photo")
+async def remove_photo(
+    product_id: uuid.UUID,
+    principal: Owner,
+    db: TenantDb,
+    storage: ProductStorage,
+    background: BackgroundTasks,
+) -> CatalogProduct:
+    product = await _locked_product(db, product_id)
+    if product.photo_key:
+        background.add_task(drop_photo, storage, product.photo_key)
+        product.photo_key = None
+        product.updated_at = datetime.now(UTC)
+        await db.flush()
+    return await _read_product(db, product_id)
+
+
+@router.get("/{product_id}/photo", response_class=Response)
+async def get_photo(
+    product_id: uuid.UUID, principal: Member, db: TenantDb, storage: ProductStorage
+) -> Response:
+    key = await db.scalar(select(Product.photo_key).where(Product.id == product_id))
+    data = await load_photo(storage, key) if key else None
+    if data is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "photo_not_found")
+    return photo_response(data, "private")
 
 
 class WaitCustomer(BaseModel):

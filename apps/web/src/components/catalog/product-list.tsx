@@ -4,33 +4,19 @@ import { Pencil } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { FormError } from "@/components/ui/page";
 import type { Schemas } from "@/lib/api/client";
 import { count, money } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { ProductEditor } from "./product-editor";
 import { FILTERS, isService, type ProductFilter } from "./product-issues";
+import { ProductThumb } from "./product-photo";
 
 type Product = Schemas["CatalogProduct"];
 
 const COLUMNS =
   "grid-cols-[2.75rem_minmax(0,1fr)_auto] md:grid-cols-[2.75rem_minmax(0,1fr)_8.5rem_8.5rem_7.5rem]";
-
-function Thumb({ product }: { product: Product }) {
-  const image = product.images[0];
-  return (
-    <div className="row-span-2 flex size-11 items-center justify-center self-start overflow-hidden rounded-md bg-mist md:row-span-1 md:self-center">
-      {image ? (
-        // eslint-disable-next-line @next/next/no-img-element -- адреса фото магазинов заранее неизвестны
-        <img src={image} alt="" loading="lazy" className="size-full object-cover" />
-      ) : (
-        <span aria-hidden className="font-display text-lg font-bold text-steel">
-          {product.name.trim().charAt(0).toUpperCase()}
-        </span>
-      )}
-    </div>
-  );
-}
 
 function Missing({ children }: { children: ReactNode }) {
   return (
@@ -81,6 +67,7 @@ export function ProductRow({
   onChanged: () => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const [photoError, setPhotoError] = useState<unknown>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const restoreFocus = useRef(false);
 
@@ -111,7 +98,12 @@ export function ProductRow({
         COLUMNS,
       )}
     >
-      <Thumb product={product} />
+      <ProductThumb
+        product={product}
+        editable={editable}
+        onChanged={onChanged}
+        onError={setPhotoError}
+      />
       <div className="min-w-0 max-md:col-start-2 max-md:row-start-1">
         <p className="font-medium break-words">{product.name}</p>
         {(meta.length > 0 || !product.indexed || waiting > 0) && (
@@ -179,6 +171,11 @@ export function ProductRow({
       ) : (
         <span className="max-md:hidden" />
       )}
+      {photoError ? (
+        <div className="col-span-full">
+          <FormError error={photoError} />
+        </div>
+      ) : null}
       {editable && editing && (
         <div className="col-span-full pt-2 md:col-start-2">
           <ProductEditor

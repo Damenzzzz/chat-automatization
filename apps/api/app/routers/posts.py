@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.analytics.period import shop_timezone
 from app.auth.deps import Principal, TenantDb, require_role
+from app.catalog.photos import cabinet_image, load_photo
 from app.channels.registry import get_adapters
 from app.channels.store import load_channel
 from app.channels.telegram import TelegramAdapter
@@ -232,7 +233,7 @@ def _out(post: Post, products: Mapping[uuid.UUID, Product]) -> PostOut:
                 id=p.id,
                 name=p.name,
                 price=p.price,
-                image=p.images[0] if p.images else None,
+                image=cabinet_image(p.id, p.photo_key, p.images),
             )
             for pid in post.product_ids
             if (p := products.get(pid)) is not None
@@ -532,10 +533,19 @@ async def _store_image(
 
 @router.post("/{post_id}/image/product")
 async def use_product_image(
-    post_id: uuid.UUID, body: ProductImageIn, principal: Owner, db: TenantDb
+    post_id: uuid.UUID,
+    body: ProductImageIn,
+    principal: Owner,
+    db: TenantDb,
+    storage: PostStorage,
 ) -> PostOut:
     post = await _locked(db, post_id)
     product = await db.get(Product, body.product_id)
+    own = await load_photo(storage, product.photo_key) if product and product.photo_key else None
+    if own:
+        # Копия: пост не должен потерять картинку, когда фото товара заменят.
+        await _store_image(storage, principal.tenant_id, post, own, "upload")
+        return await _post_out(db, post)
     if product is None or not product.images:
         raise HTTPException(status.HTTP_409_CONFLICT, "product_image_missing")
     post.image_source = "product"
@@ -588,6 +598,8 @@ async def make_card(
     photo: bytes | None = None
     if post.image_source == "upload" and post.image_key:
         photo = await storage.get(post.image_key)
+    elif product.photo_key:
+        photo = await load_photo(storage, product.photo_key)
     elif product.images:
         try:
             photo = await fetch_public_image(product.images[0])

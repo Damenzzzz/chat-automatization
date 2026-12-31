@@ -1,3 +1,4 @@
+import json
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -193,16 +194,20 @@ class TelegramAdapter:
 
     async def _send_card(self, token: str, chat_id: str, card: ProductCard) -> None:
         extra = {"reply_markup": _keyboard(card.buttons)} if card.buttons else {}
-        if card.image_url:
+        caption = clip(card.caption, CAPTION_LIMIT)
+        if card.photo or card.image_url:
             try:
-                await self.call(
-                    token,
-                    "sendPhoto",
-                    chat_id=chat_id,
-                    photo=card.image_url,
-                    caption=clip(card.caption, CAPTION_LIMIT),
-                    **extra,
-                )
+                if card.photo:
+                    await self._upload(token, chat_id, card.photo, caption, **extra)
+                else:
+                    await self.call(
+                        token,
+                        "sendPhoto",
+                        chat_id=chat_id,
+                        photo=card.image_url,
+                        caption=caption,
+                        **extra,
+                    )
                 return
             except TelegramApiError as exc:
                 if exc.code != 400:
@@ -210,6 +215,21 @@ class TelegramAdapter:
         await self.call(
             token, "sendMessage", chat_id=chat_id, text=clip(card.caption, TEXT_LIMIT), **extra
         )
+
+    async def _upload(
+        self, token: str, chat_id: str, photo: bytes, caption: str, **extra: Any
+    ) -> Any:
+        response = await self.http.request(
+            "POST",
+            f"{API}/bot{token}/sendPhoto",
+            data={
+                "chat_id": chat_id,
+                "caption": caption,
+                **{key: json.dumps(value) for key, value in extra.items()},
+            },
+            files={"photo": ("photo.jpg", photo, "image/jpeg")},
+        )
+        return self._result(response)
 
     async def post_channel(self, channel: ChannelConfig, chat: str) -> PostChannel:
         token = channel.credentials["token"]
@@ -233,13 +253,8 @@ class TelegramAdapter:
         caption = text if len(text) <= CAPTION_LIMIT else ""
         message_id = ""
         if isinstance(photo, bytes):
-            response = await self.http.request(
-                "POST",
-                f"{API}/bot{token}/sendPhoto",
-                data={"chat_id": chat_id, "caption": caption},
-                files={"photo": ("post.jpg", photo, "image/jpeg")},
-            )
-            message_id = str(self._result(response)["message_id"])
+            uploaded = await self._upload(token, chat_id, photo, caption)
+            message_id = str(uploaded["message_id"])
         elif photo:
             sent = await self.call(
                 token, "sendPhoto", chat_id=chat_id, photo=photo, caption=caption

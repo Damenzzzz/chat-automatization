@@ -41,6 +41,7 @@ class ProductHit:
     description: str | None = None
     attributes: dict[str, Any] = field(default_factory=dict)
     exact: bool = False
+    has_photo: bool = False
 
     @property
     def weak(self) -> bool:
