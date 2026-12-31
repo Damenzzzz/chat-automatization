@@ -92,6 +92,12 @@ describe("AppShell", () => {
     expect(within(tabs).queryByRole("link", { name: "Покупатели" })).toBeNull();
   });
 
+  it("держит скрытые подписи внутри рамки: документ на компьютере не листается", () => {
+    renderShell();
+    const box = document.querySelector("[data-page-scroll]");
+    expect(box).toHaveClass("relative", "lg:h-svh", "lg:overflow-y-auto", "lg:overscroll-none");
+  });
+
   it("скрывает закрытые разделы от менеджера", async () => {
     role.current = "manager";
     renderShell();

@@ -459,7 +459,8 @@ function Frame({ children }: { children: ReactNode }) {
         ref={content}
         data-page-scroll
         className={cn(
-          "flex min-w-0 flex-col bg-canvas max-lg:min-h-[calc(100svh-3.5rem)] lg:h-svh lg:overflow-y-auto lg:rounded-l-xl",
+          // relative: без него подписи sr-only внутри страницы растягивают весь документ.
+          "relative flex min-w-0 flex-col bg-canvas max-lg:min-h-[calc(100svh-3.5rem)] lg:h-svh lg:overflow-y-auto lg:overscroll-none lg:rounded-l-xl",
           pathname !== "/dialogs" && "max-lg:pb-16",
         )}
       >
