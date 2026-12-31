@@ -1,5 +1,6 @@
 import re
 import time
+import uuid
 from collections.abc import AsyncIterator
 from typing import Annotated, Any
 from urllib.parse import urlsplit, urlunsplit
@@ -8,9 +9,11 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from redis.asyncio import Redis
+from sqlalchemy import select
 from starlette.datastructures import UploadFile
 
 from app.agent.understand import is_injection
+from app.catalog.photos import load_photo, photo_response
 from app.channels.gateway import Gateway
 from app.channels.http import read_body
 from app.channels.http import read_form as read_multipart
@@ -42,6 +45,7 @@ from app.core.ratelimit import limit
 from app.core.redis import get_redis
 from app.core.storage import Storage, get_storage
 from app.db.session import tenant_session
+from app.models import Product
 from app.photos import PhotoError, photo_id_for, save_photo
 from app.routers.webhooks import GatewayDep
 
@@ -56,6 +60,7 @@ FORMS_PER_HOUR = 10
 FORMS_PER_IP_HOUR = 30
 PHOTOS_PER_HOUR = 20
 PHOTOS_PER_IP_HOUR = 60
+IMAGES_PER_IP_MINUTE = 300
 SSE_BLOCK_MS = 15_000
 SSE_MAX_SECONDS = 300
 
@@ -152,6 +157,27 @@ async def get_config(
         config.model_dump(),
         headers={**cors_headers(origin), "Cache-Control": "private, max-age=300"},
     )
+
+
+@router.get("/{public_key}/products/{product_id}/photo", response_class=Response)
+async def product_photo(
+    public_key: str, product_id: uuid.UUID, request: Request, redis: RedisDep, storage: StorageDep
+) -> Response:
+    """Без проверки Origin: тег img его не шлёт, а фото товара и так видят все покупатели."""
+    channel = await load_channel_by_key(public_key)
+    if channel is None or channel.type != "web" or channel.status != "active":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "widget_not_found")
+    await limit(
+        redis, f"widget-image:{channel.id}:{client_ip(request)}", IMAGES_PER_IP_MINUTE, 60, {}
+    )
+    async with tenant_session(channel.tenant_id) as db:
+        key = await db.scalar(
+            select(Product.photo_key).where(Product.id == product_id, Product.is_active)
+        )
+    data = await load_photo(storage, key) if key else None
+    if data is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "photo_not_found")
+    return photo_response(data, "public")
 
 
 async def buyer(

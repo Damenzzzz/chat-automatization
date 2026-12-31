@@ -5,6 +5,7 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
+import structlog
 
 from app.channels.http import MEDIA_LIMITS, ChannelHttp
 from app.channels.outgoing import button_text, clip, split_text
@@ -20,6 +21,8 @@ from app.channels.types import (
     TemplateMessage,
 )
 from app.core.config import get_settings
+
+log = structlog.get_logger()
 
 GRAPH = "https://graph.facebook.com"
 SIGNATURE_PREFIX = "sha256="
@@ -215,12 +218,29 @@ class WhatsAppAdapter:
     async def _send_card(
         self, channel: ChannelConfig, base: dict[str, str], card: ProductCard
     ) -> None:
-        if card.image_url:
-            image = {"link": card.image_url, "caption": clip(card.caption, CAPTION_LIMIT)}
+        source = await self._card_image(channel, card)
+        if source:
+            image = {**source, "caption": clip(card.caption, CAPTION_LIMIT)}
             await self._message(channel, {**base, "type": "image", "image": image})
             return
         body = {"body": clip(card.caption, TEXT_LIMIT), "preview_url": False}
         await self._message(channel, {**base, "type": "text", "text": body})
+
+    async def _card_image(self, channel: ChannelConfig, card: ProductCard) -> dict[str, str]:
+        if card.photo:
+            path = f"{quote(channel.credentials['phone_number_id'], safe='')}/media"
+            try:
+                body = await self._call(
+                    channel,
+                    "POST",
+                    path,
+                    data={"messaging_product": "whatsapp", "type": "image/jpeg"},
+                    files={"file": ("photo.jpg", card.photo, "image/jpeg")},
+                )
+                return {"id": str(body["id"])}
+            except (ChannelError, KeyError, TypeError):
+                log.warning("whatsapp.photo_upload_failed", channel_id=str(channel.id))
+        return {"link": card.image_url} if card.image_url else {}
 
     async def download(self, channel: ChannelConfig, media: Media) -> bytes:
         info = await self._call(channel, "GET", quote(media.file_id, safe=""))

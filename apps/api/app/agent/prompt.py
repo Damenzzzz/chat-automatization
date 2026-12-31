@@ -1,3 +1,4 @@
+import re
 import uuid
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -182,10 +183,17 @@ def local_time(now: datetime | None = None) -> str:
     return f"{WEEKDAYS[moment.weekday()]}, {moment:%d.%m.%Y %H:%M}"
 
 
+ASKS_PHOTO = re.compile(r"\bфот|снимок|снимк|картинк|покаж|выгляд|сурет|көрсет|қалай көрін", re.I)
+PHOTO_NOTE = (
+    "Покупатель просит фото. Снимок товара с пометкой «есть фото» уйдёт ему сам вслед за твоим"
+    " ответом: назови этот товар полным названием и не говори, что не можешь отправить фото."
+    " У товара без пометки снимка нет, так и скажи."
+)
+
 CATALOG_TITLE = "Товары из каталога (цены и остатки актуальные):"
 
 
-def _product_line(item: dict[str, Any], service: bool = False) -> str:
+def _product_line(item: dict[str, Any], service: bool = False, photos: bool = False) -> str:
     price = money(item["price"]) if item.get("price") is not None else "цена не указана"
     stock = item.get("stock")
     if service:
@@ -200,7 +208,10 @@ def _product_line(item: dict[str, Any], service: bool = False) -> str:
     mark = " (похожий товар в наличии)" if item.get("alternative") else ""
     if item.get("weak"):
         mark += " [?]"
-    line = f"- {sku}«{item['name']}»{mark} — " + ", ".join(x for x in (price, availability) if x)
+    shot = "есть фото" if photos and item.get("photo") else ""
+    line = f"- {sku}«{item['name']}»{mark} — " + ", ".join(
+        x for x in (price, availability, shot) if x
+    )
     for label, key in (("Характеристики", "attributes"), ("Описание", "description")):
         if item.get(key):
             line = (line if line.endswith((".", "!", "?", "…")) else line + ".") + (
@@ -217,9 +228,10 @@ def context_block(
     context: list[dict[str, Any]],
     notes: list[str] | None = None,
     service: bool = False,
+    photos: bool = False,
 ) -> str:
     def cards(items: list[dict[str, Any]]) -> list[str]:
-        return [_product_line(item, service) for item in items]
+        return [_product_line(item, service, photos) for item in items]
 
     lines = [
         "[Данные для ответа]",
@@ -271,6 +283,8 @@ def context_block(
             )
         else:
             lines.append(f"Заявка №{lead['number']} создана{total}.")
+    if photos:
+        lines.append(PHOTO_NOTE)
     lines += notes or []
     lines.append("[/Данные для ответа]")
     return "\n".join(lines)

@@ -134,11 +134,21 @@ class Product(IdMixin, TimestampMixin, TenantMixin, Base):
     stock: Mapped[int | None] = mapped_column(Integer)
     duration_min: Mapped[int | None] = mapped_column(Integer)
     images: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=sql_text("'{}'"))
+    photo_key: Mapped[str | None] = mapped_column(String(200))
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=sql_text("true"))
     content_hash: Mapped[str | None] = mapped_column(String(64))
     embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM), deferred=True)
     embedding_stale: Mapped[bool] = mapped_column(Boolean, server_default=sql_text("true"))
     tsv: Mapped[str] = mapped_column(TSVECTOR, Computed(PRODUCT_TSV, persisted=True))
+
+    @property
+    def photo_link(self) -> str | None:
+        """Ссылка из файла, которую примет мессенджер."""
+        return next((url for url in self.images or [] if url.startswith("https://")), None)
+
+    @property
+    def has_photo(self) -> bool:
+        return bool(self.photo_key or self.photo_link)
 
 
 class KbChunk(IdMixin, TimestampMixin, TenantMixin, Base):

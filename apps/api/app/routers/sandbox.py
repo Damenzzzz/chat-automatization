@@ -4,6 +4,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
 from redis.asyncio import Redis
+from sqlalchemy import select
 
 from app.agent.checks import last_check, public_usage, run_check
 from app.agent.runtime import Agent, get_agent
@@ -14,8 +15,11 @@ from app.core.images import PHOTO_MAX_BYTES, ImageRejectedError
 from app.core.ratelimit import limit
 from app.core.redis import get_redis
 from app.core.storage import Storage, get_storage
+from app.db.session import tenant_session
 from app.llm import LLM, LLMError, get_llm
+from app.models import Product
 from app.photos import PhotoError, save_photo
+from app.routers.conversations import CardOut
 
 router = APIRouter(prefix="/sandbox", tags=["sandbox"])
 
@@ -39,6 +43,7 @@ class ChatOut(BaseModel):
     lang: str | None
     trace: list[dict[str, Any]]
     usage: list[dict[str, Any]]
+    cards: list[CardOut] = Field(default_factory=list)
 
 
 class AutotestIn(BaseModel):
@@ -95,7 +100,14 @@ async def answer(
         sandbox=True,
         media=media,
     )
+    named = next((s.get("products") for s in turn.trace if s.get("node") == "send"), None) or []
+    async with tenant_session(tenant_id) as session:
+        rows = await session.scalars(
+            select(Product).where(Product.id.in_([uuid.UUID(i) for i in named]))
+        )
+        products = {str(p.id): p for p in rows}
     return ChatOut(
+        cards=[CardOut.of(products[i]) for i in named if i in products],
         conversation_id=conversation_id,
         reply=turn.reply,
         human_mode=turn.human_mode,

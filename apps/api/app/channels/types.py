@@ -42,6 +42,8 @@ class ProductCard(BaseModel):
     title: str
     caption: str
     image_url: str | None = None
+    # Своё фото магазина. В поток чата сайта не попадает: там его берут по ссылке.
+    photo: bytes | None = Field(default=None, exclude=True, repr=False)
     product_id: uuid.UUID | None = None
     price: int | None = None
     stock: int | None = None

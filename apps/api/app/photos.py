@@ -42,6 +42,11 @@ def _clean(data: bytes) -> tuple[bytes, int, int]:
     return to_jpeg(image), image.width, image.height
 
 
+async def clean_photo(data: bytes) -> tuple[bytes, int, int]:
+    async with _decoding:
+        return await asyncio.to_thread(_clean, data)
+
+
 async def save_photo(
     storage: Storage,
     tenant_id: uuid.UUID,
@@ -49,8 +54,7 @@ async def save_photo(
     data: bytes,
     conversation_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
-    async with _decoding:
-        jpeg, width, height = await asyncio.to_thread(_clean, data)
+    jpeg, width, height = await clean_photo(data)
     key = f"photos/{tenant_id}/{photo_id}.jpg"
     # Строка раньше файла: файл без строки уборка не найдёт.
     async with tenant_session(tenant_id) as session:

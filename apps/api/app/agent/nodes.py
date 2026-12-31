@@ -63,6 +63,7 @@ from app.agent.understand import (
 from app.billing.alerts import NOTIFY_OWNER, balance_alert
 from app.billing.ledger import charge_reply, estimated_reply_price, get_balance, reply_cost
 from app.catalog.hotwords import catalog_hotwords
+from app.catalog.photos import load_photo, photo_version
 from app.chains.events import note_unanswered
 from app.channels.outgoing import MAX_CARDS, WEB_CARDS, mentioned_products, product_card
 from app.channels.types import ChannelError, Media, OutgoingMessage, ProductCard
@@ -1066,6 +1067,9 @@ class AgentNodes:
         limit = WEB_CARDS if state.get("channel") == "web" else MAX_CARDS
         return mentioned_products(reply, state.get("context", []), limit)
 
+    async def own_photo(self, storage: Storage, product: Product) -> bytes | None:
+        return await load_photo(storage, product.photo_key) if product.photo_key else None
+
     async def cards(self, state: ChatState, reply: str) -> list[ProductCard]:
         ids = self.named(state, reply)
         if not ids:
@@ -1077,16 +1081,22 @@ class AgentNodes:
                 )
             )
             products = {str(p.id): p for p in rows}
+        web, storage = state.get("channel") == "web", self.deps.storage
+        found = [products[i] for i in ids if i in products]
+        photos: list[bytes | None] = [None] * len(found)
+        if storage is not None and not web:
+            photos = await asyncio.gather(*(self.own_photo(storage, p) for p in found))
         cards = []
-        for p in (products[i] for i in ids if i in products):
+        for p, photo in zip(found, photos, strict=True):
             card = product_card(
                 name=p.name, sku=p.sku, price=p.price, images=p.images, lang=state.get("lang")
             )
-            if state.get("channel") == "web":
-                card = card.model_copy(
-                    update={"product_id": p.id, "price": p.price, "stock": p.stock}
-                )
-            cards.append(card)
+            changes: dict[str, Any] = {"photo": photo} if photo else {}
+            if web:
+                changes = {"product_id": p.id, "price": p.price, "stock": p.stock}
+                if p.photo_key:
+                    changes["image_url"] = f"products/{p.id}/photo?v={photo_version(p.photo_key)}"
+            cards.append(card.model_copy(update=changes))
         return cards
 
     async def send(self, state: ChatState) -> dict[str, Any]:
@@ -1094,7 +1104,11 @@ class AgentNodes:
         channels, channel_id = self.deps.channels, state.get("channel_id")
         customer = state.get("customer_external_id")
         if state.get("sandbox") or channels is None or not channel_id or not customer:
-            return {"reply": reply, "trace": step(state, "send", delivered=False)}
+            products = self.named(state, reply)
+            return {
+                "reply": reply,
+                "trace": step(state, "send", delivered=False, products=products),
+            }
         message = OutgoingMessage(text=reply, cards=await self.cards(state, reply))
         await self.reserve_delivery(state)
         try:

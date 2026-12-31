@@ -38,6 +38,7 @@ def product_item(hit: ProductHit | Product) -> dict[str, Any]:
         "price": hit.price,
         "stock": hit.stock,
         **product_details(hit.description, hit.attributes),
+        **({"photo": True} if hit.has_photo else {}),
         **({"weak": True} if isinstance(hit, ProductHit) and hit.weak else {}),
     }
 

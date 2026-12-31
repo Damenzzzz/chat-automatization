@@ -20,6 +20,7 @@ from app.agent.draft import NothingToAnswerError, draft_reply
 from app.agent.look import photo_label
 from app.agent.runtime import Agent, get_agent
 from app.auth.deps import CurrentUser, Principal, TenantDb, impersonation_audit, require_role
+from app.catalog.photos import cabinet_image
 from app.channels.outbound import Outbound
 from app.channels.registry import get_adapters
 from app.channels.types import ChannelError, OutgoingMessage
@@ -116,6 +117,18 @@ class CardOut(BaseModel):
     price: int | None
     stock: int | None
     image: str | None
+
+    @classmethod
+    def of(cls, product: Product) -> "CardOut":
+        link = product.photo_link
+        return cls(
+            id=product.id,
+            name=product.name,
+            sku=product.sku,
+            price=product.price,
+            stock=product.stock,
+            image=cabinet_image(product.id, product.photo_key, [link] if link else []),
+        )
 
 
 class PhotoOut(BaseModel):
@@ -452,14 +465,7 @@ def message_out(message: Message, products: dict[str, Product], stored: set[str]
     llm_calls = trace.get("llm_calls")
     send = next((s for s in steps if s.get("node") in ("send", "manager")), None)
     cards = [
-        CardOut(
-            id=p.id,
-            name=p.name,
-            sku=p.sku,
-            price=p.price,
-            stock=p.stock,
-            image=next((url for url in p.images if url.startswith("https://")), None),
-        )
+        CardOut.of(p)
         for p in (products[i] for i in (send or {}).get("products", []) if i in products)
     ]
     media = (message.media or {}).get("items", [])

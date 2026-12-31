@@ -14,7 +14,7 @@ from app.tenders.documents import MAX_BYTES as DOCUMENT_BYTES
 MAX_BODY = 2 * 1024 * 1024
 FORM_OVERHEAD = 1024 * 1024
 UPLOAD_PATHS = re.compile(r"^/(catalog/uploads|tenders/documents|posts/[^/]+/image/upload)$")
-PHOTO_PATHS = re.compile(r"^/(sandbox/photo|widget/[^/]+/photos)$")
+PHOTO_PATHS = re.compile(r"^/(sandbox/photo|widget/[^/]+/photos|products/[^/]+/photo)$")
 TOO_LARGE = "body_too_large"
 
 
