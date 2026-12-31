@@ -111,6 +111,12 @@
     background: var(--sky);
   }
 
+  /* В кабинете страницу тоже нельзя оттянуть за край, за рамкой — её же цвет, а не белый. */
+  html:has([data-sky]) {
+    overscroll-behavior-y: none;
+    background: var(--frame);
+  }
+
   /* Плавная смена разделов лендинга (landing-flow.tsx). Обёртки перекрываются на экран: раздел
      стоит, пока следующий наезжает сверху. Без data-flow это обычная страница. */
   .stage-dim {
@@ -213,7 +219,8 @@
     outline-color: var(--frame-focus);
   }
 
-  [data-sky="night"] {
+  [data-sky="night"],
+  html:has([data-sky="night"]) {
     --frame: #1b2a6b;
     --frame-ink: #ffffff;
     --frame-muted: #cbd5f5;
