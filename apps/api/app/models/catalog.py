@@ -49,6 +49,10 @@ class CatalogSource(IdMixin, TimestampMixin, TenantMixin, Base):
     )
     schedule: Mapped[str | None] = mapped_column(String(64))
     last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    auto_sync: Mapped[bool] = mapped_column(Boolean, server_default=sql_text("false"))
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sync_error: Mapped[str | None] = mapped_column(String(64))
+    file_hash: Mapped[str | None] = mapped_column(String(64))
 
 
 class IngestJob(IdMixin, TimestampMixin, TenantMixin, Base):
@@ -136,6 +140,7 @@ class Product(IdMixin, TimestampMixin, TenantMixin, Base):
     images: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=sql_text("'{}'"))
     photo_key: Mapped[str | None] = mapped_column(String(200))
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=sql_text("true"))
+    missing_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     content_hash: Mapped[str | None] = mapped_column(String(64))
     embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM), deferred=True)
     embedding_stale: Mapped[bool] = mapped_column(Boolean, server_default=sql_text("true"))

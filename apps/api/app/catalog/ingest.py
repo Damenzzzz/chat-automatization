@@ -86,6 +86,10 @@ class Progress:
     stats: Stats = field(default_factory=Stats)
     errors: list[dict[str, Any]] = field(default_factory=list)
     rows_done: int = 0
+    touched: set[uuid.UUID] = field(default_factory=set)
+    unread: set[tuple[str, str]] = field(default_factory=set)
+    truncated: bool = False
+    failed: bool = False
 
     def error(self, row: int | None, reason: str, sheet: str | None = None) -> None:
         self.stats.errors += 1
@@ -190,7 +194,7 @@ async def _existing(
     return found, ambiguous
 
 
-def _apply(product: Product, row: ParsedRow, source_id: uuid.UUID) -> bool:
+def _apply(product: Product, row: ParsedRow, source_id: uuid.UUID, *, sync: bool) -> bool:
     """Меняет только те поля, для которых в файле есть колонка."""
 
     def pick(field: str, new: Any, old: Any) -> Any:
@@ -206,7 +210,9 @@ def _apply(product: Product, row: ParsedRow, source_id: uuid.UUID) -> bool:
         "stock": pick("stock", row.stock, product.stock),
         "images": pick("image_url", row.images, product.images),
         "sku": pick("sku", row.sku, product.sku),
-        "is_active": True,
+        # Обновление по расписанию не возвращает товар, который магазин снял сам.
+        "is_active": True if not sync or product.missing_since else product.is_active,
+        "missing_since": None,
     }
     dynamic_changed = any(getattr(product, key) != value for key, value in dynamic.items())
     product.source_id = source_id
@@ -230,11 +236,14 @@ async def _flush(
     source_id: uuid.UUID,
     batch: list[ParsedRow],
     progress: Progress,
+    *,
+    sync: bool,
 ) -> None:
     async with tenant_session(tenant_id) as session:
         existing, ambiguous = await _existing(session, batch)
         for row in batch:
             if row.key in ambiguous:
+                progress.unread.add(row.key)
                 progress.error(
                     row.row,
                     f"товаров с названием «{row.name}» несколько — "
@@ -262,11 +271,13 @@ async def _flush(
                     ),
                 )
                 session.add(product)
+                progress.touched.add(product.id)
                 emit(session, "product.created", product, {"job_id": str(job_id)})
                 progress.stats.created += 1
                 continue
             old_stock = product.stock
-            if _apply(product, row, source_id):
+            progress.touched.add(product.id)
+            if _apply(product, row, source_id, sync=sync):
                 if old_stock == 0 and (product.stock or 0) > 0:
                     emit(session, "product.back_in_stock", product, {"stock": product.stock})
                 progress.stats.updated += 1
@@ -300,7 +311,27 @@ async def _finish(tenant_id: uuid.UUID, job_id: uuid.UUID, status: str, progress
             )
 
 
+def _keys(row: Row, index: dict[int, str]) -> set[tuple[str, str]]:
+    """По чему узнать товар в строке, которую не удалось разобрать целиком."""
+    raw = {target: row[i] for i, target in index.items() if target in ("sku", "name")}
+    keys: set[tuple[str, str]] = set()
+    try:
+        if sku := sku_norm(clean_sku(raw.get("sku"))):
+            keys.add(("sku", sku))
+    except NormalizeError:
+        pass
+    if name := clean_text(raw.get("name")):
+        keys.add(("name", name_hash(name[:500])))
+    return keys
+
+
 async def run_ingest(tenant_id: uuid.UUID, job_id: uuid.UUID, storage: Storage) -> Stats:
+    return (await ingest(tenant_id, job_id, storage)).stats
+
+
+async def ingest(
+    tenant_id: uuid.UUID, job_id: uuid.UUID, storage: Storage, *, sync: bool = False
+) -> Progress:
     max_rows = get_settings().catalog_max_rows
     async with tenant_session(tenant_id) as session:
         job = await session.get_one(IngestJob, job_id)
@@ -330,6 +361,7 @@ async def run_ingest(tenant_id: uuid.UUID, job_id: uuid.UUID, storage: Storage) 
                     progress.stats.skipped_empty += 1
                     continue
                 if progress.rows_done >= max_rows:
+                    progress.truncated = True
                     progress.error(
                         number,
                         f"в файле больше {max_rows} товаров — эта и следующие строки "
@@ -344,6 +376,7 @@ async def run_ingest(tenant_id: uuid.UUID, job_id: uuid.UUID, storage: Storage) 
                 try:
                     parsed = parse_row(number, row, index)
                 except NormalizeError as exc:
+                    progress.unread |= _keys(row, index)
                     progress.error(number, str(exc), table.sheet)
                     continue
                 if parsed.key in seen:
@@ -365,7 +398,7 @@ async def run_ingest(tenant_id: uuid.UUID, job_id: uuid.UUID, storage: Storage) 
                 )
                 batch.append(parsed)
                 if len(batch) >= BATCH_SIZE:
-                    await _flush(tenant_id, job_id, source_id, batch, progress)
+                    await _flush(tenant_id, job_id, source_id, batch, progress, sync=sync)
                     batch = []
         finally:
             close = getattr(table.rows, "close", None)
@@ -373,13 +406,14 @@ async def run_ingest(tenant_id: uuid.UUID, job_id: uuid.UUID, storage: Storage) 
                 close()
         if progress.rows_done == 0 and progress.stats.errors == 0:
             raise NormalizeError("в файле нет строк с товарами")
-        await _flush(tenant_id, job_id, source_id, batch, progress)
+        await _flush(tenant_id, job_id, source_id, batch, progress, sync=sync)
     except Exception as exc:
         log.exception("catalog.ingest.failed", job_id=str(job_id))
         progress.error(None, failure_reason(exc))
+        progress.failed = True
         await _finish(tenant_id, job_id, "failed", progress)
-        return progress.stats
+        return progress
 
     await _finish(tenant_id, job_id, "done", progress)
     log.info("catalog.ingest.done", job_id=str(job_id), **asdict(progress.stats))
-    return progress.stats
+    return progress

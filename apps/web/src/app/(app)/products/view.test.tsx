@@ -18,6 +18,9 @@ vi.mock("@/lib/api/client", () => ({
   apiFetch: vi.fn(),
 }));
 
+// Карточка таблицы ходит за своими данными, у неё свои тесты.
+vi.mock("@/components/catalog/sheet-sync", () => ({ SheetSync: () => null }));
+
 vi.mock("@/lib/niches", () => ({
   isServiceNiche: () => false,
   useNiches: () => ({ niches: [], titles: [] }),

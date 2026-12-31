@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { TextField } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { FormError, LoadError } from "@/components/ui/page";
+import { Switch } from "@/components/ui/switch";
 import { api, apiFetch, type Schemas } from "@/lib/api/client";
 import { unwrap } from "@/lib/api/errors";
 import { count, money, plural } from "@/lib/format";
@@ -26,7 +27,7 @@ const IGNORE = "";
 const ATTRIBUTE = "attributes.";
 const SURE = 0.8;
 
-type Job = { id: string; fileName: string | null };
+type Job = { id: string; fileName: string | null; sheet?: boolean };
 type Column = Schemas["ColumnMapping"];
 
 async function uploadFile(file: File): Promise<Schemas["UploadOut"]> {
@@ -69,7 +70,7 @@ function PickSource({ onPicked }: { onPicked: (job: Job) => void }) {
       const job = await unwrap(
         api.POST("/catalog/uploads/gsheet", { body: { url: sheet.trim() } }),
       );
-      onPicked({ id: job.id, fileName: job.file_name });
+      onPicked({ id: job.id, fileName: job.file_name, sheet: true });
     } catch (failure) {
       setError(failure);
     } finally {
@@ -243,6 +244,7 @@ function MappingStep({
   const [changes, setChanges] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<unknown>(null);
+  const [autoSync, setAutoSync] = useState(true);
 
   const mapping = useMemo(() => {
     const result: Record<string, string> = {};
@@ -267,7 +269,7 @@ function MappingStep({
       await unwrap(
         api.POST("/catalog/uploads/{job_id}/confirm", {
           params: { path: { job_id: job.id } },
-          body: { mapping: body },
+          body: job.sheet ? { mapping: body, auto_sync: autoSync } : { mapping: body },
         }),
       );
       onConfirmed();
@@ -379,6 +381,14 @@ function MappingStep({
         <Notice kind="error">
           Укажите, в какой колонке название товара, без него загрузить нельзя.
         </Notice>
+      )}
+      {job.sheet && (
+        <Switch
+          checked={autoSync}
+          onChange={setAutoSync}
+          label="Дальше обновлять каталог самостоятельно"
+          hint="Раз в полчаса проверим таблицу: новые цены и остатки попадут к боту, а товары, которых в ней больше нет, он перестанет предлагать."
+        />
       )}
       <FormError error={failure} />
       <div className="flex flex-wrap gap-2">

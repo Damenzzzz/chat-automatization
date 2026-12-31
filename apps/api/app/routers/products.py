@@ -299,6 +299,8 @@ async def update_product(
     old_stock = product.stock
     for field, value in changes.items():
         setattr(product, field, value)
+    if "is_active" in changes:
+        product.missing_since = None
     product.updated_at = datetime.now(UTC)
     if text_changed:
         mark_for_reindex(product)

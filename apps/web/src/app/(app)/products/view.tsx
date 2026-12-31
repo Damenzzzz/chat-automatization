@@ -9,6 +9,7 @@ import useSWR, { useSWRConfig } from "swr";
 import { LinkedProduct } from "@/components/catalog/linked-product";
 import { countBy, matches, type ProductFilter } from "@/components/catalog/product-issues";
 import { ProductFilters, ProductListHead, ProductRow } from "@/components/catalog/product-list";
+import { SheetSync } from "@/components/catalog/sheet-sync";
 import { plainKey } from "@/components/dialogs/keys";
 import { useSession } from "@/components/shell/session";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -199,9 +200,15 @@ function Products({ query, upload }: { query: string; upload: boolean }) {
       )}
       {importing && (
         <section aria-label="Загрузка товаров" className="border-t border-line py-6">
-          <CatalogImport onDone={() => void mutate()} />
+          <CatalogImport
+            onDone={() => {
+              void mutate();
+              void mutateAll("/catalog/sheets");
+            }}
+          />
         </section>
       )}
+      <SheetSync onChanged={() => void mutate()} />
       {!noCatalog && (
         <div className="mb-4 flex flex-col gap-3">
           <div className="relative w-full max-w-sm shrink-0">

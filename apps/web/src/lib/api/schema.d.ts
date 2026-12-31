@@ -464,6 +464,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalog/sheets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Sheets */
+        get: operations["list_sheets_catalog_sheets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/sheets/{sheet_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Sheet */
+        patch: operations["update_sheet_catalog_sheets__sheet_id__patch"];
+        trace?: never;
+    };
+    "/catalog/sheets/{sheet_id}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sync Now */
+        post: operations["sync_now_catalog_sheets__sheet_id__sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalog/sheets/{sheet_id}/missing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Missing
+         * @description Скрыть пропавшие из таблицы товары или оставить их — уже как заведённые вручную.
+         */
+        post: operations["decide_missing_catalog_sheets__sheet_id__missing_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/ingest-jobs/{job_id}": {
         parameters: {
             query?: never;
@@ -4092,6 +4163,8 @@ export interface components {
             mapping: {
                 [key: string]: string | null;
             };
+            /** Auto Sync */
+            auto_sync?: boolean | null;
         };
         /** ConfirmOut */
         ConfirmOut: {
@@ -5231,6 +5304,14 @@ export interface components {
             /** Href */
             href: string;
         };
+        /** MissingIn */
+        MissingIn: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "hide" | "keep";
+        };
         /** ModelPriceIn */
         "ModelPriceIn-Input": {
             /** Input Per M */
@@ -5870,6 +5951,43 @@ export interface components {
             /** Source Id */
             source_id?: string | null;
         };
+        /** SheetOut */
+        SheetOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Url */
+            url: string;
+            /** Auto Sync */
+            auto_sync: boolean;
+            /** Checked At */
+            checked_at: string | null;
+            /** Updated At */
+            updated_at: string | null;
+            /** Error */
+            error: string | null;
+            /** Products */
+            products: number;
+            /** Hidden */
+            hidden: number;
+            /** Pending */
+            pending: number;
+            /** Pending Names */
+            pending_names: string[];
+            /** Skipped */
+            skipped: number;
+            /** Skipped Rows */
+            skipped_rows: {
+                [key: string]: unknown;
+            }[];
+        };
+        /** SheetPatch */
+        SheetPatch: {
+            /** Auto Sync */
+            auto_sync: boolean;
+        };
         /** ShopIn */
         ShopIn: {
             /** Name */
@@ -6086,6 +6204,11 @@ export interface components {
         SuggestTextOut: {
             /** Text */
             text: string;
+        };
+        /** SyncOut */
+        SyncOut: {
+            /** Status */
+            status: string;
         };
         /** TagCount */
         TagCount: {
@@ -8008,6 +8131,144 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConfirmOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_sheets_catalog_sheets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_sheet_catalog_sheets__sheet_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sheet_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SheetPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sync_now_catalog_sheets__sheet_id__sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sheet_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_missing_catalog_sheets__sheet_id__missing_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sheet_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MissingIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetOut"];
                 };
             };
             /** @description Validation Error */

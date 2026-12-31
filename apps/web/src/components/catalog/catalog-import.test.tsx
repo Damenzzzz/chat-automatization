@@ -75,6 +75,33 @@ describe("CatalogImport", () => {
     expect(screen.getByRole("button", { name: "Загрузить товары" })).toBeDisabled();
   });
 
+  it("таблицу по ссылке предлагает обновлять дальше и передаёт выбор", async () => {
+    const user = userEvent.setup();
+    const ok = (data: unknown) =>
+      ({ data, response: new Response(null, { status: 200 }) }) as never;
+    postMock.mockResolvedValue(ok({ id: "job-1", file_name: "gsheet.csv" }));
+    getMock.mockResolvedValue(
+      ok({
+        method: "heuristic",
+        columns: [{ column: "Товар", field: "name", confidence: 0.9, samples: ["Роза"] }],
+      }),
+    );
+    renderImport();
+    await user.type(
+      screen.getByLabelText("Или ссылка на Google Таблицу"),
+      "https://docs.google.com/spreadsheets/d/1",
+    );
+    await user.click(screen.getByRole("button", { name: "Загрузить таблицу" }));
+    const toggle = await screen.findByRole("switch", { name: /Дальше обновлять каталог/ });
+    expect(toggle).toBeChecked();
+    await user.click(toggle);
+    await user.click(screen.getByRole("button", { name: "Загрузить товары" }));
+    expect(postMock).toHaveBeenLastCalledWith("/catalog/uploads/{job_id}/confirm", {
+      params: { path: { job_id: "job-1" } },
+      body: { mapping: { Товар: "name" }, auto_sync: false },
+    });
+  });
+
   async function runImport(job: Record<string, unknown>) {
     const user = userEvent.setup();
     postMock.mockImplementation(((path: string) =>

@@ -22,6 +22,7 @@ from app.routers import (
     bot_state,
     campaigns,
     catalog,
+    catalog_sheets,
     chains,
     channels,
     conversations,
@@ -94,6 +95,7 @@ def create_app() -> FastAPI:
     app.include_router(team.router)
     app.include_router(admin.router)
     app.include_router(catalog.router)
+    app.include_router(catalog_sheets.router)
     app.include_router(ingest_jobs.router)
     app.include_router(debug.router)
     app.include_router(sandbox.router)
