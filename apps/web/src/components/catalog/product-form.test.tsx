@@ -7,7 +7,8 @@ import { api, type Schemas } from "@/lib/api/client";
 import { ProductForm } from "./product-form";
 
 vi.mock("@/lib/api/client", () => ({
-  api: { POST: vi.fn(), PATCH: vi.fn() },
+  api: { POST: vi.fn(), PATCH: vi.fn(), DELETE: vi.fn() },
+  apiFetch: vi.fn(),
 }));
 
 const product: Schemas["CatalogProduct"] = {
@@ -21,6 +22,7 @@ const product: Schemas["CatalogProduct"] = {
   duration_min: null,
   attributes: {},
   images: [],
+  image: null,
   indexed: false,
   updated_at: "2026-05-01T10:00:00Z",
 };

@@ -23,6 +23,7 @@ const product: Schemas["CatalogProduct"] = {
   stock: 5,
   duration_min: null,
   images: [],
+  image: null,
   indexed: true,
   updated_at: "2026-05-01T00:00:00Z",
 };

@@ -28,6 +28,7 @@ import { useSession } from "@/components/shell/session";
 import { memberLabel, useTeam } from "@/components/shop/team";
 import { STATUS_LABELS, type Status } from "@/components/schedule/layout";
 import { clock, fullDate, money, shortDay } from "@/lib/format";
+import { imageUrl } from "@/lib/image-url";
 import { cn } from "@/lib/utils";
 
 import { CHANNEL_NAMES, customerName, LEAD_STATUS, PAUSED } from "./labels";
@@ -51,7 +52,7 @@ function ProductCard({ card }: { card: Schemas["CardOut"] }) {
       <div className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-mist">
         {card.image ? (
           // eslint-disable-next-line @next/next/no-img-element -- адреса фото магазинов заранее неизвестны
-          <img src={card.image} alt="" className="size-full object-cover" />
+          <img src={imageUrl(card.image)} alt="" className="size-full object-cover" />
         ) : (
           <Package className="size-5 text-steel" aria-hidden />
         )}

@@ -11,6 +11,7 @@ import { api, type Schemas } from "@/lib/api/client";
 import { ApiError, unwrap } from "@/lib/api/errors";
 import { count } from "@/lib/format";
 
+import { PhotoField, savePhoto, type PhotoDraft } from "./product-photo";
 import { ProductWaits } from "./product-waits";
 
 type Product = Schemas["CatalogProduct"];
@@ -79,6 +80,9 @@ export function ProductForm({
       : INITIAL,
   );
   const [draft, setDraft] = useState(initial);
+  const [photo, setPhoto] = useState<PhotoDraft>(null);
+  // Товар создан, а фото не загрузилось: повтор дописывает этот же товар, а не создаёт второй.
+  const [created, setCreated] = useState<string | null>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [error, setError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
@@ -169,21 +173,25 @@ export function ProductForm({
       ...(stock !== undefined && { stock }),
       ...(duration !== undefined && { duration_min: duration }),
     };
-    if (product && !Object.keys(body).length) {
+    if (product && !Object.keys(body).length && !photo) {
       onClose();
       return;
     }
 
     setSaving(true);
+    let id = product?.id ?? created;
     try {
-      await unwrap(
-        product
-          ? api.PATCH("/products/{product_id}", {
-              params: { path: { product_id: product.id } },
-              body,
-            })
-          : api.POST("/products", { body: { ...body, name } }),
-      );
+      if (!id) {
+        id = (await unwrap(api.POST("/products", { body: { ...body, name } }))).id;
+        setCreated(id);
+      } else if (Object.keys(body).length) {
+        await unwrap(
+          api.PATCH("/products/{product_id}", { params: { path: { product_id: id } }, body }),
+        );
+      }
+      await savePhoto(id, photo);
+      setCreated(null);
+      setPhoto(null);
       if (another) {
         setAdded(name);
         setDraft({ ...INITIAL, category: draft.category });
@@ -194,6 +202,7 @@ export function ProductForm({
       }
       onDone();
     } catch (failure) {
+      if (!product && id) onAdded?.();
       if (failure instanceof ApiError && failure.code === "sku_taken") {
         fail({ sku: failure.message });
       } else if (
@@ -265,6 +274,7 @@ export function ProductForm({
             ))}
           </datalist>
         )}
+        <PhotoField product={product} value={photo} disabled={saving} onChange={setPhoto} />
         <TextArea
           label="Описание"
           hint="Состав, размер, для чего подходит: по этим словам бот найдёт товар."

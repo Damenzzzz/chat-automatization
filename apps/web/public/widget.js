@@ -931,9 +931,11 @@
     }
 
     function photo(card) {
-      if (!card.image_url || card.image_url.indexOf("https://") !== 0) return null;
+      let src = card.image_url || "";
+      if (/^products\/[\w-]+\/photo\?v=\w+$/.test(src)) src = `${base}/${src}`;
+      else if (src.indexOf("https://") !== 0) return null;
       const image = el("img", "photo");
-      image.src = card.image_url;
+      image.src = src;
       image.alt = "";
       image.loading = "lazy";
       image.addEventListener("error", () => image.remove());

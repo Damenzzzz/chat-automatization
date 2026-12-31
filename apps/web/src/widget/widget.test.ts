@@ -335,6 +335,17 @@ describe("widget.js", () => {
     return root;
   }
 
+  it("своё фото магазина берёт из API, а чужие пути не открывает", async () => {
+    const root = await answered([
+      { ...PRODUCT, image_url: "products/p-1/photo?v=abc" },
+      { ...PRODUCT, product_id: "p-2", image_url: "products/../../auth/logout" },
+    ]);
+    const images = [...root.querySelectorAll<HTMLImageElement>(".product img")];
+    expect(images.map((image) => image.src)).toEqual([
+      `${API}/widget/pub/products/p-1/photo?v=abc`,
+    ]);
+  });
+
   it("показывает товары карточками и после перезагрузки страницы", async () => {
     const root = await answered([
       PRODUCT,

@@ -23,6 +23,34 @@ describe("SandboxChat", () => {
     Element.prototype.scrollTo = vi.fn();
   });
 
+  it("показывает карточку товара с фото, которую получит покупатель", async () => {
+    const user = userEvent.setup();
+    postMock.mockResolvedValue({
+      data: {
+        reply: "Да, 101 роза есть.",
+        trace: [],
+        cards: [
+          {
+            id: "p-1",
+            name: "101 красная роза",
+            sku: null,
+            price: 89000,
+            stock: 3,
+            image: "/products/p-1/photo?v=abc",
+          },
+        ],
+      },
+      response: new Response(),
+    } as never);
+    render(<SandboxChat stage />);
+    await user.type(screen.getByLabelText("Сообщение боту"), "Нужна 101 роза{Enter}");
+    expect(await screen.findByAltText("Фото: 101 красная роза")).toHaveAttribute(
+      "src",
+      "/api/products/p-1/photo?v=abc",
+    );
+    expect(screen.getByText(/89\s000/)).toBeVisible();
+  });
+
   it("отправляет фото с вопросом и показывает его в переписке", async () => {
     const user = userEvent.setup();
     URL.createObjectURL = vi.fn(() => "blob:photo");

@@ -2527,6 +2527,25 @@ export interface paths {
         patch: operations["update_product_products__product_id__patch"];
         trace?: never;
     };
+    "/products/{product_id}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Photo */
+        get: operations["get_photo_products__product_id__photo_get"];
+        /** Upload Photo */
+        put: operations["upload_photo_products__product_id__photo_put"];
+        post?: never;
+        /** Remove Photo */
+        delete: operations["remove_photo_products__product_id__photo_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/products/{product_id}/waits": {
         parameters: {
             query?: never;
@@ -2677,6 +2696,26 @@ export interface paths {
         };
         /** Get Config */
         get: operations["get_config_widget__public_key__config_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/widget/{public_key}/products/{product_id}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Product Photo
+         * @description Без проверки Origin: тег img его не шлёт, а фото товара и так видят все покупатели.
+         */
+        get: operations["product_photo_widget__public_key__products__product_id__photo_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3427,6 +3466,11 @@ export interface components {
             /** File */
             file: string;
         };
+        /** Body_upload_photo_products__product_id__photo_put */
+        Body_upload_photo_products__product_id__photo_put: {
+            /** File */
+            file: string;
+        };
         /** BookingReminderSettings */
         BookingReminderSettings: {
             /**
@@ -3839,6 +3883,8 @@ export interface components {
             duration_min: number | null;
             /** Images */
             images: string[];
+            /** Image */
+            image: string | null;
             /** Indexed */
             indexed: boolean;
             /**
@@ -3980,6 +4026,8 @@ export interface components {
             usage: {
                 [key: string]: unknown;
             }[];
+            /** Cards */
+            cards?: components["schemas"]["CardOut"][];
         };
         /** CheckOut */
         CheckOut: {
@@ -13172,6 +13220,107 @@ export interface operations {
             };
         };
     };
+    get_photo_products__product_id__photo_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_photo_products__product_id__photo_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_photo_products__product_id__photo_put"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogProduct"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_photo_products__product_id__photo_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product_id: string;
+            };
+            cookie?: {
+                satushy_access?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogProduct"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_waits_products__product_id__waits_get: {
         parameters: {
             query?: never;
@@ -13637,6 +13786,36 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    product_photo_widget__public_key__products__product_id__photo_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                public_key: string;
+                product_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
